@@ -76,6 +76,13 @@ const canUseChat = computed(() => (auth.me?.permissions ?? []).includes('chat:us
 const groups = computed<ModuleGroup[]>(() => {
   const items: ModuleItem[] = [
     {
+      key: 'screen',
+      label: '数据大屏',
+      icon: 'chart',
+      to: '/screen',
+      match: (p) => p === '/screen'
+    },
+    {
       key: 'modules',
       label: '功能模块',
       icon: 'dashboard',

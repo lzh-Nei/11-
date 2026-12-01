@@ -41,6 +41,10 @@
       />
       <el-button :loading="loading" @click="reload">查询</el-button>
       <span class="dim">共 {{ total }} 条</span>
+      <span v-if="classError" class="dim">
+        班级加载失败
+        <el-button link type="primary" size="small" @click="loadClasses">重试</el-button>
+      </span>
     </div>
 
     <DataTableShell
@@ -95,13 +99,15 @@
         <el-table-column label="提交时间" width="160">
           <template #default="{ row }">{{ formatDateTime(row.submitTime) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="230" fixed="right">
+        <el-table-column label="操作" width="250" fixed="right" class-name="op-col">
           <template #default="{ row }">
             <el-button
               v-if="tab === 'submissions' && row.canTriggerAi"
               size="small"
               type="primary"
               plain
+              :loading="busyKey === `sub-${row.submissionId}`"
+              :disabled="busyKey != null"
               @click="triggerAi(row)"
             >
               AI先评
@@ -112,6 +118,15 @@
             >
               {{ row.parseStatus === 'FAILED' ? '文件解析失败' : '文件处理中' }}
             </span>
+            <el-button
+              v-if="tab === 'submissions' && row.evaluationId"
+              size="small"
+              type="primary"
+              plain
+              @click="row.evaluationStatus === 'AI_DONE' ? openReview(row) : openHistory(row)"
+            >
+              {{ row.evaluationStatus === 'AI_DONE' ? '去复核' : '查看评价' }}
+            </el-button>
             <el-button
               v-if="tab === 'review' && row.evaluationId"
               size="small"
@@ -126,6 +141,8 @@
               size="small"
               type="success"
               plain
+              :loading="busyKey === `eval-${row.evaluationId}`"
+              :disabled="busyKey != null"
               @click="approve(row)"
             >
               一键通过
@@ -157,6 +174,7 @@
         :evaluation-id="selectedRow.evaluationId ?? undefined"
         embedded
         :readonly="readonlyWorkbench"
+        @submitted="onReviewSubmitted"
       />
     </section>
   </section>
@@ -171,6 +189,8 @@ import {
   type TeacherWorkflowRow
 } from '@/api/teacherWorkflow'
 import { useAuthStore } from '@/stores/auth'
+import { WORKFLOW_PAGE_SIZE } from '@/constants/teaching'
+import { apiErrorMessage } from '@/utils/error'
 import { onRealtimeEvent } from '@/utils/realtime'
 import { formatDateTime } from '@/utils/format'
 import { toast } from '@/utils/toast'
@@ -187,12 +207,17 @@ const error = ref<string | null>(null)
 const rows = ref<TeacherWorkflowRow[]>([])
 const total = ref(0)
 const page = ref(1)
-const size = 10
+const size = WORKFLOW_PAGE_SIZE
 const classId = ref<number | undefined>(undefined)
 const keyword = ref('')
 const classes = ref<AdminClass[]>([])
+const classError = ref(false)
 const selectedRow = ref<TeacherWorkflowRow | null>(null)
 const readonlyWorkbench = ref(false)
+/** 正在执行 AI/通过操作的行，避免重复点击提交两次 */
+const busyKey = ref<string | null>(null)
+let refreshTimer: number | undefined
+let seq = 0
 
 const emptyText = computed(() => {
   if (tab.value === 'review') return '暂无待复核记录——AI 评价完成后会出现在这里'
@@ -201,15 +226,18 @@ const emptyText = computed(() => {
 })
 
 async function loadClasses() {
+  classError.value = false
   try {
     const result = await adminApi.classes(1, 100)
     classes.value = result.records.filter((c) => c.teacherId === auth.me?.id)
   } catch {
     classes.value = []
+    classError.value = true
   }
 }
 
 async function load() {
+  const current = ++seq
   loading.value = true
   error.value = null
   try {
@@ -220,15 +248,22 @@ async function load() {
       keyword: keyword.value.trim() || undefined,
       stage: tab.value === 'submissions' ? 'all' : tab.value
     })
+    if (current !== seq) return
+    // 实时事件或筛选变化可能让当前页越界，回退一页重拉
+    if (!result.records.length && page.value > 1 && result.total > 0) {
+      page.value -= 1
+      return load()
+    }
     rows.value = result.records
     total.value = result.total
     if (selectedRow.value && !rows.value.some((r) => r.evaluationId === selectedRow.value?.evaluationId)) {
       selectedRow.value = null
     }
   } catch (e) {
-    error.value = (e as { message?: string })?.message || '评价工作流加载失败，请稍后重试'
+    if (current !== seq) return
+    error.value = apiErrorMessage(e, '评价工作流加载失败，请稍后重试')
   } finally {
-    loading.value = false
+    if (current === seq) loading.value = false
   }
 }
 
@@ -242,6 +277,12 @@ function onTabChange() {
   reload()
 }
 
+/** 复核提交成功：收起工作台并刷新队列，避免仍显示待复核行 */
+async function onReviewSubmitted() {
+  selectedRow.value = null
+  await load()
+}
+
 async function triggerAi(row: TeacherWorkflowRow) {
   try {
     await ElMessageBox.confirm(
@@ -252,12 +293,16 @@ async function triggerAi(row: TeacherWorkflowRow) {
   } catch {
     return
   }
+  const key = `sub-${row.submissionId}`
+  busyKey.value = key
   try {
     await teacherWorkflowApi.triggerAi(row.submissionId)
     toast.success('已发起 AI 评价，完成后进入待复核')
     await load()
   } catch (e) {
-    toast.error((e as { message?: string })?.message || '发起 AI 评价失败', '请稍后重试')
+    toast.error(apiErrorMessage(e, '发起 AI 评价失败，请稍后重试'))
+  } finally {
+    if (busyKey.value === key) busyKey.value = null
   }
 }
 
@@ -272,13 +317,17 @@ async function approve(row: TeacherWorkflowRow) {
   } catch {
     return
   }
+  const key = `eval-${row.evaluationId}`
+  busyKey.value = key
   try {
     await teacherWorkflowApi.approve(row.evaluationId)
     toast.success('已通过 AI 结果并归档到复核记录')
     if (selectedRow.value?.evaluationId === row.evaluationId) selectedRow.value = null
     await load()
   } catch (e) {
-    toast.error((e as { message?: string })?.message || '一键通过失败', '请稍后重试')
+    toast.error(apiErrorMessage(e, '一键通过失败，请稍后重试'))
+  } finally {
+    if (busyKey.value === key) busyKey.value = null
   }
 }
 
@@ -292,12 +341,38 @@ function openHistory(row: TeacherWorkflowRow) {
   selectedRow.value = row
 }
 
+/** 实时事件节流：聚合短时间内的多次状态变更，避免整页频繁刷新 */
+function scheduleLoad() {
+  if (refreshTimer !== undefined) return
+  refreshTimer = window.setTimeout(() => {
+    refreshTimer = undefined
+    void load()
+  }, 600)
+}
+
 const unsubscribeRealtime = onRealtimeEvent((event) => {
   if (event.type !== 'evaluation.updated') return
-  const data = (event.data ?? {}) as { teacherId?: number }
-  if (data.teacherId === auth.me?.id) {
-    void load()
+  const data = (event.data ?? {}) as {
+    teacherId?: number
+    evaluationId?: number
+    submissionId?: number
+    status?: string
+    totalScore?: number | null
   }
+  const row = rows.value.find(
+    (r) =>
+      (data.evaluationId != null && r.evaluationId === data.evaluationId) ||
+      (data.submissionId != null && r.submissionId === data.submissionId)
+  )
+  // 非本人任务的评价：仅当在当前列表（申诉改派）出现时才局部更新
+  if (!row) {
+    if (data.teacherId === auth.me?.id) scheduleLoad()
+    return
+  }
+  if (data.status) row.evaluationStatus = data.status
+  if (data.totalScore !== undefined) row.totalScore = data.totalScore
+  // 状态变化会影响当前 Tab 的收录，节流后校准一次列表
+  scheduleLoad()
 })
 
 onMounted(async () => {
@@ -305,7 +380,10 @@ onMounted(async () => {
   await load()
 })
 
-onBeforeUnmount(unsubscribeRealtime)
+onBeforeUnmount(() => {
+  unsubscribeRealtime()
+  if (refreshTimer !== undefined) window.clearTimeout(refreshTimer)
+})
 </script>
 
 <style scoped>
@@ -390,5 +468,14 @@ onBeforeUnmount(unsubscribeRealtime)
 .sub {
   font-weight: 400;
   color: var(--aies-ink3);
+}
+/* 窄屏操作列收纳：压缩按钮内边距与间距，避免固定列挤占表格 */
+@media (max-width: 768px) {
+  :deep(.op-col .el-button) {
+    padding: 5px 8px;
+  }
+  :deep(.op-col .el-button + .el-button) {
+    margin-left: 4px;
+  }
 }
 </style>

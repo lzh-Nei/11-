@@ -100,10 +100,10 @@
       :page-size="size"
       empty-text="没有匹配的审计记录"
       scroll-max-height="52vh"
-      @retry="load"
+      @retry="load()"
       @page-change="(p: number) => ((page = p), load())"
     >
-      <el-table :data="rows" stripe>
+      <el-table :data="rows" stripe @sort-change="onSortChange">
         <el-table-column type="expand">
           <template #default="{ row }">
             <div class="detail">
@@ -114,16 +114,16 @@
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="时间" width="160">
+        <el-table-column prop="createTime" label="时间" width="160" sortable="custom">
           <template #default="{ row }">{{ formatDateTime(row.createTime) }}</template>
         </el-table-column>
         <el-table-column label="操作人" width="120">
           <template #default="{ row }">{{ row.operatorName ?? `#${row.operatorId}` }}</template>
         </el-table-column>
-        <el-table-column label="模块" width="100">
+        <el-table-column prop="module" label="模块" width="100" sortable="custom">
           <template #default="{ row }">{{ permModuleLabel(row.module) }}</template>
         </el-table-column>
-        <el-table-column label="动作" width="190">
+        <el-table-column prop="action" label="动作" width="190" sortable="custom">
           <template #default="{ row }">{{ actionLabel(row.action) }}</template>
         </el-table-column>
         <el-table-column label="对象" min-width="160">
@@ -140,8 +140,15 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { adminApi, type AdminAuditLog, type AdminAuditStats } from '@/api/admin'
-import { AUDIT_MODULES, permModuleLabel, roleLabel } from '@/constants/admin'
+import {
+  ADMIN_PAGE_SIZE_LARGE,
+  AUDIT_MODULES,
+  permModuleLabel,
+  roleLabel
+} from '@/constants/admin'
+import { apiErrorMessage } from '@/utils/error'
 import { formatDateTime } from '@/utils/format'
+import { toast } from '@/utils/toast'
 import DataTableShell from '@/components/ui/DataTableShell.vue'
 
 const loading = ref(false)
@@ -149,7 +156,11 @@ const error = ref<string | null>(null)
 const rows = ref<AdminAuditLog[]>([])
 const total = ref(0)
 const page = ref(1)
-const size = 20
+const size = ADMIN_PAGE_SIZE_LARGE
+/** 请求序号：丢弃过期响应，避免慢请求覆盖新结果 */
+let requestSeq = 0
+const sortBy = ref('')
+const sortOrder = ref<'asc' | 'desc' | ''>('')
 const stats = ref<AdminAuditStats | null>(null)
 const moduleFilter = ref('')
 const actionFilter = ref('')
@@ -234,7 +245,19 @@ function barHeight(count: number): string {
   return `${Math.max(4, Math.round((count / trendMax.value) * 48))}px`
 }
 
-async function load() {
+/** 表头排序：服务端白名单排序，跨页生效 */
+function onSortChange({ prop, order }: { prop: string; order: 'ascending' | 'descending' | null }) {
+  sortBy.value = order ? prop : ''
+  sortOrder.value = order === 'ascending' ? 'asc' : order === 'descending' ? 'desc' : ''
+  page.value = 1
+  load()
+}
+
+async function load() {  if (startFilter.value && endFilter.value && startFilter.value > endFilter.value) {
+    toast.warning('开始时间不能晚于结束时间')
+    return
+  }
+  const seq = ++requestSeq
   loading.value = true
   error.value = null
   try {
@@ -245,13 +268,19 @@ async function load() {
     if (keywordFilter.value.trim()) params.keyword = keywordFilter.value.trim()
     if (startFilter.value) params.start = startFilter.value
     if (endFilter.value) params.end = endFilter.value
+    if (sortBy.value && sortOrder.value) {
+      params.sortBy = sortBy.value
+      params.sortOrder = sortOrder.value
+    }
     const result = await adminApi.auditLogs(params)
+    if (seq !== requestSeq) return
     rows.value = result.records
     total.value = result.total
   } catch (e) {
-    error.value = (e as { message?: string })?.message || '审计日志加载失败，请稍后重试'
+    if (seq !== requestSeq) return
+    error.value = apiErrorMessage(e, '审计日志加载失败，请稍后重试')
   } finally {
-    loading.value = false
+    if (seq === requestSeq) loading.value = false
   }
 }
 
@@ -265,6 +294,8 @@ async function loadStats() {
 
 function reload() {
   page.value = 1
+  // 筛选条件变化会改变统计口径，概览同步刷新
+  void loadStats()
   load()
 }
 
@@ -358,7 +389,7 @@ onMounted(() => {
 .trend-col .bar {
   width: 14px;
   border-radius: 3px 3px 0 0;
-  background: linear-gradient(180deg, var(--aies-brand), #93c5fd);
+  background: linear-gradient(180deg, var(--aies-brand), var(--aies-brand-soft));
   min-height: 4px;
 }
 .trend-col span {

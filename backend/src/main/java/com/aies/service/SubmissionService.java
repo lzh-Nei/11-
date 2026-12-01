@@ -6,9 +6,11 @@ import com.aies.config.RabbitConfig;
 import com.aies.dto.SubmissionDetailVO;
 import com.aies.dto.SubmissionMineVO;
 import com.aies.dto.SubmissionVO;
+import com.aies.entity.EvaluationAppeal;
 import com.aies.entity.EvaluationResult;
 import com.aies.entity.Submission;
 import com.aies.entity.Task;
+import com.aies.mapper.EvaluationAppealMapper;
 import com.aies.mapper.EvaluationResultMapper;
 import com.aies.mapper.SubmissionMapper;
 import com.aies.mapper.TaskMapper;
@@ -34,6 +36,7 @@ import java.nio.file.Paths;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -54,6 +57,8 @@ import java.util.stream.Collectors;
 public class SubmissionService {
 
     private static final String ROLE_STUDENT = "STUDENT";
+    private static final String ROLE_TEACHER = "TEACHER";
+    private static final String ROLE_ADMIN = "ADMIN";
     private static final String STATUS_PUBLISHED = "PUBLISHED";
     private static final String STATUS_CLOSED = "CLOSED";
 
@@ -86,6 +91,7 @@ public class SubmissionService {
     private final VirusScanHook virusScanHook;
     private final RabbitTemplate rabbitTemplate;
     private final EvaluationResultMapper evaluationResultMapper;
+    private final EvaluationAppealMapper evaluationAppealMapper;
     private final SysConfigService sysConfigService;
 
     /**
@@ -172,6 +178,9 @@ public class SubmissionService {
                         .eq(taskId != null, Submission::getTaskId, taskId)
                         .and(w -> w.eq(Submission::getCanceled, 0)
                                 .or().isNull(Submission::getCanceled))
+                        // 解析失败的文件不对外展示（历史失败记录兜底，新失败已软取消）
+                        .and(w -> w.ne(Submission::getParseStatus, "FAILED")
+                                .or().isNull(Submission::getParseStatus))
                         .orderByAsc(Submission::getTaskId)
                         .orderByDesc(Submission::getVersionNo));
         Map<Long, EvaluationResult> evalMap = evaluationResultMap(result.getRecords());
@@ -180,7 +189,8 @@ public class SubmissionService {
                 .map(s -> {
                     EvaluationResult er = evalMap.get(s.getId());
                     return SubmissionMineVO.from(s, er == null ? null : er.getId(),
-                            er == null ? null : er.getStatus());
+                            er == null ? null : er.getStatus(),
+                            er == null ? null : er.getTotalScore());
                 })
                 .toList());
         return vos;
@@ -208,7 +218,7 @@ public class SubmissionService {
 
     /** S-03 提交详情（UC-18）：归属校验(40400同形) + 签名URL(5min) + 提取文本预览 + 评价状态 */
     public SubmissionDetailVO detail(long submissionId, LoginPrincipal principal) {
-        Submission submission = requireOwned(submissionId, principal);
+        Submission submission = requireVisible(submissionId, principal);
         EvaluationResult eval = evaluationResultMap(List.of(submission)).get(submissionId);
         SubmissionDetailVO vo = new SubmissionDetailVO();
         vo.setId(submission.getId());
@@ -241,13 +251,13 @@ public class SubmissionService {
 
     /** S-04 下载签名URL（302 目标，S-03 downloadUrl 同源同有效期） */
     public String downloadUrl(long submissionId, LoginPrincipal principal) {
-        Submission submission = requireOwned(submissionId, principal);
+        Submission submission = requireVisible(submissionId, principal);
         return fileStorage.presignedGetUrl(submission.getFileKey(), PRESIGN_EXPIRY_SECONDS);
     }
 
     /** 同源流式下载（S-04 补充通道：浏览器 Blob 下载不走预签名跨域URL） */
     public SubmissionFile openOriginal(long submissionId, LoginPrincipal principal) {
-        Submission submission = requireOwned(submissionId, principal);
+        Submission submission = requireVisible(submissionId, principal);
         return new SubmissionFile(submission.getFileName(),
                 submission.getFileSize() == null ? 0 : submission.getFileSize(),
                 fileStorage.openStream(submission.getFileKey()));
@@ -264,6 +274,39 @@ public class SubmissionService {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
         return submission;
+    }
+
+    /**
+     * 详情/下载的访问校验：学生仅本人；教师限本人授课任务或被随机指派复核该提交；
+     * 管理员（已在接口层校验 submission:view）可查看全量提交；其余一律 40400 同形防探测。
+     */
+    private Submission requireVisible(long submissionId, LoginPrincipal principal) {
+        Submission submission = submissionMapper.selectById(submissionId);
+        if (submission == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND);
+        }
+        if (submission.getStudentId().equals(principal.userId())) {
+            return submission;
+        }
+        if (ROLE_ADMIN.equals(principal.role())) {
+            return submission;
+        }
+        if (ROLE_TEACHER.equals(principal.role()) && teacherCanAccess(submission, principal.userId())) {
+            return submission;
+        }
+        throw new BusinessException(ErrorCode.NOT_FOUND);
+    }
+
+    /** 教师可访问：该提交所属任务的授课教师，或申诉改派给该教师的复核人 */
+    private boolean teacherCanAccess(Submission submission, long teacherId) {
+        Task task = taskMapper.selectById(submission.getTaskId());
+        if (task != null && Objects.equals(task.getTeacherId(), teacherId)) {
+            return true;
+        }
+        Long assigned = evaluationAppealMapper.selectCount(new LambdaQueryWrapper<EvaluationAppeal>()
+                .eq(EvaluationAppeal::getSubmissionId, submission.getId())
+                .eq(EvaluationAppeal::getAssignedTeacherId, teacherId));
+        return assigned != null && assigned > 0;
     }
 
     /** 批量联查评价记录（UC-17列表 + UC-21锚点；无记录→VO层回填PENDING/null） */

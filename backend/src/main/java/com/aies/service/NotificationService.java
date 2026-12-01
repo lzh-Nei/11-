@@ -6,9 +6,11 @@ import com.aies.mapper.NotificationMapper;
 import com.aies.realtime.RealtimeWebSocketHandler;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
@@ -70,6 +72,29 @@ public class NotificationService {
 
     public long unreadCount(long userId) {
         return notificationMapper.countUnread(userId);
+    }
+
+    /** 分页查询（通知中心）：type 精确过滤，unread=true/false 过滤读态 */
+    public Page<NotificationVO> page(long userId, long page, long size, String type, Boolean unread) {
+        long safePage = Math.max(page, 1);
+        long safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
+        LambdaQueryWrapper<Notification> wrapper = new LambdaQueryWrapper<Notification>()
+                .eq(Notification::getUserId, userId)
+                .eq(StringUtils.hasText(type), Notification::getType, type)
+                .eq(Boolean.TRUE.equals(unread), Notification::getReadFlag, 0)
+                .eq(Boolean.FALSE.equals(unread), Notification::getReadFlag, 1)
+                .orderByDesc(Notification::getId);
+        Page<Notification> result = notificationMapper.selectPage(
+                Page.of(safePage, safeSize), wrapper);
+        Page<NotificationVO> voPage = new Page<>(
+                result.getCurrent(), result.getSize(), result.getTotal());
+        voPage.setRecords(result.getRecords().stream().map(this::toVO).toList());
+        return voPage;
+    }
+
+    /** 幂等判断：同一用户同类型同链接是否已提醒（截止提醒去重） */
+    public boolean exists(long userId, String type, String link) {
+        return notificationMapper.countByTypeAndLink(userId, type, link) > 0;
     }
 
     /** 单条已读（仅本人通知，越权/不存在静默为 0 行） */

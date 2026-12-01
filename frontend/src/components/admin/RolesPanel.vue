@@ -9,6 +9,7 @@
           type="button"
           class="role-item"
           :class="{ active: r.id === selectedId }"
+          :aria-pressed="r.id === selectedId"
           @click="selectRole(r)"
         >
           <span class="role-code">{{ roleLabel(r.roleCode) }}</span>
@@ -43,7 +44,7 @@
         </div>
 
         <AppSkeleton v-if="loading" :rows="4" />
-        <ErrorState v-else-if="error" :message="error" @retry="load" />
+        <ErrorState v-else-if="error" :message="error" @retry="load()" />
         <ScrollArea v-else max-height="calc(100vh - 380px)" padded>
           <div class="groups">
             <div v-for="group in grouped" :key="group.module" class="group">
@@ -82,6 +83,7 @@ import { computed, onMounted, ref } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import { adminApi, type AdminPermission, type AdminRole } from '@/api/admin'
 import { permModuleLabel, roleLabel } from '@/constants/admin'
+import { apiErrorMessage } from '@/utils/error'
 import { toast } from '@/utils/toast'
 import AppSkeleton from '@/components/ui/AppSkeleton.vue'
 import ErrorState from '@/components/ui/ErrorState.vue'
@@ -99,7 +101,7 @@ const selected = computed(() => roles.value.find((r) => r.id === selectedId.valu
 const readonly = computed(() => selected.value?.roleCode === 'ADMIN')
 
 const grouped = computed(() => {
-  const ORDER = ['auth', 'user', 'task', 'submission', 'evaluation', 'report', 'system']
+  const ORDER = ['auth', 'user', 'task', 'submission', 'evaluation', 'report', 'chat', 'system', 'mq']
   const map = new Map<string, AdminPermission[]>()
   for (const p of permissions.value) {
     const list = map.get(p.module) ?? []
@@ -126,9 +128,27 @@ const dirty = computed(() => {
   return before !== after
 })
 
-function selectRole(role: AdminRole) {
+/** 直接应用角色草稿（内部刷新用，不触发未保存确认） */
+function applyRole(role: AdminRole) {
   selectedId.value = role.id
   draftPerms.value = [...role.permCodes]
+}
+
+/** 切换角色：存在未保存变更时先确认，避免静默丢失编辑 */
+async function selectRole(role: AdminRole) {
+  if (role.id === selectedId.value) return
+  if (dirty.value) {
+    try {
+      await ElMessageBox.confirm(
+        '当前角色有未保存的权限变更，切换角色后将丢失，是否继续？',
+        '放弃未保存的变更',
+        { type: 'warning', confirmButtonText: '继续切换', cancelButtonText: '留在当前角色' }
+      )
+    } catch {
+      return
+    }
+  }
+  applyRole(role)
 }
 
 function allChecked(codes: string[]): boolean {
@@ -163,13 +183,13 @@ async function load() {
     roles.value = roleList
     permissions.value = permList
     if (selectedId.value === null && roleList.length) {
-      selectRole(roleList[0])
+      applyRole(roleList[0])
     } else {
       const current = roleList.find((r) => r.id === selectedId.value)
-      if (current) selectRole(current)
+      if (current) applyRole(current)
     }
   } catch (e) {
-    error.value = (e as { message?: string })?.message || '角色权限加载失败，请稍后重试'
+    error.value = apiErrorMessage(e, '角色权限加载失败，请稍后重试')
   } finally {
     loading.value = false
   }

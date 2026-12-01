@@ -12,6 +12,8 @@ export interface SubmissionMine {
   parseStatus: string
   evaluationStatus: string
   evaluationId: number | null
+  /** 评价总分（已出分时存在） */
+  totalScore?: number | null
   createTime: string
 }
 

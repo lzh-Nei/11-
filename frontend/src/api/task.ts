@@ -23,6 +23,11 @@ export interface TaskInfo {
   teacherName: string | null
   submissionCount?: number | null
   metrics: TaskMetric[]
+  /** 学生视角：我的提交状态（SUBMITTED/EVALUATED，无提交为 null） */
+  mySubmissionStatus?: 'SUBMITTED' | 'EVALUATED' | null
+  myLatestVersion?: number | null
+  myEvaluationId?: number | null
+  myTotalScore?: number | null
 }
 
 /** MP Page 形状 */
@@ -43,10 +48,21 @@ export interface TaskCreatePayload {
 }
 
 export const taskApi = {
-  async list(page = 1, size = 10, status?: string, stage?: string): Promise<PageResult<TaskInfo>> {
+  async list(
+    page = 1,
+    size = 10,
+    status?: string,
+    stage?: string,
+    submitState?: 'SUBMITTED' | 'PENDING',
+    sortBy?: string,
+    sortOrder?: 'asc' | 'desc'
+  ): Promise<PageResult<TaskInfo>> {
     const params: Record<string, unknown> = { page, size }
     if (status) params.status = status
     if (stage) params.stage = stage
+    if (submitState) params.submitState = submitState
+    if (sortBy) params.sortBy = sortBy
+    if (sortOrder) params.sortOrder = sortOrder
     return (await request.get('/tasks', { params })) as unknown as PageResult<TaskInfo>
   },
   async detail(id: number): Promise<TaskInfo> {

@@ -149,6 +149,7 @@ services:
       TZ: Asia/Shanghai           # 业务时间统一东八区：LocalDateTime.now() 与 MySQL DEFAULT CURRENT_TIMESTAMP 对齐
       JAVA_OPTS: "-XX:+UseZGC"
       FILESTORE_BASEDIR: /data/storage   # filestore.base-dir：/app为ro挂载，存储走独立卷
+      LOG_DIR: /data/storage/logs       # 运行日志滚动文件目录（/app只读，复用可写卷）
       JWT_SECRET: ${JWT_SECRET:?请在.env设置JWT_SECRET}   # HS512≥64字节（S-14零明文）
       SMTP_HOST: ${SMTP_HOST:-}            # UC-42邮箱码（R-06账号申请中；空=模拟发送降级）
       SMTP_PORT: ${SMTP_PORT:-587}

@@ -1,10 +1,13 @@
 package com.aies.realtime;
 
+import com.aies.entity.EvaluationAppeal;
 import com.aies.entity.EvaluationResult;
 import com.aies.entity.Submission;
 import com.aies.entity.Task;
+import com.aies.mapper.EvaluationAppealMapper;
 import com.aies.mapper.TaskMapper;
 import com.aies.service.NotificationService;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -14,6 +17,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.LinkedHashSet;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -29,6 +33,7 @@ public class RealtimeNotifier {
 
     private final RealtimeWebSocketHandler webSocketHandler;
     private final TaskMapper taskMapper;
+    private final EvaluationAppealMapper appealMapper;
     private final NotificationService notificationService;
 
     public void notifyEvaluation(Submission submission, EvaluationResult result, String source) {
@@ -61,6 +66,16 @@ public class RealtimeNotifier {
         }
         if (payload.teacherId() != null) {
             recipients.add(payload.teacherId());
+        }
+        // 申诉改派的复评教师不是任务归属教师，也需收到状态事件
+        if (payload.evaluationId() != null) {
+            appealMapper.selectList(new LambdaQueryWrapper<EvaluationAppeal>()
+                            .eq(EvaluationAppeal::getEvaluationId, payload.evaluationId())
+                            .eq(EvaluationAppeal::getStatus, "PENDING"))
+                    .stream()
+                    .map(EvaluationAppeal::getAssignedTeacherId)
+                    .filter(Objects::nonNull)
+                    .forEach(recipients::add);
         }
         recipients.forEach(userId -> webSocketHandler.sendToUser(userId, "evaluation.updated", payload));
         recordNotifications(payload);

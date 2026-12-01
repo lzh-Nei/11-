@@ -7,7 +7,7 @@
       class="filter-chip"
       :class="{ on: modelValue === opt.value }"
       type="button"
-      @click="emit('update:modelValue', opt.value)"
+      @click="select(opt.value)"
     >
       {{ opt.label }}
     </button>
@@ -17,15 +17,28 @@
 <script setup lang="ts">
 import { statusMeta } from '@/constants/status'
 
-withDefaults(defineProps<{ modelValue: string; options?: { value: string; label: string }[] }>(), {
-  options: () => [
-    { value: '', label: '全部' },
-    { value: 'PUBLISHED', label: statusMeta('PUBLISHED').label },
-    { value: 'DRAFT', label: statusMeta('DRAFT').label },
-    { value: 'CLOSED', label: statusMeta('CLOSED').label }
-  ]
-})
+const props = withDefaults(
+  defineProps<{
+    modelValue: string
+    options?: { value: string; label: string }[]
+    /** 允许再次点击已选 chip 取消筛选（无「全部」选项时使用） */
+    allowDeselect?: boolean
+  }>(),
+  {
+    allowDeselect: false,
+    options: () => [
+      { value: '', label: '全部' },
+      { value: 'PUBLISHED', label: statusMeta('PUBLISHED').label },
+      { value: 'DRAFT', label: statusMeta('DRAFT').label },
+      { value: 'CLOSED', label: statusMeta('CLOSED').label }
+    ]
+  }
+)
 const emit = defineEmits<{ 'update:modelValue': [v: string] }>()
+
+function select(value: string) {
+  emit('update:modelValue', props.allowDeselect && props.modelValue === value ? '' : value)
+}
 </script>
 
 <style scoped>

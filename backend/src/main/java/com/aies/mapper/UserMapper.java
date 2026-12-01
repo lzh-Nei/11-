@@ -34,4 +34,18 @@ public interface UserMapper extends BaseMapper<User> {
             + "GROUP BY u.class_id"
             + "</script>")
     List<ClassStudentCount> countStudentsByClassIds(@Param("classIds") List<Long> classIds);
+
+    /** 截止提醒接收人：班级内启用状态的学生 id */
+    @Select("SELECT u.id FROM sys_user u "
+            + "JOIN sys_user_role ur ON ur.user_id = u.id "
+            + "JOIN sys_role r ON r.id = ur.role_id "
+            + "WHERE r.role_code = 'STUDENT' AND u.status = 1 AND u.class_id = #{classId}")
+    List<Long> selectStudentIdsByClassId(@Param("classId") long classId);
+
+    /** 在线聊天：按角色编码取启用用户的 id（管理员联系全部教师 / 教师回复管理员） */
+    @Select("SELECT u.id FROM sys_user u "
+            + "JOIN sys_user_role ur ON ur.user_id = u.id "
+            + "JOIN sys_role r ON r.id = ur.role_id "
+            + "WHERE r.role_code = #{roleCode} AND u.status = 1")
+    List<Long> selectUserIdsByRoleCode(@Param("roleCode") String roleCode);
 }

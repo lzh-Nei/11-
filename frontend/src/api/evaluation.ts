@@ -1,4 +1,21 @@
 import request from './request'
+import type { PageResult } from './task'
+
+/** 学生评价申诉视图（AppealVO 真身） */
+export interface AppealVO {
+  id: number
+  evaluationId: number
+  submissionId: number
+  taskTitle: string | null
+  studentName: string | null
+  reason: string
+  status: 'PENDING' | 'RESOLVED' | 'REJECTED' | 'CANCELED'
+  assignedTeacherId: number | null
+  assignedTeacherName: string | null
+  rejectReason: string | null
+  createTime: string
+  resolvedTime: string | null
+}
 
 /** 评价当前值（E-01 / UC-21：traceId 仅教师视角返回，学生视角字段缺省） */
 export interface EvaluationVO {
@@ -88,5 +105,21 @@ export const evaluationApi = {
       assignedTeacherName: string | null
       status: string
     }
+  },
+  /** 学生本人申诉列表（S：/evaluations/appeals/mine） */
+  async myAppeals(page = 1, size = 50): Promise<PageResult<AppealVO>> {
+    return (await request.get('/evaluations/appeals/mine', {
+      params: { page, size }
+    })) as unknown as PageResult<AppealVO>
+  },
+  /** 教师被指派的申诉列表（T：/evaluations/appeals/assigned） */
+  async assignedAppeals(page = 1, size = 50): Promise<PageResult<AppealVO>> {
+    return (await request.get('/evaluations/appeals/assigned', {
+      params: { page, size }
+    })) as unknown as PageResult<AppealVO>
+  },
+  /** 被指派教师驳回申诉（理由 5-500 字） */
+  async rejectAppeal(id: number, reason: string): Promise<void> {
+    await request.post(`/evaluations/appeals/${id}/reject`, { reason })
   }
 }

@@ -10,12 +10,12 @@
       </div>
       <div class="tools">
         <el-switch v-model="autoRefresh" size="small" active-text="自动刷新" />
-        <el-button size="small" :loading="loading" @click="load">刷新</el-button>
+        <el-button size="small" :loading="loading" @click="load()">刷新</el-button>
       </div>
     </div>
 
     <AppSkeleton v-if="loading && !data" :rows="4" :row-height="88" />
-    <ErrorState v-else-if="error && !data" :message="error" @retry="load" />
+    <ErrorState v-else-if="error && !data" :message="error" @retry="load()" />
 
     <template v-else-if="data">
       <el-alert
@@ -209,12 +209,12 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { adminApi, type AdminMqEvent, type AdminMqMonitor, type AdminMqQueue } from '@/api/admin'
+import { ADMIN_REFRESH_MS } from '@/constants/admin'
+import { apiErrorMessage } from '@/utils/error'
 import { formatDateTime } from '@/utils/format'
 import AppSkeleton from '@/components/ui/AppSkeleton.vue'
 import ErrorState from '@/components/ui/ErrorState.vue'
 import StatusTag from '@/components/ui/StatusTag.vue'
-
-const REFRESH_MS = 5000
 
 const loading = ref(false)
 const error = ref<string | null>(null)
@@ -222,6 +222,10 @@ const data = ref<AdminMqMonitor | null>(null)
 const autoRefresh = ref(false)
 const replayingKey = ref('')
 let timer: number | null = null
+/** 请求序号：丢弃过期响应，避免慢请求覆盖新结果 */
+let requestSeq = 0
+/** 是否有请求在途：定时刷新据此跳过，避免请求叠加 */
+let refreshing = false
 
 const stats = computed(() => data.value?.stats ?? {
   parseQueued: 0,
@@ -321,22 +325,33 @@ async function replay(kind: 'parse' | 'eval', row: AdminMqEvent) {
     }
     ElMessage.success('已重新投递，稍后刷新查看处理结果')
     await load()
-  } catch (e) {
-    ElMessage.error((e as { message?: string })?.message || '重放失败，请稍后重试')
+  } catch {
+    // 拦截器已提示
   } finally {
     replayingKey.value = ''
   }
 }
 
-async function load() {
-  loading.value = true
-  error.value = null
+async function load(silent = false) {
+  const seq = ++requestSeq
+  refreshing = true
+  if (!silent) {
+    loading.value = true
+    error.value = null
+  }
   try {
-    data.value = await adminApi.mqStatus()
+    const result = await adminApi.mqStatus()
+    if (seq !== requestSeq) return
+    data.value = result
+    error.value = null
   } catch (e) {
-    error.value = (e as { message?: string })?.message || '消息队列状态加载失败，请稍后重试'
+    if (seq !== requestSeq) return
+    if (!silent) error.value = apiErrorMessage(e, '消息队列状态加载失败，请稍后重试')
   } finally {
-    loading.value = false
+    if (seq === requestSeq) {
+      refreshing = false
+      if (!silent) loading.value = false
+    }
   }
 }
 
@@ -350,7 +365,11 @@ function stopTimer() {
 function syncTimer(on: boolean) {
   stopTimer()
   if (on) {
-    timer = window.setInterval(load, REFRESH_MS)
+    timer = window.setInterval(() => {
+      // 隐藏标签页或上一轮未完成时跳过，避免请求叠加
+      if (document.hidden || loading.value || refreshing) return
+      void load(true)
+    }, ADMIN_REFRESH_MS)
   }
 }
 
@@ -399,23 +418,23 @@ onUnmounted(stopTimer)
   background: var(--aies-paper);
 }
 .hero.ok {
-  border-color: #bbf7d0;
-  background: linear-gradient(135deg, #f0fdf4, #f7f6f3 70%);
+  border-color: color-mix(in srgb, var(--aies-success) 22%, #fff);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--aies-success) 6%, #fff), var(--aies-paper) 70%);
 }
 .hero.bad {
-  border-color: #fecaca;
-  background: linear-gradient(135deg, #fef2f2, #f7f6f3 70%);
+  border-color: color-mix(in srgb, var(--aies-danger) 22%, #fff);
+  background: linear-gradient(135deg, var(--aies-danger-soft), var(--aies-paper) 70%);
 }
 .pulse {
   width: 10px;
   height: 10px;
   border-radius: 50%;
   flex: none;
-  background: #16a34a;
+  background: var(--aies-success);
   box-shadow: 0 0 0 4px rgba(22, 163, 74, 0.14);
 }
 .hero.bad .pulse {
-  background: #dc2626;
+  background: var(--aies-danger);
   box-shadow: 0 0 0 4px rgba(220, 38, 38, 0.14);
 }
 .hero-main {
@@ -451,7 +470,7 @@ onUnmounted(stopTimer)
   line-height: 1.1;
 }
 .hero-metrics b.danger {
-  color: #b91c1c;
+  color: var(--aies-danger);
 }
 .hero-metrics span {
   font-size: 11.5px;
@@ -490,13 +509,13 @@ onUnmounted(stopTimer)
   flex: none;
 }
 .dot.ok {
-  background: #16a34a;
+  background: var(--aies-success);
 }
 .dot.busy {
-  background: #d97706;
+  background: var(--aies-brand);
 }
 .dot.bad {
-  background: #dc2626;
+  background: var(--aies-danger);
 }
 .queue-nums {
   display: flex;
@@ -531,12 +550,12 @@ onUnmounted(stopTimer)
   flex-wrap: wrap;
 }
 .arrow {
-  color: #a8a29e;
+  color: var(--aies-ink3);
 }
 .queue-error {
   margin: 8px 0 0;
   font-size: 12px;
-  color: #b91c1c;
+  color: var(--aies-danger);
 }
 .flow,
 .events {
@@ -599,20 +618,20 @@ onUnmounted(stopTimer)
   margin-top: 3px;
 }
 .node-ico.submit {
-  background: #78716c;
+  background: var(--aies-ink3);
 }
 .node-ico.parse {
-  background: #0f766e;
+  background: var(--aies-teal);
 }
 .node-ico.eval {
-  background: #b45309;
+  background: var(--aies-brand);
 }
 .node-ico.done {
-  background: #15803d;
+  background: var(--aies-success);
 }
 .flow-arrow {
   align-self: center;
-  color: #a8a29e;
+  color: var(--aies-ink3);
   font-size: 16px;
   flex: none;
 }
@@ -641,16 +660,16 @@ onUnmounted(stopTimer)
   color: var(--aies-ink3);
 }
 .stat.ok b {
-  color: #15803d;
+  color: var(--aies-success);
 }
 .stat.warn b {
-  color: #b45309;
+  color: var(--aies-brand);
 }
 .stat.teal b {
-  color: #0f766e;
+  color: var(--aies-teal);
 }
 .stat.err b {
-  color: #b91c1c;
+  color: var(--aies-danger);
 }
 .stat.muted b {
   color: var(--aies-ink2);
@@ -666,7 +685,7 @@ onUnmounted(stopTimer)
 .inline-error {
   margin-top: 10px;
   font-size: 12px;
-  color: #b91c1c;
+  color: var(--aies-danger);
 }
 @media (max-width: 1180px) {
   .stat-grid {

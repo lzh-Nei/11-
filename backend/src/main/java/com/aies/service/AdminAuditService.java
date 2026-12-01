@@ -1,6 +1,7 @@
 package com.aies.service;
 
 import com.aies.entity.AuditLog;
+import com.aies.log.LogSanitizer;
 import com.aies.mapper.AuditLogMapper;
 import com.aies.security.LoginPrincipal;
 import com.aies.security.PrincipalUtils;
@@ -33,12 +34,27 @@ public class AdminAuditService {
         audit.setModule(module);
         audit.setAction(action);
         audit.setTarget(target);
+        audit.setDetail(buildDetail(action, target, detail));
+        audit.setIp(PrincipalUtils.clientIp());
         try {
-            audit.setDetail(detail == null ? null : objectMapper.writeValueAsString(detail));
+            auditLogMapper.insert(audit);
+        } catch (RuntimeException e) {
+            // 审计子系统故障不得反噬业务写操作：降级为 WARN，保留动作信息供人工追溯
+            log.warn("审计写入失败（已降级，不影响业务）: action={}, target={}, err={}",
+                    action, target, e.getMessage());
+        }
+    }
+
+    /** 明细序列化并脱敏（手机号/邮箱/口令类字段），失败时返回 null 不阻断审计主体 */
+    private String buildDetail(String action, String target, Map<String, Object> detail) {
+        if (detail == null) {
+            return null;
+        }
+        try {
+            return LogSanitizer.sanitize(objectMapper.writeValueAsString(detail));
         } catch (JsonProcessingException e) {
             log.warn("审计明细序列化失败（action={}, target={}）", action, target);
+            return null;
         }
-        audit.setIp(PrincipalUtils.clientIp());
-        auditLogMapper.insert(audit);
     }
 }

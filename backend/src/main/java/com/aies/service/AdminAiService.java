@@ -62,6 +62,16 @@ public class AdminAiService {
     private final ApiKeyCipher apiKeyCipher;
     private final LlmClient llmClient;
     private final FileStorage fileStorage;
+    private final SchemaValidator schemaValidator;
+
+    /** 自检用的最小评分题：模型必须能按评分 JSON 契约输出，才说明可真实参与评价 */
+    private static final String SELF_CHECK_PROMPT = "评分自检。请严格只输出一个JSON对象："
+            + "{\"total_score\":80,\"metric_scores\":{\"A\":50,\"B\":30},"
+            + "\"ai_comment\":\"自检通过\"}。要求：total_score 为0~100数值，"
+            + "metric_scores 仅含 A、B 两项且各不超过50，A+B 必须等于 total_score，"
+            + "ai_comment 非空。禁止输出markdown围栏或任何解释文字。";
+    private static final Map<String, BigDecimal> SELF_CHECK_CAPS =
+            Map.of("A", new BigDecimal("50"), "B", new BigDecimal("50"));
 
     /* ==================== LLM 参数 ==================== */
 
@@ -128,15 +138,22 @@ public class AdminAiService {
         auditService.record(principal, "system", "UPDATE_LLM_CONFIG", "llm_config:" + id, detail);
     }
 
-    /** 使用已保存配置发起一次轻量真实调用（仅管理员入口；不回传密钥）。 */
+    /** 真实调用一次模型并校验其能按评分 JSON 契约返回（仅管理员入口；不回传密钥）。 */
     public LlmTestResult testLlmConfig(long id) {
         LlmConfig config = llmConfigMapper.selectById(id);
         if (config == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "LLM 配置不存在");
         }
         try {
-            var raw = llmClient.evaluate("请只回复：OK", config);
-            return new LlmTestResult(true, "连接成功", raw.modelVersion(), raw.elapsedMs());
+            var raw = llmClient.evaluate(SELF_CHECK_PROMPT, config);
+            com.aies.model.ValidationResult check =
+                    schemaValidator.validate(raw.rawResponse(), SELF_CHECK_CAPS);
+            if (!check.valid()) {
+                return new LlmTestResult(false,
+                        "模型可连通，但评分格式自检未通过：" + check.reason(),
+                        raw.modelVersion(), raw.elapsedMs());
+            }
+            return new LlmTestResult(true, "评分自检通过", raw.modelVersion(), raw.elapsedMs());
         } catch (LlmInvocationException e) {
             return new LlmTestResult(false, e.getMessage(), null, 0L);
         }

@@ -49,7 +49,7 @@
   </section>
 
   <!-- E-05 版本快照抽屉 -->
-  <el-drawer v-model="versionDrawer" :title="`版本详情 v${viewing?.versionNo ?? ''}`" size="40%">
+  <el-drawer v-model="versionDrawer" :title="`版本详情 v${viewing?.versionNo ?? ''}`" :size="drawerSize">
     <AppSkeleton v-if="snapshotLoading" :rows="4" />
     <template v-else-if="viewing">
       <el-descriptions :column="2" border>
@@ -78,9 +78,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { evaluationApi, type EvaluationHistoryItem } from '@/api/evaluation'
 import { formatDateTime } from '@/utils/format'
+import { toMetricRecord } from '@/utils/metric'
+import { isForbidden } from '@/utils/error'
 import { toast } from '@/utils/toast'
 import AppSkeleton from '@/components/ui/AppSkeleton.vue'
 import ErrorState from '@/components/ui/ErrorState.vue'
@@ -103,17 +105,16 @@ const error = ref<string | null>(null)
 const versionDrawer = ref(false)
 const snapshotLoading = ref(false)
 const viewing = ref<EvaluationHistoryItem | null>(null)
+const drawerSize = ref('40%')
+/** 版本快照请求序号：快速连点只采纳最后一次响应 */
+let snapshotSeq = 0
 
-const viewMetric = computed<Record<string, number>>(() => {
-  const src = viewing.value?.metricScores ?? {}
-  const out: Record<string, number> = {}
-  for (const [k, v] of Object.entries(src)) out[k] = Number(v) || 0
-  return out
-})
+const viewMetric = computed<Record<string, number>>(() =>
+  toMetricRecord(viewing.value?.metricScores)
+)
 
 function isDenied(e: unknown): boolean {
-  const err = e as { code?: number; response?: { status?: number } }
-  return err?.code === 40301 || err?.response?.status === 403
+  return isForbidden(e)
 }
 
 /** 首次装载：与主面板解耦，失败只降级本区 */
@@ -149,22 +150,36 @@ async function loadMore() {
   }
 }
 
-/** E-05 单版本快照（只读） */
+/** E-05 单版本快照（只读）：序号保护，快速切换只展示最后一次点击的版本 */
 async function openVersion(versionNo: number) {
+  const seq = ++snapshotSeq
   versionDrawer.value = true
   snapshotLoading.value = true
   viewing.value = null
   try {
-    viewing.value = await evaluationApi.historyVersion(props.evaluationId, versionNo)
+    const item = await evaluationApi.historyVersion(props.evaluationId, versionNo)
+    if (seq !== snapshotSeq) return
+    viewing.value = item
   } catch (e) {
+    if (seq !== snapshotSeq) return
     versionDrawer.value = false
     toast.error((e as { message?: string })?.message || '历史详情加载失败', '请重试')
   } finally {
-    snapshotLoading.value = false
+    if (seq === snapshotSeq) snapshotLoading.value = false
   }
 }
 
-onMounted(load)
+/** 抽屉宽度响应式：窄屏接近全宽，避免 40% 挤压表格 */
+function syncDrawerSize() {
+  drawerSize.value = window.innerWidth < 900 ? '92%' : '40%'
+}
+
+onMounted(() => {
+  syncDrawerSize()
+  window.addEventListener('resize', syncDrawerSize)
+  load()
+})
+onBeforeUnmount(() => window.removeEventListener('resize', syncDrawerSize))
 defineExpose({ reload: load })
 </script>
 

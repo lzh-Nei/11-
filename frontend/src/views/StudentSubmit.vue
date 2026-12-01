@@ -9,10 +9,16 @@
     </PageHeader>
 
     <ScrollArea max-height="calc(100vh - 220px)" padded>
-      <AppSkeleton v-if="loading" :rows="2" :row-height="70" />
+      <ErrorState
+        v-if="taskIdInvalid"
+        title="任务编号无效"
+        message="请从任务中心重新进入提交页面。"
+        :retryable="false"
+      />
+      <AppSkeleton v-else-if="loading" :rows="2" :row-height="70" />
       <ErrorState v-else-if="error" :message="error" @retry="load" />
       <template v-else>
-        <!-- 任务详情卡（TaskDetailCard 语义落位：S-05 真身渲染） -->
+        <!-- 任务详情卡（S-05 真身渲染） -->
         <section class="detail-card">
           <div class="dc-head">
             <b>{{ task.title }}</b>
@@ -42,50 +48,68 @@
           class="ver-tip"
         />
 
-        <!-- 上传区图形交互（upload 铁律：进度/速度/取消/失败重试） -->
-        <FileUploadZone
-          accept=".docx,.pdf"
-          idle-title="选择作业文件"
-          :uploading="uploading"
-          :failed="uploadFailed"
-          :file-name="file?.name ?? ''"
-          :percent="percent"
-          :sent-bytes="sentBytes"
-          :total-bytes="file?.size ?? 0"
-          :bytes-per-second="speed"
-          @pick="onPick"
-          @cancel="onCancel"
-          @retry-upload="onSubmit"
+        <!-- 已截止/已关闭：拦截上传，避免提交后才被后端 40002 拒绝 -->
+        <el-alert
+          v-if="closed"
+          title="任务已截止或已关闭，无法继续提交"
+          type="error"
+          show-icon
+          :closable="false"
+          class="ver-tip"
         >
-        </FileUploadZone>
+          如已提交，可在「提交档案」查看历史版本与评价结果。
+        </el-alert>
 
-        <div class="actions">
-          <ConfirmAction
-            title="提交作业"
-            message="提交后系统会自动检查并评分。本次提交会生成一个新版本；在完成 AI 评价前，可在提交档案中取消。确认提交？"
-            confirm-text="确认提交"
-            @execute="onConfirmSubmit"
-          >
-            <template #default="{ trigger, loading }">
-              <el-button type="primary" :loading="loading" :disabled="!file || uploading" @click="trigger">
-                提交作业
-              </el-button>
-            </template>
-          </ConfirmAction>
-          <span v-if="!file" class="dim">请先选择文件（仅 .docx / .pdf，≤ 20MB）</span>
-        </div>
+        <template v-else>
+          <!-- 上传区图形交互（upload 铁律：进度/速度/取消/失败重试） -->
+          <FileUploadZone
+            accept=".docx,.pdf"
+            idle-title="选择作业文件"
+            :uploading="uploading"
+            :failed="failed"
+            :file-name="file?.name ?? ''"
+            :percent="percent"
+            :sent-bytes="sentBytes"
+            :total-bytes="file?.size ?? 0"
+            :bytes-per-second="speed"
+            @pick="pick"
+            @cancel="cancel"
+            @retry-upload="onSubmit"
+          />
 
+          <div class="actions">
+            <ConfirmAction
+              title="提交作业"
+              message="提交后系统会自动检查并评分。本次提交会生成一个新版本；在完成 AI 评价前，可在提交档案中取消。确认提交？"
+              confirm-text="确认提交"
+              @execute="onConfirmSubmit"
+            >
+              <template #default="{ trigger, loading: confirming }">
+                <el-button
+                  type="primary"
+                  :loading="confirming"
+                  :disabled="!file || uploading"
+                  @click="trigger"
+                >
+                  提交作业
+                </el-button>
+              </template>
+            </ConfirmAction>
+            <span v-if="!file" class="dim">请先选择文件（仅 .docx / .pdf，≤ 20MB）</span>
+          </div>
+        </template>
       </template>
     </ScrollArea>
   </PageShell>
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { taskApi, type TaskInfo } from '@/api/task'
 import { submissionApi } from '@/api/submission'
-import { toast } from '@/utils/toast'
+import { useFileUpload } from '@/composables/useFileUpload'
+import { apiErrorMessage } from '@/utils/error'
 import PageShell from '@/components/ui/PageShell.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import FileUploadZone from '@/components/ui/FileUploadZone.vue'
@@ -99,6 +123,7 @@ import ConfirmAction from '@/components/ui/ConfirmAction.vue'
 const route = useRoute()
 const router = useRouter()
 const taskId = Number(route.params.id)
+const taskIdInvalid = computed(() => !Number.isInteger(taskId) || taskId <= 0)
 
 const loading = ref(false)
 const error = ref<string | null>(null)
@@ -116,106 +141,44 @@ const task = ref<TaskInfo>({
   teacherName: null,
   metrics: []
 })
-const file = ref<File | null>(null)
 const latestVersion = ref(0)
 
-/* 直传进度态（axios onUploadProgress 真实回调） */
-const uploading = ref(false)
-const uploadFailed = ref(false)
-const percent = ref(0)
-const sentBytes = ref(0)
-const speed = ref(0)
-let speedTimer: number | undefined
-let lastLoaded = 0
-let uploadController: AbortController | null = null
-let uploadCanceled = false
+const { file, uploading, failed, percent, sentBytes, speed, pick, submit, cancel } =
+  useFileUpload()
 
-const MAX_BYTES = 20 * 1024 * 1024
-const ALLOWED = ['docx', 'pdf']
+/** 已截止/已关闭：前端先行拦截，后端 40002 仍为最终兜底 */
+const closed = computed(() => {
+  if (!task.value.deadline) return false
+  if (task.value.status === 'CLOSED') return true
+  return new Date(task.value.deadline).getTime() <= Date.now()
+})
 
-async function load() {
+async function load(): Promise<void> {
+  if (taskIdInvalid.value) return
   loading.value = true
   error.value = null
   try {
     task.value = await taskApi.detail(taskId)
-    const mine = await submissionApi.mine(1, 1, taskId)
-    if (mine.records.length > 0) latestVersion.value = mine.records[0].versionNo
+    latestVersion.value = task.value.myLatestVersion ?? 0
+    if (!latestVersion.value) {
+      const mine = await submissionApi.mine(1, 1, taskId)
+      if (mine.records.length > 0) latestVersion.value = mine.records[0].versionNo
+    }
   } catch (e) {
-    error.value = (e as { message?: string })?.message || '网络或服务暂时不可用，请稍后重试'
+    error.value = apiErrorMessage(e, '网络或服务暂时不可用，请稍后重试')
   } finally {
     loading.value = false
   }
 }
 
-/** UC-16 第2步 前端预校验（扩展名+大小，后端 S-07 二次校验兜底） */
-function onPick(raw: File) {
-  const ext = raw.name.split('.').pop()?.toLowerCase() ?? ''
-  if (!ALLOWED.includes(ext)) {
-    toast.error('格式不支持（仅 docx/pdf），请转标准格式后重试')
-    return
-  }
-  if (raw.size > MAX_BYTES) {
-    toast.error('文件超过 20MB 上限')
-    return
-  }
-  file.value = raw
-  uploading.value = false
-  uploadFailed.value = false
-  percent.value = 0
-  sentBytes.value = 0
-}
-
-function trackSpeed(e: { loaded: number; total?: number }) {
-  sentBytes.value = e.loaded
-  if (e.total) percent.value = Math.round((e.loaded / e.total) * 100)
-}
-
-async function onSubmit() {
-  if (!file.value) return
-  uploading.value = true
-  uploadFailed.value = false
-  uploadCanceled = false
-  lastLoaded = 0
-  uploadController = new AbortController()
-  speedTimer = window.setInterval(() => {
-    speed.value = Math.max(0, sentBytes.value - lastLoaded)
-    lastLoaded = sentBytes.value
-  }, 1000)
-  try {
-    const vo = await submissionApi.submit(taskId, file.value, trackSpeed, uploadController.signal)
-    toast.success(`提交成功：已生成第 v${vo.versionNo} 版，系统正在检查评分`)
-    latestVersion.value = vo.versionNo
-    file.value = null
-    percent.value = 100
-  } catch (e) {
-    if ((e as { code?: string })?.code === 'ERR_CANCELED' || uploadCanceled) {
-      if (!uploadCanceled) toast.warning('已取消本次上传')
-      return
-    }
-    uploadFailed.value = true
-    toast.error((e as { message?: string })?.message || '提交失败', '请重试')
-  } finally {
-    uploading.value = false
-    window.clearInterval(speedTimer)
-    uploadController = null
-  }
-}
-
-function onCancel() {
-  uploadCanceled = true
-  uploadController?.abort()
-  file.value = null
-  uploading.value = false
-  uploadFailed.value = false
-  percent.value = 0
-  sentBytes.value = 0
-  speed.value = 0
-  if (speedTimer !== undefined) window.clearInterval(speedTimer)
-  toast.warning('已取消本次上传')
+async function onSubmit(): Promise<void> {
+  if (!file.value || closed.value) return
+  const vo = await submit(taskId)
+  if (vo) latestVersion.value = vo.versionNo
 }
 
 /** ConfirmAction 闭环：execute(done) → 真实提交 → done 收口 */
-async function onConfirmSubmit(done: () => void) {
+async function onConfirmSubmit(done: () => void): Promise<void> {
   await onSubmit()
   done()
 }

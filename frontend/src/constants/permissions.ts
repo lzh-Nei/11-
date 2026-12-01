@@ -108,28 +108,28 @@ export const PERM_ROUTE: Record<string, PermEntry> = {
   },
   'report:view': {
     kind: 'route',
-    to: '/modules?group=analysis&child=report',
-    hint: '进入功能模块 → 报表驾驶舱'
+    to: '/modules',
+    hint: '进入功能模块 → 学习分析 / 教学分析'
   },
   'report:view:student': {
     kind: 'route',
-    to: '/modules?group=analysis&child=report',
-    hint: '进入功能模块 → 学习分析 → 报表驾驶舱'
+    to: '/modules?group=analysis&child=score-overview',
+    hint: '进入功能模块 → 学习分析 → 学习成绩看板'
   },
   'report:view:teacher': {
     kind: 'route',
-    to: '/modules?group=analysis&child=report',
-    hint: '进入功能模块 → 教学分析 → 报表驾驶舱'
+    to: '/modules?group=analysis&child=teaching-outcomes',
+    hint: '进入功能模块 → 教学分析 → 教学成果看板'
   },
   'report:refresh': {
     kind: 'route',
-    to: '/modules?group=analysis&child=report',
-    hint: '报表驾驶舱内刷新数据'
+    to: '/modules',
+    hint: '分析面板内刷新数据'
   },
   'report:export': {
     kind: 'route',
-    to: '/modules?group=analysis&child=report',
-    hint: '报表驾驶舱 → 导出 CSV'
+    to: '/modules?group=analysis&child=teaching-outcomes',
+    hint: '教学成果看板 → 导出 CSV'
   },
   'chat:use': {
     kind: 'route',

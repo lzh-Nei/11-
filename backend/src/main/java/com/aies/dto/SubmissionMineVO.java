@@ -3,6 +3,7 @@ package com.aies.dto;
 import com.aies.entity.Submission;
 import lombok.Data;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 /**
@@ -26,9 +27,16 @@ public class SubmissionMineVO {
     private String evaluationStatus;
     /** 评价记录id（UC-21报告页跳转锚点；无评价记录null——W7-C2加法细化） */
     private Long evaluationId;
+    /** 评价总分（AI_DONE/REVIEWED 时存在；其余为 null） */
+    private BigDecimal totalScore;
     private LocalDateTime createTime;
 
     public static SubmissionMineVO from(Submission s, Long evaluationId, String evaluationStatus) {
+        return from(s, evaluationId, evaluationStatus, null);
+    }
+
+    public static SubmissionMineVO from(Submission s, Long evaluationId, String evaluationStatus,
+                                        BigDecimal totalScore) {
         SubmissionMineVO vo = new SubmissionMineVO();
         vo.setId(s.getId());
         vo.setTaskId(s.getTaskId());
@@ -39,6 +47,7 @@ public class SubmissionMineVO {
         vo.setParseStatus(s.getParseStatus());
         vo.setEvaluationStatus(evaluationStatus == null ? "PENDING" : evaluationStatus);
         vo.setEvaluationId(evaluationId);
+        vo.setTotalScore(totalScore);
         vo.setCreateTime(s.getCreateTime());
         return vo;
     }

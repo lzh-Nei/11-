@@ -34,7 +34,7 @@
         v-for="t in tasks"
         :key="t.id"
         :task="t"
-        :clickable="!readonly"
+        :clickable="!readonly && t.status === 'PUBLISHED'"
         @open="openCard(t)"
       >
         <template v-if="!readonly">
@@ -88,11 +88,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessageBox } from 'element-plus'
-import { taskApi, type TaskCreatePayload, type TaskInfo } from '@/api/task'
-import { toast } from '@/utils/toast'
+import type { TaskInfo } from '@/api/task'
+import { useTaskManagement } from '@/composables/useTaskManagement'
 import TaskCard from '@/components/ui/TaskCard.vue'
 import TaskFilterBar from '@/components/ui/TaskFilterBar.vue'
 import AppSkeleton from '@/components/ui/AppSkeleton.vue'
@@ -103,17 +102,32 @@ import TaskFormDialog from '@/components/tasks/TaskFormDialog.vue'
 const props = withDefaults(defineProps<{ readonly?: boolean }>(), { readonly: false })
 
 const router = useRouter()
-const loading = ref(false)
-const saving = ref(false)
-const error = ref<string | null>(null)
-const tasks = ref<TaskInfo[]>([])
-const page = ref(1)
-const size = 6
-const total = ref(0)
-const stage = ref('all')
-const createOpen = ref(false)
-const editOpen = ref(false)
-const editingTask = ref<TaskInfo | null>(null)
+const {
+  size,
+  loading,
+  saving,
+  error,
+  tasks,
+  total,
+  page,
+  stage,
+  createOpen,
+  editOpen,
+  editingTask,
+  canDelete,
+  load,
+  reload,
+  openCreate,
+  openEdit,
+  create,
+  saveEdit,
+  remove
+} = useTaskManagement({
+  afterCreate: async () => {
+    await router.push('/modules?group=teaching&child=task-drafts')
+  },
+  createSuccessText: '任务已保存到草稿箱，可在草稿箱发布'
+})
 
 const stageOptions = [
   { value: 'all', label: '全部' },
@@ -127,89 +141,9 @@ const editLocked = computed(
     Number(editingTask.value?.submissionCount ?? 0) > 0
 )
 
-function canDelete(task: TaskInfo): boolean {
-  return task.status === 'PUBLISHED' && Number(task.submissionCount ?? 0) === 0
-}
-
-function openCreate() {
-  createOpen.value = true
-}
-
-function openEdit(task: TaskInfo) {
-  editingTask.value = task
-  editOpen.value = true
-}
-
 function openCard(task: TaskInfo) {
   if (props.readonly || task.status !== 'PUBLISHED') return
   openEdit(task)
-}
-
-async function load() {
-  loading.value = true
-  error.value = null
-  try {
-    const result = await taskApi.list(page.value, size, undefined, stage.value)
-    tasks.value = result.records
-    total.value = result.total
-  } catch (e) {
-    error.value = (e as { message?: string })?.message || '任务加载失败，请稍后重试'
-  } finally {
-    loading.value = false
-  }
-}
-
-function reload() {
-  page.value = 1
-  load()
-}
-
-async function create(payload: TaskCreatePayload) {
-  saving.value = true
-  try {
-    await taskApi.create(payload)
-    createOpen.value = false
-    toast.success('任务已保存到草稿箱，可在草稿箱发布')
-    await router.push('/modules?group=teaching&child=task-drafts')
-  } catch {
-    // 拦截器已提示
-  } finally {
-    saving.value = false
-  }
-}
-
-async function saveEdit(payload: TaskCreatePayload) {
-  if (!editingTask.value) return
-  saving.value = true
-  try {
-    await taskApi.update(editingTask.value.id, payload)
-    editOpen.value = false
-    toast.success('任务修改已保存')
-    await load()
-  } catch {
-    // 拦截器已提示
-  } finally {
-    saving.value = false
-  }
-}
-
-async function remove(task: TaskInfo) {
-  try {
-    await ElMessageBox.confirm(
-      `确定删除「${task.title}」吗？删除后任务与指标配置将无法恢复。`,
-      '删除任务',
-      { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' }
-    )
-  } catch {
-    return
-  }
-  try {
-    await taskApi.remove(task.id)
-    toast.success('任务已删除')
-    await load()
-  } catch {
-    // 拦截器已提示
-  }
 }
 
 onMounted(load)

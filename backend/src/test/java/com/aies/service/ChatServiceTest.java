@@ -164,6 +164,53 @@ class ChatServiceTest {
         assertThat(updated).isEqualTo(2);
     }
 
+    /** V21：管理员会话列表 = 全部启用教师 */
+    @Test
+    void adminContactsShouldListAllTeachers() {
+        LoginPrincipal adminPrincipal =
+                new LoginPrincipal(1L, "jti", "raw", "ADMIN", Long.MAX_VALUE);
+        User admin = new User();
+        admin.setId(1L);
+        admin.setRealName("系统管理员");
+        admin.setStatus(1);
+        when(userMapper.selectById(1L)).thenReturn(admin);
+        when(userMapper.selectUserIdsByRoleCode("TEACHER")).thenReturn(List.of(2L));
+        when(userMapper.selectBatchIds(List.of(2L))).thenReturn(List.of(teacher));
+        when(chatMessageMapper.selectLatestPerPeer(1L)).thenReturn(List.of());
+        when(chatMessageMapper.selectUnreadBySender(1L)).thenReturn(List.of());
+
+        List<ContactVO> contacts = chatService.contacts(adminPrincipal);
+
+        assertThat(contacts).hasSize(1);
+        assertThat(contacts.get(0).userId()).isEqualTo(2L);
+        assertThat(contacts.get(0).role()).isEqualTo("TEACHER");
+    }
+
+    /** V21：管理员可向任意启用教师发送消息 */
+    @Test
+    void adminCanSendToTeacher() {
+        LoginPrincipal adminPrincipal =
+                new LoginPrincipal(1L, "jti", "raw", "ADMIN", Long.MAX_VALUE);
+        User admin = new User();
+        admin.setId(1L);
+        admin.setRealName("系统管理员");
+        admin.setStatus(1);
+        when(userMapper.selectById(1L)).thenReturn(admin);
+        when(userMapper.selectUserIdsByRoleCode("TEACHER")).thenReturn(List.of(2L));
+        when(userMapper.selectBatchIds(List.of(2L))).thenReturn(List.of(teacher));
+        doAnswer(invocation -> {
+            ChatMessage inserted = invocation.getArgument(0);
+            inserted.setId(101L);
+            return 1;
+        }).when(chatMessageMapper).insert(any(ChatMessage.class));
+
+        MessageVO sent = chatService.send(adminPrincipal, 2L, "请提交本周教学周报");
+
+        assertThat(sent.id()).isEqualTo(101L);
+        assertThat(sent.receiverId()).isEqualTo(2L);
+        verify(webSocketHandler).sendToUser(eq(2L), eq("chat.message"), any(MessageVO.class));
+    }
+
     private ChatMessage message(long id, long senderId, long receiverId, String content,
                                 int readFlag, LocalDateTime createTime) {
         ChatMessage message = new ChatMessage();

@@ -3,7 +3,7 @@
   <section class="panel">
     <div class="toolbar">
       <el-button type="primary" @click="openCreate">新建班级</el-button>
-      <el-button :loading="loading" @click="load">刷新</el-button>
+      <el-button :loading="loading" @click="load()">刷新</el-button>
       <span class="dim">共 {{ total }} 个班级</span>
     </div>
 
@@ -16,7 +16,7 @@
       :page-size="size"
       empty-text="还没有班级——新建第一个班级并绑定授课教师"
       empty-action-text="新建班级"
-      @retry="load"
+      @retry="load()"
       @empty-action="openCreate"
       @page-change="(p: number) => ((page = p), load())"
     >
@@ -83,6 +83,8 @@
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import { adminApi, type AdminClass, type AdminTeacher } from '@/api/admin'
+import { ADMIN_PAGE_SIZE } from '@/constants/admin'
+import { apiErrorMessage } from '@/utils/error'
 import { formatDateTime } from '@/utils/format'
 import { toast } from '@/utils/toast'
 import DataTableShell from '@/components/ui/DataTableShell.vue'
@@ -93,7 +95,9 @@ const error = ref<string | null>(null)
 const rows = ref<AdminClass[]>([])
 const total = ref(0)
 const page = ref(1)
-const size = 10
+const size = ADMIN_PAGE_SIZE
+/** 请求序号：丢弃过期响应，避免慢请求覆盖新结果 */
+let requestSeq = 0
 
 const teachers = ref<AdminTeacher[]>([])
 const dialog = ref(false)
@@ -102,16 +106,19 @@ const editingId = ref<number | null>(null)
 const form = reactive({ className: '', classCode: '', teacherId: null as number | null })
 
 async function load() {
+  const seq = ++requestSeq
   loading.value = true
   error.value = null
   try {
     const result = await adminApi.classes(page.value, size)
+    if (seq !== requestSeq) return
     rows.value = result.records
     total.value = result.total
   } catch (e) {
-    error.value = (e as { message?: string })?.message || '班级清单加载失败，请稍后重试'
+    if (seq !== requestSeq) return
+    error.value = apiErrorMessage(e, '班级清单加载失败，请稍后重试')
   } finally {
-    loading.value = false
+    if (seq === requestSeq) loading.value = false
   }
 }
 
@@ -194,6 +201,8 @@ async function remove(row: AdminClass) {
   try {
     await adminApi.deleteClass(row.id)
     toast.success('班级已删除')
+    // 删除末页最后一条时回退一页，避免停留在空页
+    if (rows.value.length === 1 && page.value > 1) page.value -= 1
     await load()
   } catch {
     // 拦截器已提示占用原因

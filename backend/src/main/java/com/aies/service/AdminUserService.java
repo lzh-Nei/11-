@@ -85,6 +85,13 @@ public class AdminUserService {
     /** 用户分页：keyword 匹配账号/姓名，status 与 roleCode 可组合筛选 */
     public Page<AdminUserVO> list(long page, long size, String keyword,
                                   Integer status, String roleCode) {
+        return list(page, size, keyword, status, roleCode, null, null);
+    }
+
+    /** 列表排序：sortBy 仅接受白名单字段，非法值退回默认（ID 倒序）。 */
+    public Page<AdminUserVO> list(long page, long size, String keyword,
+                                  Integer status, String roleCode,
+                                  String sortBy, String sortOrder) {
         LambdaQueryWrapper<User> wrapper = new LambdaQueryWrapper<>();
         if (StringUtils.hasText(keyword)) {
             String kw = keyword.trim();
@@ -107,7 +114,14 @@ public class AdminUserService {
             }
             wrapper.in(User::getId, userIds);
         }
-        wrapper.orderByDesc(User::getId);
+        boolean asc = "asc".equalsIgnoreCase(sortOrder);
+        switch (sortBy == null ? "" : sortBy) {
+            case "username" -> wrapper.orderBy(true, asc, User::getUsername);
+            case "realName" -> wrapper.orderBy(true, asc, User::getRealName);
+            case "status" -> wrapper.orderBy(true, asc, User::getStatus);
+            case "createTime" -> wrapper.orderBy(true, asc, User::getCreateTime);
+            default -> wrapper.orderByDesc(User::getId);
+        }
 
         Page<User> result = userMapper.selectPage(Page.of(page, size), wrapper);
         Map<Long, String> classNames = classNames(result.getRecords());

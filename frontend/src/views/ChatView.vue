@@ -1,5 +1,5 @@
 <template>
-  <!-- 在线聊天（V20）：学生 ↔ 任课教师，历史走 REST，新消息走 /ws chat.message -->
+  <!-- 在线聊天（V20/V21）：学生 ↔ 任课教师、管理员 ↔ 全部教师，历史走 REST，新消息走 /ws chat.message -->
   <div class="chat-page">
     <aside class="contacts">
       <header class="contacts-head">
@@ -9,7 +9,7 @@
             {{ loadingContacts ? '刷新中…' : '刷新' }}
           </button>
         </div>
-        <span class="hint">与任课教师 / 班级学生沟通</span>
+        <span class="hint">{{ hintText }}</span>
       </header>
       <div v-if="loadingContacts" class="empty">加载中…</div>
       <div v-else-if="!contacts.length" class="empty">暂无可联系人</div>
@@ -24,7 +24,7 @@
         <span class="contact-meta">
           <span class="contact-name">
             {{ item.realName }}
-            <i>{{ item.role === 'TEACHER' ? '教师' : '学生' }}</i>
+            <i>{{ roleText(item.role) }}</i>
           </span>
           <span class="contact-preview">{{ item.lastContent || '暂无消息' }}</span>
         </span>
@@ -45,7 +45,7 @@
           </span>
         </header>
 
-        <div ref="scrollRef" class="message-list">
+        <div ref="scrollRef" class="message-list" @scroll="onScroll">
           <div v-if="messagesError && !messages.length" class="empty">
             {{ messagesError }}
             <button type="button" class="retry" @click="loadMessages">重新加载</button>
@@ -72,6 +72,10 @@
           </div>
         </div>
 
+        <button v-if="showScrollButton" type="button" class="to-bottom" @click="scrollToBottom">
+          回到底部 ↓
+        </button>
+
         <form class="composer" @submit.prevent="send">
           <textarea
             v-model="draft"
@@ -81,7 +85,7 @@
             @keydown.enter.exact.prevent="send"
           />
           <div class="composer-side">
-            <small v-if="sendError" class="send-error">{{ sendError }}</small>
+            <small v-if="sendError" class="send-error retry-send" @click="send">{{ sendError }}，点击重试</small>
             <small v-else>{{ draft.length }}/1000</small>
             <button type="submit" :disabled="!draft.trim() || sending">
               {{ sending ? '发送中…' : '发送' }}
@@ -118,11 +122,23 @@ const hasMore = ref(false)
 const messagesError = ref<string | null>(null)
 const sendError = ref<string | null>(null)
 const scrollRef = ref<HTMLElement | null>(null)
+const showScrollButton = ref(false)
 
 const myId = computed(() => auth.me?.id ?? 0)
+const hintText = computed(() => {
+  if (auth.role === 'ADMIN') return '与全部教师沟通'
+  if (auth.role === 'TEACHER') return '与班级学生、管理员沟通'
+  return '与任课教师沟通'
+})
 const activeContact = computed(
   () => contacts.value.find((item) => item.userId === activeId.value) ?? null
 )
+
+function roleText(role: string): string {
+  if (role === 'ADMIN') return '管理员'
+  if (role === 'TEACHER') return '教师'
+  return '学生'
+}
 
 let unsubscribe: (() => void) | null = null
 let contactsTimer: number | undefined
@@ -148,6 +164,29 @@ function refreshContacts(): void {
   void loadContacts()
 }
 
+function draftKey(peerId: number): string {
+  return `chat:draft:${peerId}`
+}
+
+/** 草稿按联系人持久化：切换会话不丢失，发送成功后清空 */
+function restoreDraft(peerId: number): string {
+  try {
+    return localStorage.getItem(draftKey(peerId)) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+watch(draft, (value) => {
+  if (activeId.value === null) return
+  try {
+    if (value) localStorage.setItem(draftKey(activeId.value), value)
+    else localStorage.removeItem(draftKey(activeId.value))
+  } catch {
+    // 隐私模式/配额不足时静默降级为仅内存草稿
+  }
+})
+
 async function open(peerId: number): Promise<void> {
   if (activeId.value === peerId) return
   activeId.value = peerId
@@ -156,7 +195,8 @@ async function open(peerId: number): Promise<void> {
   hasMore.value = false
   messagesError.value = null
   sendError.value = null
-  draft.value = ''
+  draft.value = restoreDraft(peerId)
+  showScrollButton.value = false
   loadSeq += 1
   await loadMessages()
   await markRead(peerId)
@@ -234,7 +274,7 @@ async function send(): Promise<void> {
     }
   } catch {
     // 全局拦截器已提示；保留草稿便于直接重试
-    sendError.value = '发送失败，请重试'
+    sendError.value = '发送失败'
   } finally {
     sending.value = false
   }
@@ -281,6 +321,15 @@ async function scrollToBottom(): Promise<void> {
   await nextTick()
   const container = scrollRef.value
   if (container) container.scrollTop = container.scrollHeight
+  showScrollButton.value = false
+}
+
+/** 离底超过 120px 时显示“回到底部”，避免新消息被顶出视野 */
+function onScroll(): void {
+  const container = scrollRef.value
+  if (!container) return
+  const distance = container.scrollHeight - container.scrollTop - container.clientHeight
+  showScrollButton.value = distance > 120
 }
 
 function initial(name: string): string {
@@ -482,6 +531,7 @@ onBeforeUnmount(() => {
   background: #2f9e6e;
 }
 .panel {
+  position: relative;
   flex: 1;
   min-width: 0;
   display: flex;
@@ -590,6 +640,27 @@ onBeforeUnmount(() => {
 }
 .composer-side .send-error {
   color: #b91c1c;
+}
+.composer-side .retry-send {
+  cursor: pointer;
+  text-decoration: underline;
+}
+.to-bottom {
+  position: absolute;
+  right: 24px;
+  bottom: 92px;
+  padding: 6px 14px;
+  border: 1px solid var(--aies-border);
+  border-radius: 999px;
+  background: var(--aies-surface);
+  color: var(--aies-ink2);
+  font-size: 12px;
+  cursor: pointer;
+  box-shadow: var(--aies-shadow);
+}
+.to-bottom:hover {
+  border-color: var(--aies-brand);
+  color: var(--aies-brand);
 }
 .composer-side button {
   padding: 7px 18px;

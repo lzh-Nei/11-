@@ -11,7 +11,7 @@
           <el-option label="已复核" value="REVIEWED" />
           <el-option label="评价失败" value="FAILED" />
         </el-select>
-        <el-button size="small" :loading="loading" @click="load">刷新</el-button>
+        <el-button size="small" :loading="loading" @click="reload">刷新</el-button>
       </div>
     </div>
     <p class="hint">查看教师对各项评价的确认、改分与历史版本；管理员为只读视角。</p>
@@ -24,10 +24,10 @@
       :page="page"
       :page-size="size"
       empty-text="暂无评价记录"
-      @retry="load"
+      @retry="load()"
       @page-change="(p: number) => ((page = p), load())"
     >
-      <el-table :data="rows" stripe @row-click="openDetail">
+      <el-table :data="rows" stripe @row-click="openDetail" @sort-change="onSortChange">
         <el-table-column label="任务" min-width="180">
           <template #default="{ row }">{{ row.taskTitle ?? '—' }}</template>
         </el-table-column>
@@ -37,10 +37,10 @@
         <el-table-column label="教师" width="120">
           <template #default="{ row }">{{ row.teacherName ?? '—' }}</template>
         </el-table-column>
-        <el-table-column label="状态" width="110">
+        <el-table-column prop="status" label="状态" width="110" sortable="custom">
           <template #default="{ row }"><StatusTag :status="row.status" /></template>
         </el-table-column>
-        <el-table-column label="总分" width="90">
+        <el-table-column prop="totalScore" label="总分" width="90" sortable="custom">
           <template #default="{ row }">
             <span class="mono">{{ row.totalScore ?? '—' }}</span>
           </template>
@@ -50,7 +50,7 @@
             <span class="mono">v{{ row.currentVersionNo ?? '—' }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="更新时间" width="160">
+        <el-table-column prop="updateTime" label="更新时间" width="160" sortable="custom">
           <template #default="{ row }">{{ formatDateTime(row.updateTime) }}</template>
         </el-table-column>
         <el-table-column label="操作" width="130" fixed="right">
@@ -80,6 +80,8 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { adminApi, type AdminEvaluation } from '@/api/admin'
+import { ADMIN_PAGE_SIZE } from '@/constants/admin'
+import { apiErrorMessage } from '@/utils/error'
 import { formatDateTime } from '@/utils/format'
 import DataTableShell from '@/components/ui/DataTableShell.vue'
 import StatusTag from '@/components/ui/StatusTag.vue'
@@ -90,30 +92,50 @@ const error = ref<string | null>(null)
 const rows = ref<AdminEvaluation[]>([])
 const total = ref(0)
 const page = ref(1)
-const size = 10
+const size = ADMIN_PAGE_SIZE
 const status = ref('')
+const sortBy = ref('')
+const sortOrder = ref<'asc' | 'desc' | ''>('')
 const selected = ref<AdminEvaluation | null>(null)
+/** 请求序号：丢弃过期响应，避免慢请求覆盖新结果 */
+let requestSeq = 0
+
+/** 表头排序：服务端白名单排序，保证跨页顺序正确 */
+function onSortChange({ prop, order }: { prop: string; order: 'ascending' | 'descending' | null }) {
+  sortBy.value = order ? prop : ''
+  sortOrder.value = order === 'ascending' ? 'asc' : order === 'descending' ? 'desc' : ''
+  selected.value = null
+  page.value = 1
+  load()
+}
 
 async function load() {
+  const seq = ++requestSeq
   loading.value = true
   error.value = null
   try {
     const result = await adminApi.evaluations({
       page: page.value,
       size,
-      status: status.value || undefined
+      status: status.value || undefined,
+      sortBy: sortBy.value || undefined,
+      sortOrder: sortOrder.value || undefined
     })
+    if (seq !== requestSeq) return
     rows.value = result.records
     total.value = result.total
   } catch (e) {
-    error.value = (e as { message?: string })?.message || '评价列表加载失败，请稍后重试'
+    if (seq !== requestSeq) return
+    error.value = apiErrorMessage(e, '评价列表加载失败，请稍后重试')
   } finally {
-    loading.value = false
+    if (seq === requestSeq) loading.value = false
   }
 }
 
 function reload() {
   page.value = 1
+  // 筛选条件变化后，原详情可能与列表不一致，先收起
+  selected.value = null
   load()
 }
 

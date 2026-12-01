@@ -39,6 +39,7 @@ class ParseWorkerTest {
     private ParseService parseService;
     private RabbitTemplate rabbitTemplate;
     private MqProcessingGuard processingGuard;
+    private NotificationService notificationService;
     private ParseWorker worker;
 
     @BeforeEach
@@ -48,9 +49,10 @@ class ParseWorkerTest {
         parseService = mock(ParseService.class);
         rabbitTemplate = mock(RabbitTemplate.class);
         processingGuard = mock(MqProcessingGuard.class);
+        notificationService = mock(NotificationService.class);
         when(processingGuard.tryLock(anyString(), any())).thenReturn("token");
         worker = new ParseWorker(submissionMapper, fileStorage, parseService, rabbitTemplate,
-                processingGuard);
+                processingGuard, notificationService);
     }
 
     private Submission submission(long id, String fileType, String parseStatus) {
@@ -150,9 +152,9 @@ class ParseWorkerTest {
         assertThat(updated.getAllValues().get(1).getParseStatus()).isEqualTo("SUCCESS");
     }
 
-    /** 例5 毒文件：提取异常置FAILED正常ack（不requeue死循环），textKey回null */
+    /** 例5 毒文件：提取异常置FAILED并软取消（不requeue死循环），textKey回null，且通知学生 */
     @Test
-    void poisonedFileMarksFailedWithoutRequeue() throws IOException {
+    void poisonedFileMarksFailedAndCancelsWithNotice() throws IOException {
         when(submissionMapper.selectById(7L)).thenReturn(submission(7L, "docx", "QUEUED"));
         when(fileStorage.openStream("f".repeat(32))).thenReturn(
                 new ByteArrayInputStream("broken".getBytes(StandardCharsets.UTF_8)));
@@ -166,6 +168,26 @@ class ParseWorkerTest {
         Submission failed = updated.getAllValues().get(1);
         assertThat(failed.getParseStatus()).isEqualTo("FAILED");
         assertThat(failed.getParsedTextKey()).isNull();
+        // 解析失败＝本次提交无效：软取消，前端列表不再展示
+        assertThat(failed.getCanceled()).isEqualTo(1);
+        assertThat(failed.getCancelTime()).isNotNull();
         verify(fileStorage, never()).store(anyString(), any(InputStream.class), anyLong());
+        verify(notificationService).notify(eq(3L), eq("SUBMISSION"), anyString(),
+                anyString(), eq("/tasks"));
+        verify(rabbitTemplate, never()).convertAndSend(anyString(), anyString(), any(Object.class));
+    }
+
+    /** 例6 幂等：已失败并取消的重复投递直接跳过，不重复通知 */
+    @Test
+    void alreadyFailedAndCanceledSkipped() {
+        Submission poisoned = submission(7L, "docx", "FAILED");
+        poisoned.setCanceled(1);
+        when(submissionMapper.selectById(7L)).thenReturn(poisoned);
+
+        worker.onMessage(new ParseMessage(7L));
+
+        verify(submissionMapper, never()).updateById(any(Submission.class));
+        verify(notificationService, never()).notify(anyLong(), anyString(), anyString(),
+                anyString(), anyString());
     }
 }

@@ -11,14 +11,14 @@
 
     <div class="toolbar">
       <el-button type="primary" @click="openCreate">新建模板版本</el-button>
-      <el-button :loading="loading" @click="load">刷新</el-button>
+      <el-button :loading="loading" @click="load()">刷新</el-button>
       <span class="dim">共 {{ list.length }} 个版本</span>
     </div>
 
     <AppSkeleton v-if="loading" :rows="4" />
-    <ErrorState v-else-if="error" :message="error" @retry="load" />
+    <ErrorState v-else-if="error" :message="error" @retry="load()" />
     <div v-else class="table-card">
-      <ScrollArea max-height="calc(100vh - 460px)">
+      <ScrollArea v-if="list.length" max-height="calc(100vh - 460px)">
         <table class="prompt-table">
           <thead>
             <tr>
@@ -27,7 +27,7 @@
               <th style="width: 110px">内容长度</th>
               <th>内容预览</th>
               <th style="width: 160px">创建时间</th>
-              <th style="width: 160px">操作</th>
+              <th style="width: 240px">操作</th>
             </tr>
           </thead>
           <tbody>
@@ -47,8 +47,43 @@
               <td class="dim">{{ formatDateTime(p.createTime) }}</td>
               <td>
                 <el-button size="small" text type="primary" @click="view(p.id)">查看</el-button>
-                <el-button size="small" text type="success" :disabled="p.enabled === 1" @click="enable(p)">
+                <el-button
+                  size="small"
+                  text
+                  type="primary"
+                  :disabled="p.enabled === 1"
+                  title="仅未启用版本可编辑"
+                  @click="openEdit(p)"
+                >
+                  编辑
+                </el-button>
+                <el-button
+                  v-if="p.enabled === 1"
+                  size="small"
+                  text
+                  type="warning"
+                  @click="disable(p)"
+                >
+                  停用
+                </el-button>
+                <el-button
+                  v-else
+                  size="small"
+                  text
+                  type="success"
+                  @click="enable(p)"
+                >
                   启用
+                </el-button>
+                <el-button
+                  size="small"
+                  text
+                  type="danger"
+                  :disabled="p.enabled === 1"
+                  title="启用中的版本不可删除，请先停用"
+                  @click="remove(p)"
+                >
+                  删除
                 </el-button>
               </td>
             </tr>
@@ -66,7 +101,7 @@
     <el-drawer
       v-model="drawer"
       :title="detail ? `评分提示词 v${detail.versionNo}` : '评分提示词'"
-      size="55%"
+      size="min(720px, 92vw)"
     >
       <AppSkeleton v-if="detailLoading" :rows="6" />
       <template v-else-if="detail">
@@ -80,7 +115,11 @@
       </template>
     </el-drawer>
 
-    <el-dialog v-model="createDialog" title="新建评分提示词版本" width="620px">
+    <el-dialog
+      v-model="editorDialog"
+      :title="editingPrompt ? `编辑评分提示词 v${editingPrompt.versionNo}` : '新建评分提示词版本'"
+      width="620px"
+    >
       <el-alert
         type="warning"
         show-icon
@@ -90,8 +129,10 @@
       />
       <el-input v-model="draftContent" type="textarea" :rows="14" placeholder="粘贴完整的评分提示词…" />
       <template #footer>
-        <el-button @click="createDialog = false">取消</el-button>
-        <el-button type="primary" :loading="creating" @click="create">创建版本</el-button>
+        <el-button @click="editorDialog = false">取消</el-button>
+        <el-button type="primary" :loading="saving" @click="save">
+          {{ editingPrompt ? '保存修改' : '创建版本' }}
+        </el-button>
       </template>
     </el-dialog>
   </section>
@@ -101,6 +142,7 @@
 import { onMounted, ref } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import { adminApi, type AdminPrompt, type AdminPromptDetail } from '@/api/admin'
+import { apiErrorMessage } from '@/utils/error'
 import { formatDateTime } from '@/utils/format'
 import { toast } from '@/utils/toast'
 import AppSkeleton from '@/components/ui/AppSkeleton.vue'
@@ -114,19 +156,26 @@ const list = ref<AdminPrompt[]>([])
 const drawer = ref(false)
 const detail = ref<AdminPromptDetail | null>(null)
 const detailLoading = ref(false)
-const createDialog = ref(false)
-const creating = ref(false)
+const editorDialog = ref(false)
+const saving = ref(false)
 const draftContent = ref('')
+const editingPrompt = ref<AdminPrompt | null>(null)
+/** 请求序号：丢弃过期响应，避免慢请求覆盖新结果 */
+let requestSeq = 0
 
 async function load() {
+  const seq = ++requestSeq
   loading.value = true
   error.value = null
   try {
-    list.value = await adminApi.prompts()
+    const result = await adminApi.prompts()
+    if (seq !== requestSeq) return
+    list.value = result
   } catch (e) {
-    error.value = (e as { message?: string })?.message || '评分提示词加载失败，请稍后重试'
+    if (seq !== requestSeq) return
+    error.value = apiErrorMessage(e, '评分提示词加载失败，请稍后重试')
   } finally {
-    loading.value = false
+    if (seq === requestSeq) loading.value = false
   }
 }
 
@@ -144,25 +193,42 @@ async function view(id: number) {
 }
 
 function openCreate() {
+  editingPrompt.value = null
   draftContent.value = ''
-  createDialog.value = true
+  editorDialog.value = true
 }
 
-async function create() {
+async function openEdit(p: AdminPrompt) {
+  try {
+    const full = await adminApi.promptDetail(p.id)
+    editingPrompt.value = p
+    draftContent.value = full.content
+    editorDialog.value = true
+  } catch {
+    // 拦截器已提示
+  }
+}
+
+async function save() {
   if (!draftContent.value.trim()) {
     toast.warning('请粘贴模板内容')
     return
   }
-  creating.value = true
+  saving.value = true
   try {
-    const created = await adminApi.createPrompt(draftContent.value.trim())
-    toast.success(`已创建 v${created.versionNo}（未启用）`)
-    createDialog.value = false
+    if (editingPrompt.value) {
+      await adminApi.updatePrompt(editingPrompt.value.id, draftContent.value.trim())
+      toast.success(`v${editingPrompt.value.versionNo} 已更新`)
+    } else {
+      const created = await adminApi.createPrompt(draftContent.value.trim())
+      toast.success(`已创建 v${created.versionNo}（未启用）`)
+    }
+    editorDialog.value = false
     await load()
   } catch {
     // 拦截器已提示（占位符缺失等）
   } finally {
-    creating.value = false
+    saving.value = false
   }
 }
 
@@ -179,6 +245,44 @@ async function enable(p: AdminPrompt) {
   try {
     await adminApi.enablePrompt(p.id)
     toast.success(`已启用 v${p.versionNo}`)
+    await load()
+  } catch {
+    // 拦截器已提示
+  }
+}
+
+async function disable(p: AdminPrompt) {
+  try {
+    await ElMessageBox.confirm(
+      `停用 v${p.versionNo} 后，将没有启用的评分提示词，AI 评价可能无法进行。是否继续？`,
+      '停用评分提示词',
+      { type: 'warning', confirmButtonText: '确认停用', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  try {
+    await adminApi.disablePrompt(p.id)
+    toast.success(`v${p.versionNo} 已停用`)
+    await load()
+  } catch {
+    // 拦截器已提示
+  }
+}
+
+async function remove(p: AdminPrompt) {
+  try {
+    await ElMessageBox.confirm(
+      `删除 v${p.versionNo} 后不可恢复，历史评价记录不受影响。是否继续？`,
+      '删除评分提示词',
+      { type: 'error', confirmButtonText: '确认删除', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  try {
+    await adminApi.deletePrompt(p.id)
+    toast.success(`v${p.versionNo} 已删除`)
     await load()
   } catch {
     // 拦截器已提示

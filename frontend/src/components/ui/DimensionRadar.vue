@@ -7,7 +7,7 @@
       :key="ring"
       :points="ringPoints(ring)"
       fill="none"
-      stroke="#e7e4de"
+      :stroke="gridColor"
       stroke-width="1"
     />
     <!-- 轴线 + 轴标签 -->
@@ -18,7 +18,7 @@
       :y1="cy"
       :x2="v.x"
       :y2="v.y"
-      stroke="#e7e4de"
+      :stroke="gridColor"
     />
     <text
       v-for="(p, i) in labelPositions"
@@ -27,28 +27,52 @@
       :y="p.y"
       :text-anchor="p.anchor"
       class="axis-label"
+      :fill="labelColor"
     >
       {{ names[i] }}
     </text>
     <!-- 数据多边形 -->
     <polygon
       :points="dataPoints"
-      fill="rgba(180,83,9,0.14)"
-      stroke="#b45309"
+      :fill="fillColor"
+      :stroke="lineColor"
       stroke-width="2"
       stroke-linejoin="round"
     />
-    <circle v-for="(v, i) in dataVertices" :key="'pt' + i" :cx="v.x" :cy="v.y" r="3.5" fill="#b45309" />
+    <circle
+      v-for="(v, i) in dataVertices"
+      :key="'pt' + i"
+      :cx="v.x"
+      :cy="v.y"
+      r="3.5"
+      :fill="lineColor"
+    />
   </svg>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
 
-const props = withDefaults(defineProps<{ scores: Record<string, number>; size?: number; max?: number }>(), {
-  size: 260,
-  max: 100
-})
+const props = withDefaults(
+  defineProps<{
+    scores: Record<string, number>
+    size?: number
+    max?: number
+    /** 深色大屏可覆盖：网格/数据面/折线/标签颜色 */
+    gridColor?: string
+    fillColor?: string
+    lineColor?: string
+    labelColor?: string
+  }>(),
+  {
+    size: 260,
+    max: 100,
+    gridColor: '#e7e4de',
+    fillColor: 'rgba(180,83,9,0.14)',
+    lineColor: '#b45309',
+    labelColor: '#57534e'
+  }
+)
 
 const cx = computed(() => props.size / 2)
 const cy = computed(() => props.size / 2 + 6)
@@ -111,6 +135,5 @@ const labelPositions = computed(() =>
 <style scoped>
 .axis-label {
   font-size: 12px;
-  fill: #57534e;
 }
 </style>

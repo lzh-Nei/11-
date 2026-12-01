@@ -26,9 +26,10 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 /**
- * 在线聊天接口（V20）：会话列表、历史分页、发送、已读。
+ * 在线聊天接口（V20/V21）：会话列表、历史分页、发送、已读。
  *
- * <p>权限点 chat:use（学生/教师）；会话对象归属校验在 ChatService 内执行。
+ * <p>权限点 chat:use（学生/教师/管理员）；会话对象归属校验在 ChatService 内执行。
+ * 管理员可联系全部启用教师，教师可回复管理员。
  * 实时投递走 /ws 的 chat.message 事件，本控制器只负责落库与查询。</p>
  */
 @RestController

@@ -2,12 +2,12 @@
   <!-- 系统配置（system:config）：只读运行快照（数据规模/认证邮件/AI 运行），不暴露密钥 -->
   <section class="panel">
     <div class="toolbar">
-      <el-button :loading="loading" @click="load">刷新概况</el-button>
+      <el-button :loading="loading" @click="load()">刷新概况</el-button>
       <span class="dim">这里展示系统运行概况；登录与 AI 参数由对应配置模块维护</span>
     </div>
 
     <AppSkeleton v-if="loading" :rows="3" :row-height="80" />
-    <ErrorState v-else-if="error" :message="error" @retry="load" />
+    <ErrorState v-else-if="error" :message="error" @retry="load()" />
     <div v-else-if="config" class="grid">
       <section class="card">
         <h3>数据规模</h3>
@@ -52,6 +52,7 @@
         </el-descriptions>
       </section>
     </div>
+    <EmptyState v-else description="暂无系统概况数据" action-text="重新加载" @action="load" />
 
     <p class="foot">
       以上为只读概况；登录凭证、邮件服务与文件存储密钥不在页面展示，如需调整请联系系统管理员。
@@ -62,8 +63,10 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { adminApi, type AdminSystemConfig } from '@/api/admin'
+import { apiErrorMessage } from '@/utils/error'
 import AppSkeleton from '@/components/ui/AppSkeleton.vue'
 import ErrorState from '@/components/ui/ErrorState.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
 
 const loading = ref(false)
 const error = ref<string | null>(null)
@@ -87,7 +90,7 @@ async function load() {
   try {
     config.value = await adminApi.systemConfig()
   } catch (e) {
-    error.value = (e as { message?: string })?.message || '系统概况加载失败，请稍后重试'
+    error.value = apiErrorMessage(e, '系统概况加载失败，请稍后重试')
   } finally {
     loading.value = false
   }

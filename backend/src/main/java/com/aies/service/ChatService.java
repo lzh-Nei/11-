@@ -29,9 +29,10 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * 在线聊天（V20）：学生 ↔ 任课教师一对一文本消息。
+ * 在线聊天（V20/V21）：学生 ↔ 任课教师、管理员 ↔ 全部启用教师一对一文本消息。
  *
- * <p>可达性规则：学生只能联系本班 class.teacher_id 对应教师；教师只能联系自己班级的学生。
+ * <p>可达性规则：学生只能联系本班 class.teacher_id 对应教师；教师可联系自己班级的学生
+ * 以及管理员（用于接收/回复管理员消息）；管理员可联系全部启用教师。
  * 服务端在会话列表、历史、发送、已读四处统一校验，越权统一 40301。
  * 新消息先落库，再经 {@link RealtimeWebSocketHandler} 推送给接收方与发送方其他标签页。</p>
  */
@@ -42,6 +43,7 @@ public class ChatService {
 
     static final String ROLE_STUDENT = "STUDENT";
     static final String ROLE_TEACHER = "TEACHER";
+    static final String ROLE_ADMIN = "ADMIN";
     static final int MAX_CONTENT_LENGTH = 1000;
     static final int MAX_PAGE_SIZE = 50;
 
@@ -68,11 +70,14 @@ public class ChatService {
                 unread.put(row.getSenderId(), row.getUnread() == null ? 0L : row.getUnread());
             }
         }
-        String peerRole = ROLE_STUDENT.equals(principal.role()) ? ROLE_TEACHER : ROLE_STUDENT;
+        Set<Long> adminIds = ROLE_TEACHER.equals(principal.role())
+                ? Set.copyOf(userMapper.selectUserIdsByRoleCode(ROLE_ADMIN))
+                : Set.of();
         return peers.stream()
                 .map(peer -> {
                     ChatMessage last = latest.get(peer.getId());
-                    return new ContactVO(peer.getId(), peer.getRealName(), peerRole,
+                    return new ContactVO(peer.getId(), peer.getRealName(),
+                            peerRole(principal.role(), peer.getId(), adminIds),
                             webSocketHandler.isOnline(peer.getId()),
                             last == null ? null : last.getContent(),
                             last == null ? null : last.getCreateTime(),
@@ -151,19 +156,47 @@ public class ChatService {
             return teacher != null && Integer.valueOf(1).equals(teacher.getStatus())
                     ? List.of(teacher) : List.of();
         }
+        if (ROLE_ADMIN.equals(role)) {
+            // 管理员：消息模块可联系全部启用教师
+            return usersByRole(ROLE_TEACHER, me.getId());
+        }
         if (ROLE_TEACHER.equals(role)) {
             List<SysClass> classes = classMapper.selectList(new LambdaQueryWrapper<SysClass>()
                     .eq(SysClass::getTeacherId, me.getId()));
-            if (classes.isEmpty()) {
-                return List.of();
+            List<User> peers = new ArrayList<>();
+            if (!classes.isEmpty()) {
+                Set<Long> classIds = classes.stream().map(SysClass::getId).collect(Collectors.toSet());
+                peers.addAll(userMapper.selectList(new LambdaQueryWrapper<User>()
+                        .in(User::getClassId, classIds)
+                        .eq(User::getStatus, 1)
+                        .orderByAsc(User::getRealName)));
             }
-            Set<Long> classIds = classes.stream().map(SysClass::getId).collect(Collectors.toSet());
-            return userMapper.selectList(new LambdaQueryWrapper<User>()
-                    .in(User::getClassId, classIds)
-                    .eq(User::getStatus, 1)
-                    .orderByAsc(User::getRealName));
+            // 教师可接收/回复管理员发起的会话
+            peers.addAll(usersByRole(ROLE_ADMIN, me.getId()));
+            return peers;
         }
         return List.of();
+    }
+
+    /** 按角色取启用用户（排除自身），供管理员/教师的对端集合复用 */
+    private List<User> usersByRole(String roleCode, long excludeId) {
+        List<Long> ids = userMapper.selectUserIdsByRoleCode(roleCode);
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        return userMapper.selectBatchIds(ids).stream()
+                .filter(user -> user.getId() != excludeId)
+                .sorted(Comparator.comparing(User::getRealName,
+                        Comparator.nullsLast(String::compareTo)))
+                .toList();
+    }
+
+    /** 会话列表展示的角色标签：学生看教师、管理员看教师，教师区分管理员与班级学生 */
+    private String peerRole(String viewerRole, long peerId, Set<Long> adminIds) {
+        if (ROLE_TEACHER.equals(viewerRole)) {
+            return adminIds.contains(peerId) ? ROLE_ADMIN : ROLE_STUDENT;
+        }
+        return ROLE_TEACHER;
     }
 
     private void requirePeer(User me, String role, long peerId) {

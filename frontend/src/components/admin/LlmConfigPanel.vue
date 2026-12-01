@@ -9,7 +9,7 @@
     />
 
     <AppSkeleton v-if="loading" :rows="3" :row-height="56" />
-    <ErrorState v-else-if="error" :message="error" @retry="load" />
+    <ErrorState v-else-if="error" :message="error" @retry="load()" />
     <EmptyState v-else-if="!config" description="暂无模型配置" />
     <div v-else class="cards">
       <section class="card form-card">
@@ -83,7 +83,9 @@
             <el-button type="primary" :loading="saving" @click="save">保存配置</el-button>
             <el-button :loading="testing" @click="test">测试连接</el-button>
           </div>
-          <p class="test-tip">测试连接使用已保存配置；修改后请先保存再测试。</p>
+          <p class="test-tip">
+            测试会真实调用一次模型完成评分格式自检（校验 JSON、指标分与总分一致性），失败会给出具体原因。
+          </p>
 
           <el-alert
             v-if="testResult"
@@ -93,8 +95,8 @@
             class="test-result"
             :title="
               testResult.success
-                ? `连接成功：${testResult.modelVersion || '已返回'}，耗时 ${testResult.elapsedMs}ms`
-                : `连接失败：${testResult.message}`
+                ? `评分自检通过：${testResult.modelVersion || '已返回'}，耗时 ${testResult.elapsedMs}ms`
+                : `自检失败：${testResult.message}`
             "
           />
         </el-form>
@@ -114,6 +116,15 @@
           <el-descriptions-item label="评分随机度">{{ config.temperature }}</el-descriptions-item>
           <el-descriptions-item label="超时">{{ config.timeoutSeconds }} 秒</el-descriptions-item>
           <el-descriptions-item label="重试上限">{{ config.maxRetry }} 次</el-descriptions-item>
+          <el-descriptions-item label="启用提示词">
+            <el-tag v-if="enabledPrompt" type="success" size="small">
+              v{{ enabledPrompt.versionNo }}
+            </el-tag>
+            <el-tag v-else-if="promptLoaded" type="danger" size="small">
+              未启用（AI 评价将直接失败）
+            </el-tag>
+            <span v-else class="dim">—</span>
+          </el-descriptions-item>
           <el-descriptions-item label="最近更新">{{
             formatDateTime(config.updateTime)
           }}</el-descriptions-item>
@@ -129,7 +140,8 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { adminApi, type AdminLlmConfig, type LlmTestResult } from '@/api/admin'
+import { adminApi, type AdminLlmConfig, type AdminPrompt, type LlmTestResult } from '@/api/admin'
+import { apiErrorMessage } from '@/utils/error'
 import { formatDateTime } from '@/utils/format'
 import { toast } from '@/utils/toast'
 import AppSkeleton from '@/components/ui/AppSkeleton.vue'
@@ -226,6 +238,8 @@ const testing = ref(false)
 const error = ref<string | null>(null)
 const config = ref<AdminLlmConfig | null>(null)
 const testResult = ref<LlmTestResult | null>(null)
+const enabledPrompt = ref<AdminPrompt | null>(null)
+const promptLoaded = ref(false)
 
 const form = reactive({
   provider: 'OLLAMA',
@@ -265,6 +279,7 @@ function onProviderChange(code: string) {
 async function load() {
   loading.value = true
   error.value = null
+  promptLoaded.value = false
   try {
     const list = await adminApi.llmConfigs()
     config.value = list[0] ?? null
@@ -276,8 +291,16 @@ async function load() {
       form.maxRetry = config.value.maxRetry
       form.apiKey = ''
     }
+    // 提示词状态单独降级：读取失败不阻塞模型配置展示
+    try {
+      const prompts = await adminApi.prompts()
+      enabledPrompt.value = prompts.find((item) => item.enabled === 1) ?? null
+      promptLoaded.value = true
+    } catch {
+      enabledPrompt.value = null
+    }
   } catch (e) {
-    error.value = (e as { message?: string })?.message || '模型配置加载失败，请稍后重试'
+    error.value = apiErrorMessage(e, '模型配置加载失败，请稍后重试')
   } finally {
     loading.value = false
   }
@@ -324,12 +347,10 @@ async function test() {
   testing.value = true
   testResult.value = null
   try {
-    const result = await adminApi.testLlmConfig(config.value.id)
-    testResult.value = result
-    if (result.success) toast.success('模型连接成功')
-    else toast.warning('模型连接失败，请检查配置')
-  } catch (e) {
-    toast.error((e as { message?: string })?.message || '连接测试失败', '请检查供应商配置')
+    // 结果由下方告警条展示，无需重复 toast
+    testResult.value = await adminApi.testLlmConfig(config.value.id)
+  } catch {
+    // 拦截器已提示
   } finally {
     testing.value = false
   }

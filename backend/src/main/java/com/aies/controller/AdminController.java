@@ -99,8 +99,11 @@ public class AdminController {
             @Max(value = 100, message = "每页条数最大为100") long size,
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) Integer status,
-            @RequestParam(required = false) String roleCode) {
-        return Result.success(userService.list(page, size, keyword, status, roleCode));
+            @RequestParam(required = false) String roleCode,
+            @RequestParam(required = false) String sortBy,
+            @RequestParam(required = false) String sortOrder) {
+        return Result.success(userService.list(page, size, keyword, status, roleCode,
+                sortBy, sortOrder));
     }
 
     @PreAuthorize("hasAuthority('" + PermissionConstants.USER_MANAGE + "')")
@@ -179,8 +182,11 @@ public class AdminController {
             @RequestParam(defaultValue = "1") @Min(value = 1, message = "页码最小为1") long page,
             @RequestParam(defaultValue = "10") @Min(value = 1, message = "每页条数最小为1")
             @Max(value = 100, message = "每页条数最大为100") long size,
-            @RequestParam(required = false) String status) {
-        return Result.success(evaluationService.list(page, size, status, PrincipalUtils.current()));
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String sortBy,
+            @RequestParam(required = false) String sortOrder) {
+        return Result.success(evaluationService.list(page, size, status, sortBy, sortOrder,
+                PrincipalUtils.current()));
     }
 
     /* ==================== 角色权限管理（role:manage） ==================== */
@@ -251,9 +257,11 @@ public class AdminController {
             @RequestParam(required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime start,
             @RequestParam(required = false)
-            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime end) {
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime end,
+            @RequestParam(required = false) String sortBy,
+            @RequestParam(required = false) String sortOrder) {
         AuditLogFilter filter = new AuditLogFilter(module, action, keyword, operator, start, end);
-        return Result.success(systemService.auditLogs(page, size, filter));
+        return Result.success(systemService.auditLogs(page, size, filter, sortBy, sortOrder));
     }
 
     /** 审计窗口概览：总量/今日/近24h + 模块/动作分布 + 近7日趋势 */

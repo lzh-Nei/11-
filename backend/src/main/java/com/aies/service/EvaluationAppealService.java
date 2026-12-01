@@ -98,7 +98,8 @@ public class EvaluationAppealService {
                 : (teacher.getRealName() == null || teacher.getRealName().isBlank()
                         ? teacher.getUsername() : teacher.getRealName());
         notificationService.notify(assignedTeacherId, "APPEAL", "新的评价复核申请",
-                "学生申请复核评价 #" + evaluationId + "，请尽快处理", "/evaluations/" + evaluationId);
+                "学生申请复核评价 #" + evaluationId + "，请尽快处理",
+                "/evaluations/" + evaluationId + "/review");
         return new AppealResult(appeal.getId(), assignedTeacherId, name, appeal.getStatus());
     }
 
@@ -148,7 +149,7 @@ public class EvaluationAppealService {
         if (appeal.getAssignedTeacherId() != null) {
             notificationService.notify(appeal.getAssignedTeacherId(), "APPEAL", "复核申请已撤回",
                     "学生已撤回评价 #" + appeal.getEvaluationId() + " 的复核申请",
-                    "/evaluations/" + appeal.getEvaluationId());
+                    "/evaluations/" + appeal.getEvaluationId() + "/review");
         }
     }
 

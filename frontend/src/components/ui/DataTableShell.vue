@@ -1,7 +1,9 @@
 <template>
   <!-- 表格壳：四态齐全（骨架/空/错误/数据）+ 分页 + 行点击进详情（列表铁律） -->
   <div class="data-table-shell">
-    <AppSkeleton v-if="loading" :rows="4" />
+    <!-- 仅首次加载（无数据）显示骨架；刷新时保留表格实例，
+         避免 el-table 卸载重建导致表头排序/选择状态被重置（排序第二次点击失效） -->
+    <AppSkeleton v-if="loading && !rows.length" :rows="4" />
     <ErrorState v-else-if="error" :message="error" @retry="emit('retry')" />
     <EmptyState
       v-else-if="!rows.length"

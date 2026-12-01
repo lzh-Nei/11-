@@ -32,17 +32,19 @@
       :page="page"
       :page-size="size"
       empty-text="没有匹配的账号"
-      @retry="load"
+      empty-action-text="新建用户"
+      @retry="load()"
+      @empty-action="openCreate"
       @page-change="(p: number) => ((page = p), load())"
     >
-      <el-table :data="rows" stripe>
-        <el-table-column label="账号" min-width="150">
+      <el-table :data="rows" stripe @sort-change="onSortChange">
+        <el-table-column prop="username" label="账号" min-width="150" sortable="custom">
           <template #default="{ row }">
             <b class="mono">{{ row.username }}</b>
             <el-tag v-if="row.id === auth.me?.id" size="small" type="info" class="ml">当前账号</el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="realName" label="姓名" width="110" />
+        <el-table-column prop="realName" label="姓名" width="110" sortable="custom" />
         <el-table-column label="角色" width="150">
           <template #default="{ row }">
             <el-tag
@@ -63,7 +65,7 @@
         <el-table-column label="邮箱" min-width="160">
           <template #default="{ row }">{{ row.email ?? '—' }}</template>
         </el-table-column>
-        <el-table-column label="状态" width="90">
+        <el-table-column prop="status" label="状态" width="90" sortable="custom">
           <template #default="{ row }">
             <el-tag :type="row.status === 1 ? 'success' : 'danger'" size="small">
               {{ row.status === 1 ? '正常' : '禁用' }}
@@ -219,10 +221,11 @@
         class="mb"
       />
       <el-checkbox-group v-model="draftRoles">
-        <el-checkbox v-for="r in roles" :key="r.roleCode" :value="r.roleCode" class="role-check">
+        <el-checkbox v-for="r in assignableRoles" :key="r.roleCode" :value="r.roleCode" class="role-check">
           {{ roleLabel(r.roleCode) }} · {{ r.roleName }}
         </el-checkbox>
       </el-checkbox-group>
+      <p class="field-hint">管理员角色为受保护角色，不可在此分配</p>
       <template #footer>
         <el-button @click="roleDialog = false">取消</el-button>
         <el-button type="primary" :loading="saving" @click="saveRoles">保存角色</el-button>
@@ -236,7 +239,13 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import { adminApi, type AdminClass, type AdminRole, type AdminUser } from '@/api/admin'
 import { useAuthStore } from '@/stores/auth'
-import { roleLabel } from '@/constants/admin'
+import {
+  ADMIN_FULL_MAX_PAGES,
+  ADMIN_FULL_PAGE_SIZE,
+  ADMIN_PAGE_SIZE,
+  roleLabel
+} from '@/constants/admin'
+import { apiErrorMessage } from '@/utils/error'
 import { toast } from '@/utils/toast'
 import DataTableShell from '@/components/ui/DataTableShell.vue'
 
@@ -248,10 +257,22 @@ const error = ref<string | null>(null)
 const rows = ref<AdminUser[]>([])
 const total = ref(0)
 const page = ref(1)
-const size = 10
+const size = ADMIN_PAGE_SIZE
 const keyword = ref('')
 const statusFilter = ref('')
 const roleFilter = ref('')
+const sortBy = ref('')
+const sortOrder = ref<'asc' | 'desc' | ''>('')
+
+/** 表头排序：交给后端按白名单字段排序，保证跨页顺序正确 */
+function onSortChange({ prop, order }: { prop: string; order: 'ascending' | 'descending' | null }) {
+  sortBy.value = order ? prop : ''
+  sortOrder.value = order === 'ascending' ? 'asc' : order === 'descending' ? 'desc' : ''
+  page.value = 1
+  load()
+}
+/** 请求序号：丢弃过期响应，避免慢请求覆盖新结果 */
+let requestSeq = 0
 
 const roles = ref<AdminRole[]>([])
 const classes = ref<AdminClass[]>([])
@@ -302,22 +323,31 @@ async function loadRoles() {
   if (roles.value.length) return
   try {
     roles.value = await adminApi.roles()
-  } catch {
+  } catch (e) {
     roles.value = []
+    toast.warning(apiErrorMessage(e, '角色列表加载失败，角色暂不可分配'))
   }
 }
 
-async function loadClasses() {
-  if (classes.value.length) return
+/** 班级下拉需要全量：按页循环拉取并缓存，避免只显示前 100 个 */
+async function loadClasses(force = false) {
+  if (classes.value.length && !force) return
   try {
-    const result = await adminApi.classes(1, 100)
-    classes.value = result.records
-  } catch {
+    const all: AdminClass[] = []
+    for (let p = 1; p <= ADMIN_FULL_MAX_PAGES; p += 1) {
+      const result = await adminApi.classes(p, ADMIN_FULL_PAGE_SIZE)
+      all.push(...result.records)
+      if (result.records.length === 0 || all.length >= result.total) break
+    }
+    classes.value = all
+  } catch (e) {
     classes.value = []
+    toast.warning(apiErrorMessage(e, '班级列表加载失败，班级暂不可选'))
   }
 }
 
 async function load() {
+  const seq = ++requestSeq
   loading.value = true
   error.value = null
   try {
@@ -325,13 +355,19 @@ async function load() {
     if (keyword.value.trim()) params.keyword = keyword.value.trim()
     if (statusFilter.value !== '') params.status = Number(statusFilter.value)
     if (roleFilter.value) params.roleCode = roleFilter.value
+    if (sortBy.value && sortOrder.value) {
+      params.sortBy = sortBy.value
+      params.sortOrder = sortOrder.value
+    }
     const result = await adminApi.users(params)
+    if (seq !== requestSeq) return
     rows.value = result.records
     total.value = result.total
   } catch (e) {
-    error.value = (e as { message?: string })?.message || '用户清单加载失败，请稍后重试'
+    if (seq !== requestSeq) return
+    error.value = apiErrorMessage(e, '用户清单加载失败，请稍后重试')
   } finally {
-    loading.value = false
+    if (seq === requestSeq) loading.value = false
   }
 }
 
@@ -417,6 +453,17 @@ function validateEditor(): boolean {
 
 async function saveEditor() {
   if (!validateEditor()) return
+  if (editorMode.value === 'edit' && form.newPassword) {
+    try {
+      await ElMessageBox.confirm(
+        '重置密码后，该账号现有登录会话将立即失效，首次登录需修改密码。是否继续？',
+        '重置密码',
+        { type: 'warning', confirmButtonText: '重置并保存', cancelButtonText: '取消' }
+      )
+    } catch {
+      return
+    }
+  }
   saving.value = true
   try {
     if (editorMode.value === 'create') {
@@ -499,6 +546,8 @@ async function removeUser(row: AdminUser) {
     try {
       await adminApi.deleteUser(row.id)
       toast.success('用户已删除')
+      // 删除末页最后一条时回退一页，避免停留在空页
+      if (rows.value.length === 1 && page.value > 1) page.value -= 1
       await load()
     } catch {
       // 拦截器已提示
@@ -535,6 +584,7 @@ async function removeUser(row: AdminUser) {
   try {
     await adminApi.forceDeleteUser(row.id)
     toast.success('用户及关联记录已删除')
+    if (rows.value.length === 1 && page.value > 1) page.value -= 1
     await load()
   } catch {
     // 拦截器已提示

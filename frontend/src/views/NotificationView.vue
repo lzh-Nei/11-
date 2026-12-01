@@ -1,12 +1,22 @@
 <template>
-  <!-- 通知中心（V2）：评价结果 / 教师复核 / 申诉受理 / 聊天消息 -->
+  <!-- 通知中心（V2）：评价结果 / 教师复核 / 申诉受理 / 聊天消息 / 截止提醒 -->
   <PageShell :width="880">
-    <PageHeader title="通知中心" subtitle="评价结果、教师复核、申诉受理与聊天消息提醒">
+    <PageHeader title="通知中心" subtitle="评价结果、教师复核、申诉受理、截止提醒与聊天消息">
       <el-button size="small" :loading="loading" @click="load">刷新</el-button>
       <el-button size="small" plain :disabled="!store.unread" @click="readAll">全部已读</el-button>
     </PageHeader>
 
-    <ScrollArea max-height="calc(100vh - 220px)" padded>
+    <div class="filter-row">
+      <TaskFilterBar v-model="type" :options="typeOptions" @update:model-value="reload" />
+      <el-switch
+        v-model="onlyUnread"
+        active-text="只看未读"
+        class="unread-switch"
+        @change="reload"
+      />
+    </div>
+
+    <ScrollArea max-height="calc(100vh - 280px)" padded>
       <AppSkeleton v-if="loading && !items.length" :rows="4" :row-height="64" />
       <ErrorState v-else-if="error" :message="error" @retry="load" />
       <EmptyState v-else-if="!items.length" description="暂无通知——有新的评价或消息时会出现在这里" />
@@ -27,10 +37,20 @@
             </span>
             <span class="content">{{ item.content }}</span>
           </span>
-          <time>{{ shortTime(item.createTime) }}</time>
+          <time>{{ formatDateTime(item.createTime) }}</time>
         </button>
       </div>
     </ScrollArea>
+
+    <div v-if="total > size" class="pager">
+      <el-pagination
+        v-model:current-page="page"
+        :page-size="size"
+        :total="total"
+        layout="total, prev, pager, next"
+        @current-change="load"
+      />
+    </div>
   </PageShell>
 </template>
 
@@ -39,6 +59,7 @@ import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { notificationApi, type AppNotification } from '@/api/notification'
 import { useNotificationStore } from '@/stores/notification'
+import { apiErrorMessage } from '@/utils/error'
 import { formatDateTime } from '@/utils/format'
 import PageShell from '@/components/ui/PageShell.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
@@ -46,38 +67,62 @@ import AppSkeleton from '@/components/ui/AppSkeleton.vue'
 import ErrorState from '@/components/ui/ErrorState.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import ScrollArea from '@/components/ui/ScrollArea.vue'
+import TaskFilterBar from '@/components/ui/TaskFilterBar.vue'
 
 const router = useRouter()
 const store = useNotificationStore()
 const items = ref<AppNotification[]>([])
 const loading = ref(false)
 const error = ref<string | null>(null)
+const page = ref(1)
+const size = 20
+const total = ref(0)
+const type = ref('')
+const onlyUnread = ref(false)
 
 const TYPE_LABEL: Record<string, string> = {
   EVALUATION: '评价',
   REVIEW: '复核',
   APPEAL: '申诉',
   CHAT: '消息',
-  SYSTEM: '系统'
+  SYSTEM: '系统',
+  DEADLINE: '截止提醒'
 }
 
-function typeLabel(type: string): string {
-  return TYPE_LABEL[type] ?? '通知'
+const typeOptions = [
+  { value: '', label: '全部' },
+  { value: 'EVALUATION', label: '评价' },
+  { value: 'REVIEW', label: '复核' },
+  { value: 'APPEAL', label: '申诉' },
+  { value: 'CHAT', label: '消息' },
+  { value: 'SYSTEM', label: '系统' },
+  { value: 'DEADLINE', label: '截止提醒' }
+]
+
+function typeLabel(value: string): string {
+  return TYPE_LABEL[value] ?? '通知'
 }
 
-function shortTime(value: string): string {
-  if (!value) return ''
-  return formatDateTime(value)
+function reload(): void {
+  page.value = 1
+  void load()
 }
 
 async function load(): Promise<void> {
   loading.value = true
   error.value = null
   try {
-    items.value = await notificationApi.list(50)
+    const result = await notificationApi.page(
+      page.value,
+      size,
+      type.value || undefined,
+      onlyUnread.value
+    )
+    items.value = result.records
+    total.value = result.total
     await store.refresh()
   } catch (e) {
-    error.value = (e as { message?: string })?.message || '通知加载失败，请稍后重试'
+    error.value = apiErrorMessage(e, '通知加载失败，请稍后重试')
   } finally {
     loading.value = false
   }
@@ -112,6 +157,17 @@ onMounted(load)
 </script>
 
 <style scoped>
+.filter-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--aies-gap);
+  flex-wrap: wrap;
+  margin-bottom: var(--aies-gap);
+}
+.unread-switch {
+  flex: none;
+}
 .list {
   display: flex;
   flex-direction: column;
@@ -181,5 +237,10 @@ onMounted(load)
   flex: none;
   font-size: 11px;
   color: var(--aies-ink3);
+}
+.pager {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--aies-gap);
 }
 </style>

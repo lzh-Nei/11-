@@ -56,12 +56,33 @@
             <el-descriptions-item label="更新时间">{{
               formatDateTime(evaluation.updateTime)
             }}</el-descriptions-item>
+            <el-descriptions-item label="申诉状态">
+              <el-tag v-if="evaluation.appealStatus === 'PENDING'" type="warning">处理中</el-tag>
+              <el-tag v-else-if="evaluation.appealStatus === 'RESOLVED'" type="success">已处理</el-tag>
+              <span v-else class="dim">—</span>
+            </el-descriptions-item>
           </el-descriptions>
 
           <div class="foot-actions">
             <ReportDownloadButton :submission-id="evaluation.submissionId" />
+            <el-button v-if="canAppeal" type="warning" plain @click="appeal">申请复核</el-button>
             <span class="dim">教师复核后可在此查看最新结果与历史版本</span>
           </div>
+
+          <!-- 评价进度：提交 → AI 评价 → 教师复核 → 申诉 -->
+          <section class="section">
+            <h3>评价进度</h3>
+            <el-timeline>
+              <el-timeline-item
+                v-for="step in progressSteps"
+                :key="step.label"
+                :timestamp="step.time"
+                :type="step.type"
+              >
+                {{ step.label }}
+              </el-timeline-item>
+            </el-timeline>
+          </section>
 
           <!-- 历史版本链（E-04/E-05）：权限矩阵授予 evaluation:history:view 的角色可见 -->
           <EvaluationHistoryPanel v-if="canViewHistory" :evaluation-id="Number(route.params.id)" />
@@ -74,7 +95,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
+import { ElMessageBox } from 'element-plus'
 import { evaluationApi, type EvaluationVO } from '@/api/evaluation'
+import { useSubmissionActions } from '@/composables/useSubmissionActions'
+import { toMetricRecord } from '@/utils/metric'
+import { apiErrorMessage, isForbidden } from '@/utils/error'
 import { formatDateTime } from '@/utils/format'
 import { onRealtimeEvent } from '@/utils/realtime'
 import { useAuthStore } from '@/stores/auth'
@@ -94,6 +119,7 @@ import EvaluationHistoryPanel from '@/components/business/EvaluationHistoryPanel
 
 const route = useRoute()
 const auth = useAuthStore()
+const { appealEvaluation } = useSubmissionActions()
 const loading = ref(false)
 const error = ref<string | null>(null)
 const forbidden = ref(false)
@@ -103,13 +129,67 @@ let timer: number | undefined
 /* 历史版本区按权限矩阵显隐（学生角色未授予 evaluation:history:view，见 D-36） */
 const canViewHistory = computed(() => (auth.me?.permissions ?? []).includes('evaluation:history:view'))
 
-/* 指标分字典 → 雷达（空值过滤为 0 保持形状） */
-const metricRecord = computed<Record<string, number>>(() => {
-  const src = evaluation.value?.metricScores ?? {}
-  const out: Record<string, number> = {}
-  for (const [k, v] of Object.entries(src)) out[k] = Number(v) || 0
-  return out
+const metricRecord = computed(() => toMetricRecord(evaluation.value?.metricScores))
+
+const canAppeal = computed(
+  () => evaluation.value?.status === 'REVIEWED' && !evaluation.value?.appealStatus
+)
+
+/** 进度时间线：状态机四态 + 申诉两态（时间统一取当前生效记录更新时间） */
+const progressSteps = computed(() => {
+  const current = evaluation.value
+  if (!current) return []
+  const time = formatDateTime(current.updateTime)
+  const steps: {
+    label: string
+    time: string
+    type: 'primary' | 'success' | 'warning' | 'danger' | 'info'
+  }[] = [{ label: '提交作业', time: '', type: 'primary' }]
+  if (current.status === 'PENDING') {
+    steps.push({ label: 'AI 评价进行中', time, type: 'warning' })
+  } else if (current.status === 'FAILED') {
+    steps.push({ label: 'AI 评价失败（教师可手动评分）', time, type: 'danger' })
+  } else {
+    steps.push({ label: 'AI 评价完成', time, type: 'primary' })
+  }
+  if (current.status === 'REVIEWED') {
+    steps.push({ label: '教师复核完成', time, type: 'success' })
+  }
+  if (current.appealStatus === 'PENDING') {
+    steps.push({ label: '复核申请处理中', time, type: 'warning' })
+  } else if (current.appealStatus === 'RESOLVED') {
+    steps.push({ label: '复核申请已处理', time, type: 'success' })
+  }
+  return steps
 })
+
+async function appeal(): Promise<void> {
+  if (!evaluation.value) return
+  let reason = ''
+  try {
+    const result = await ElMessageBox.prompt(
+      '请说明对本次评价不服的原因，学校将随机改派另一位教师复评。',
+      '申请复核',
+      {
+        confirmButtonText: '提交申诉',
+        cancelButtonText: '取消',
+        inputType: 'textarea',
+        inputPlaceholder: '请填写申诉理由（不超过500字）',
+        inputValidator: (value) => {
+          const text = (value ?? '').trim()
+          if (!text) return '请填写申诉理由'
+          if (text.length > 500) return '申诉理由不能超过 500 字'
+          return true
+        }
+      }
+    )
+    reason = result.value
+  } catch {
+    return
+  }
+  const result = await appealEvaluation(evaluation.value.id, reason)
+  if (result) await load()
+}
 
 async function load() {
   loading.value = true
@@ -124,11 +204,10 @@ async function load() {
       timer = undefined
     }
   } catch (e) {
-    const err = e as { code?: number; message?: string }
-    forbidden.value = err?.code === 40301 || err?.code === 403
+    forbidden.value = isForbidden(e)
     error.value = forbidden.value
       ? '该评价不属于当前账号的可见范围，请从任务/提交列表进入自己的评价。'
-      : err?.message || '网络或服务暂时不可用，请稍后重试'
+      : apiErrorMessage(e, '网络或服务暂时不可用，请稍后重试')
   } finally {
     loading.value = false
   }

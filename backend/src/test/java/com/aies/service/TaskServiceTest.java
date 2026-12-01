@@ -7,6 +7,7 @@ import com.aies.dto.TaskVO;
 import com.aies.entity.Task;
 import com.aies.entity.TaskMetric;
 import com.aies.entity.User;
+import com.aies.mapper.EvaluationResultMapper;
 import com.aies.mapper.SubmissionMapper;
 import com.aies.mapper.TaskMapper;
 import com.aies.mapper.TaskMetricMapper;
@@ -42,6 +43,7 @@ class TaskServiceTest {
     private TaskMetricMapper taskMetricMapper;
     private UserMapper userMapper;
     private SubmissionMapper submissionMapper;
+    private EvaluationResultMapper evaluationResultMapper;
     private TaskService taskService;
 
     private final LoginPrincipal teacher = new LoginPrincipal(2L, "jti", "raw", "TEACHER", Long.MAX_VALUE);
@@ -55,7 +57,9 @@ class TaskServiceTest {
         taskMetricMapper = mock(TaskMetricMapper.class);
         userMapper = mock(UserMapper.class);
         submissionMapper = mock(SubmissionMapper.class);
-        taskService = new TaskService(taskMapper, taskMetricMapper, userMapper, submissionMapper);
+        evaluationResultMapper = mock(EvaluationResultMapper.class);
+        taskService = new TaskService(taskMapper, taskMetricMapper, userMapper,
+                submissionMapper, evaluationResultMapper);
     }
 
     private TaskCreateRequest request(BigDecimal w1, BigDecimal w2, BigDecimal w3) {

@@ -46,8 +46,8 @@ public final class PermissionConstants {
     public static final String REPORT_VIEW = "report:view";
     public static final String REPORT_EXPORT = "report:export";
 
-    /* ===== chat（1，V20） ===== */
-    /** 在线聊天（学生 ↔ 任课教师） */
+    /* ===== chat（1，V20/V21） ===== */
+    /** 在线聊天（学生 ↔ 任课教师；管理员 ↔ 全部教师） */
     public static final String CHAT_USE = "chat:use";
 
     /* ===== system（6） ===== */

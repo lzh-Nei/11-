@@ -28,7 +28,8 @@ class RealtimeNotifierTest {
     void setUp() {
         handler = mock(RealtimeWebSocketHandler.class);
         taskMapper = mock(TaskMapper.class);
-        notifier = new RealtimeNotifier(handler, taskMapper, mock(NotificationService.class));
+        notifier = new RealtimeNotifier(handler, taskMapper,
+                mock(com.aies.mapper.EvaluationAppealMapper.class), mock(NotificationService.class));
     }
 
     @Test

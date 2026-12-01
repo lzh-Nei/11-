@@ -140,6 +140,19 @@ filestore:
   # 本地 FileStoreService 根目录（分片上传演示域沿用本地实现）
   base-dir: ./storage
 
+logging:
+  # 日志级别配置化（P2）：线上可临时调 com.aies=DEBUG 排查，无需改代码
+  level:
+    com.aies: INFO
+    com.aies.mapper: WARN
+    org.springframework: WARN
+    org.mybatis: WARN
+
+audit:
+  # 审计日志保留天数（≤0 关闭清理）；每日 03:30 清理一次过期记录
+  retention-days: 180
+  retention-cron: "0 30 3 * * *"
+
 management:
   health:
     # SMTP账号办理中（SMTP_HOST/USER已填、PASSWORD空）：mail探针每次健康检查连SMTP刷

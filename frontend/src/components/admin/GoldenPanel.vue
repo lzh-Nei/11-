@@ -10,7 +10,7 @@
     />
 
     <div class="toolbar">
-      <el-button :loading="loading" @click="load">刷新</el-button>
+      <el-button :loading="loading" @click="load()">刷新</el-button>
       <span class="dim">共 {{ total }} 个样本</span>
     </div>
 
@@ -22,7 +22,7 @@
       :page="page"
       :page-size="size"
       empty-text="还没有基准样本"
-      @retry="load"
+      @retry="load()"
       @page-change="(p: number) => ((page = p), load())"
     >
       <el-table :data="rows" stripe>
@@ -31,7 +31,7 @@
             <span>{{ sampleName(row.sampleFileKey) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="教师总分" width="100">
+        <el-table-column prop="teacherTotal" label="教师总分" width="100" sortable>
           <template #default="{ row }"
             ><b class="mono">{{ row.teacherTotal }}</b></template
           >
@@ -47,10 +47,14 @@
             <span v-else class="dim">—</span>
           </template>
         </el-table-column>
-        <el-table-column label="最近符合度" width="120">
+        <el-table-column prop="lastConsistency" label="最近符合度" width="120" sortable>
           <template #default="{ row }">
             <span v-if="row.lastConsistency == null" class="dim">未校验</span>
-            <el-tag v-else :type="row.lastConsistency >= 0.7 ? 'success' : 'warning'" size="small">
+            <el-tag
+              v-else
+              :type="row.lastConsistency >= ADMIN_GOLDEN_THRESHOLD ? 'success' : 'warning'"
+              size="small"
+            >
               {{ (row.lastConsistency * 100).toFixed(1) }}%
             </el-tag>
           </template>
@@ -78,6 +82,8 @@
 import { onMounted, ref } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import { adminApi, type AdminGoldenSample } from '@/api/admin'
+import { ADMIN_GOLDEN_THRESHOLD, ADMIN_PAGE_SIZE } from '@/constants/admin'
+import { apiErrorMessage } from '@/utils/error'
 import { toast } from '@/utils/toast'
 import DataTableShell from '@/components/ui/DataTableShell.vue'
 
@@ -86,7 +92,9 @@ const error = ref<string | null>(null)
 const rows = ref<AdminGoldenSample[]>([])
 const total = ref(0)
 const page = ref(1)
-const size = 10
+const size = ADMIN_PAGE_SIZE
+/** 请求序号：丢弃过期响应，避免慢请求覆盖新结果 */
+let requestSeq = 0
 
 function sampleName(key: string): string {
   return key.substring(key.lastIndexOf('/') + 1) || key
@@ -99,16 +107,19 @@ function metricLines(metrics: Record<string, number> | null): string {
 }
 
 async function load() {
+  const seq = ++requestSeq
   loading.value = true
   error.value = null
   try {
     const result = await adminApi.goldenSamples(page.value, size)
+    if (seq !== requestSeq) return
     rows.value = result.records
     total.value = result.total
   } catch (e) {
-    error.value = (e as { message?: string })?.message || '基准样本加载失败，请稍后重试'
+    if (seq !== requestSeq) return
+    error.value = apiErrorMessage(e, '基准样本加载失败，请稍后重试')
   } finally {
-    loading.value = false
+    if (seq === requestSeq) loading.value = false
   }
 }
 

@@ -22,6 +22,7 @@
         >
           <el-option v-for="c in classes" :key="c.id" :label="c.className" :value="c.id" />
         </el-select>
+        <span v-if="classTruncated" class="hint">班级较多，仅显示前 {{ classes.length }} 个，请到班级管理中确认。</span>
       </el-form-item>
     </div>
 
@@ -61,6 +62,8 @@
                 v-model="m.weight"
                 :min="1"
                 :max="100"
+                :step="1"
+                :precision="0"
                 controls-position="right"
                 style="width: 110px"
                 :disabled="lockStructure"
@@ -80,12 +83,15 @@
           <el-button
             size="small"
             plain
-            :disabled="lockStructure"
-            @click="draft.metrics.push({ metricName: '', weight: 20, sortOrder: draft.metrics.length + 1 })"
+            :disabled="lockStructure || draft.metrics.length >= MAX_METRICS || weightRemaining <= 0"
+            @click="addMetric"
           >
             + 添加指标
           </el-button>
           <span class="weight-sum" :class="{ bad: weightSum !== 100 }">合计 {{ weightSum }}%</span>
+          <span v-if="duplicateMetrics.length" class="hint bad-text">
+            指标名称重复：{{ duplicateMetrics.join('、') }}
+          </span>
         </div>
       </div>
     </el-form-item>
@@ -116,10 +122,14 @@ const props = withDefaults(
   }>(),
   { initial: null, submitText: '保存任务', loading: false, lockStructure: false }
 )
-const emit = defineEmits<{ submit: [payload: TaskCreatePayload] }>()
+const emit = defineEmits<{ submit: [payload: TaskCreatePayload]; dirty: [value: boolean] }>()
+
+/** 指标数量上限（与后端指标集规模一致，避免表单无限追加） */
+const MAX_METRICS = 10
 
 const auth = useAuthStore()
 const classes = ref<AdminClass[]>([])
+const classTruncated = ref(false)
 const draft = reactive<TaskCreatePayload>({
   title: '',
   description: '',
@@ -133,13 +143,50 @@ const draft = reactive<TaskCreatePayload>({
 })
 
 const weightSum = computed(() => draft.metrics.reduce((sum, m) => sum + (m.weight || 0), 0))
+const weightRemaining = computed(() => 100 - weightSum.value)
+/** 指标名去重比较：忽略首尾空格与大小写 */
+const duplicateMetrics = computed(() => {
+  const seen = new Map<string, string>()
+  const dup: string[] = []
+  for (const m of draft.metrics) {
+    const name = m.metricName.trim()
+    if (!name) continue
+    const key = name.toLowerCase()
+    if (seen.has(key)) dup.push(name)
+    else seen.set(key, name)
+  }
+  return dup
+})
+/** 截止时间必须晚于当前时间；编辑未修改的历史截止时间不强制（避免已截止任务无法编辑） */
+const deadlineValid = computed(() => {
+  if (!draft.deadline) return false
+  const ts = new Date(draft.deadline).getTime()
+  if (!Number.isFinite(ts)) return false
+  if (props.initial?.deadline === draft.deadline) return true
+  return ts > Date.now()
+})
 const canSubmit = computed(
   () =>
     draft.title.trim().length > 0 &&
     draft.classId > 0 &&
-    draft.deadline.length > 0 &&
-    weightSum.value === 100
+    deadlineValid.value &&
+    weightSum.value === 100 &&
+    draft.metrics.length <= MAX_METRICS &&
+    duplicateMetrics.value.length === 0
 )
+
+/** 表单快照：用于未保存关闭提示 */
+function snapshot(): string {
+  return JSON.stringify({
+    title: draft.title,
+    description: draft.description,
+    classId: draft.classId,
+    deadline: draft.deadline,
+    metrics: draft.metrics.map((m) => ({ ...m }))
+  })
+}
+
+let baseline = ''
 
 function reset() {
   draft.title = props.initial?.title ?? ''
@@ -157,22 +204,53 @@ function reset() {
         { metricName: '', weight: 35, sortOrder: 2 },
         { metricName: '', weight: 25, sortOrder: 3 }
       ]
+  baseline = snapshot()
+  emit('dirty', false)
+}
+
+/** 新增指标：权重不超过剩余额度，避免一键把合计推过 100% */
+function addMetric() {
+  if (draft.metrics.length >= MAX_METRICS) {
+    toast.warning(`评分指标最多 ${MAX_METRICS} 个`)
+    return
+  }
+  const remaining = weightRemaining.value
+  if (remaining <= 0) {
+    toast.warning('权重合计已达 100%，请先调低已有指标后再添加')
+    return
+  }
+  draft.metrics.push({
+    metricName: '',
+    weight: Math.min(20, remaining),
+    sortOrder: draft.metrics.length + 1
+  })
 }
 
 async function loadClasses() {
   try {
     const result = await adminApi.classes(1, 100)
-    classes.value =
+    const records =
       auth.role === 'TEACHER'
         ? result.records.filter((c) => c.teacherId === auth.me?.id)
         : result.records
+    classes.value = records
+    classTruncated.value = result.total > result.records.length
   } catch {
     classes.value = []
+    classTruncated.value = false
   }
 }
 
 async function submit() {
   if (!canSubmit.value) {
+    if (!deadlineValid.value) {
+      toast.warning('截止时间需晚于当前时间')
+      return
+    }
+    if (duplicateMetrics.value.length) {
+      toast.warning(`指标名称重复：${duplicateMetrics.value.join('、')}`)
+      return
+    }
     toast.warning('请填写任务标题、班级、截止时间，并确保权重合计为 100%')
     return
   }
@@ -193,6 +271,13 @@ async function submit() {
   })
 }
 
+watch(
+  draft,
+  () => {
+    if (baseline) emit('dirty', snapshot() !== baseline)
+  },
+  { deep: true }
+)
 watch(() => props.initial, reset)
 onMounted(async () => {
   await loadClasses()
@@ -238,10 +323,10 @@ onMounted(async () => {
 }
 .weight-sum {
   font-size: 12px;
-  color: #15803d;
+  color: var(--aies-success);
 }
 .weight-sum.bad {
-  color: #b91c1c;
+  color: var(--aies-danger);
 }
 .actions {
   display: flex;
@@ -251,5 +336,8 @@ onMounted(async () => {
 .hint {
   font-size: 12px;
   color: var(--aies-ink3);
+}
+.bad-text {
+  color: var(--aies-danger, #b91c1c);
 }
 </style>

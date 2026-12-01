@@ -298,6 +298,8 @@ export const adminApi = {
     keyword?: string
     status?: number
     roleCode?: string
+    sortBy?: string
+    sortOrder?: 'asc' | 'desc'
   }): Promise<PageResult<AdminUser>> {
     return (await request.get('/admin/users', { params })) as unknown as PageResult<AdminUser>
   },
@@ -363,6 +365,8 @@ export const adminApi = {
     operator?: string
     start?: string
     end?: string
+    sortBy?: string
+    sortOrder?: 'asc' | 'desc'
   }): Promise<PageResult<AdminAuditLog>> {
     return (await request.get('/admin/audit-logs', { params })) as unknown as PageResult<AdminAuditLog>
   },
@@ -403,6 +407,8 @@ export const adminApi = {
     page: number
     size: number
     status?: string
+    sortBy?: string
+    sortOrder?: 'asc' | 'desc'
   }): Promise<PageResult<AdminEvaluation>> {
     return (await request.get('/admin/evaluations', { params })) as unknown as PageResult<AdminEvaluation>
   },
@@ -440,6 +446,15 @@ export const adminApi = {
   },
   async enablePrompt(id: number): Promise<void> {
     await request.put(`/admin/prompts/${id}/enable`)
+  },
+  async updatePrompt(id: number, content: string): Promise<AdminPromptDetail> {
+    return (await request.put(`/admin/prompts/${id}`, { content })) as unknown as AdminPromptDetail
+  },
+  async disablePrompt(id: number): Promise<void> {
+    await request.put(`/admin/prompts/${id}/disable`)
+  },
+  async deletePrompt(id: number): Promise<void> {
+    await request.delete(`/admin/prompts/${id}`)
   },
 
   /* 黄金数据集 */

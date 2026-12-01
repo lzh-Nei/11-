@@ -81,7 +81,9 @@ public class TeacherWorkflowService {
                 }
             }
         }
-        submissions.removeIf(s -> Integer.valueOf(1).equals(s.getCanceled()));
+        // 已取消与解析失败的提交不进入教师工作流（失败文件对学生已提示并取消）
+        submissions.removeIf(s -> Integer.valueOf(1).equals(s.getCanceled())
+                || "FAILED".equals(s.getParseStatus()));
         if (submissions.isEmpty()) {
             return new Page<>(page, size, 0);
         }

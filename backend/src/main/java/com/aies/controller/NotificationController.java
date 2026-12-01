@@ -4,6 +4,7 @@ import com.aies.common.Result;
 import com.aies.dto.NotificationVO;
 import com.aies.security.PrincipalUtils;
 import com.aies.service.NotificationService;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Positive;
@@ -36,6 +37,17 @@ public class NotificationController {
     public Result<List<NotificationVO>> list(
             @RequestParam(value = "size", defaultValue = "30") @Min(1) @Max(100) int size) {
         return Result.success(notificationService.list(PrincipalUtils.current().userId(), size));
+    }
+
+    /** 通知中心分页（类型/未读筛选；铃铛下拉继续使用上面的 list） */
+    @GetMapping("/page")
+    public Result<Page<NotificationVO>> page(
+            @RequestParam(value = "page", defaultValue = "1") @Min(1) long page,
+            @RequestParam(value = "size", defaultValue = "20") @Min(1) @Max(100) int size,
+            @RequestParam(value = "type", required = false) String type,
+            @RequestParam(value = "unread", required = false) Boolean unread) {
+        return Result.success(notificationService.page(
+                PrincipalUtils.current().userId(), page, size, type, unread));
     }
 
     @GetMapping("/unread-count")

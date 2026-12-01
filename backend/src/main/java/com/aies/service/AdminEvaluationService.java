@@ -50,6 +50,12 @@ public class AdminEvaluationService {
      * 教师复核页与管理员「评价与复核」共用本端点。
      */
     public Page<AdminEvaluationVO> list(long page, long size, String status, LoginPrincipal principal) {
+        return list(page, size, status, null, null, principal);
+    }
+
+    /** 列表排序：sortBy 仅接受白名单字段，非法值退回默认（更新时间倒序）。 */
+    public Page<AdminEvaluationVO> list(long page, long size, String status,
+                                        String sortBy, String sortOrder, LoginPrincipal principal) {
         LambdaQueryWrapper<EvaluationResult> wrapper = new LambdaQueryWrapper<>();
         if (principal != null && !ROLE_ADMIN.equals(principal.role())) {
             if (!ROLE_TEACHER.equals(principal.role())) {
@@ -75,7 +81,15 @@ public class AdminEvaluationService {
         if (StringUtils.hasText(status)) {
             wrapper.eq(EvaluationResult::getStatus, status.trim());
         }
-        wrapper.orderByDesc(EvaluationResult::getUpdateTime).orderByDesc(EvaluationResult::getId);
+        boolean asc = "asc".equalsIgnoreCase(sortOrder);
+        switch (sortBy == null ? "" : sortBy) {
+            case "totalScore" -> wrapper.orderBy(true, asc, EvaluationResult::getTotalScore);
+            case "status" -> wrapper.orderBy(true, asc, EvaluationResult::getStatus);
+            case "submissionId" -> wrapper.orderBy(true, asc, EvaluationResult::getSubmissionId);
+            case "updateTime" -> wrapper.orderBy(true, asc, EvaluationResult::getUpdateTime);
+            default -> wrapper.orderByDesc(EvaluationResult::getUpdateTime)
+                    .orderByDesc(EvaluationResult::getId);
+        }
         Page<EvaluationResult> result = evaluationResultMapper.selectPage(Page.of(page, size), wrapper);
 
         List<Long> submissionIds = result.getRecords().stream()

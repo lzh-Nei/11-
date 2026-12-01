@@ -23,6 +23,7 @@ public class ScheduledMaintenanceService {
 
     private final TaskService taskService;
     private final AsyncRecoveryService recoveryService;
+    private final DeadlineReminderService deadlineReminderService;
 
     @Value("${schedule.parse-pending-minutes:10}")
     private int parsePendingMinutes;
@@ -40,6 +41,16 @@ public class ScheduledMaintenanceService {
         int closed = taskService.closeExpiredTasks(LocalDateTime.now());
         if (closed > 0) {
             log.info("定时任务：自动关闭过期任务 {} 个", closed);
+        }
+    }
+
+    /** 截止前 24 小时站内提醒（按用户/任务幂等，默认每 30 分钟） */
+    @Scheduled(fixedDelayString = "${schedule.deadline-remind-ms:1800000}",
+            initialDelayString = "${schedule.deadline-remind-initial-ms:120000}")
+    public void remindUpcomingDeadlines() {
+        int sent = deadlineReminderService.remind(LocalDateTime.now(), 24);
+        if (sent > 0) {
+            log.info("定时任务：发送截止提醒 {} 条", sent);
         }
     }
 

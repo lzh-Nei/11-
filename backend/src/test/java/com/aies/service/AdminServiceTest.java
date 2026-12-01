@@ -25,6 +25,7 @@ import com.aies.mapper.EvaluationHistoryMapper;
 import com.aies.mapper.EvaluationResultMapper;
 import com.aies.mapper.GoldenDatasetMapper;
 import com.aies.mapper.LlmConfigMapper;
+import com.aies.model.LlmRawResult;
 import com.aies.mapper.PromptTemplateMapper;
 import com.aies.mapper.RbacMapper;
 import com.aies.mapper.SubmissionMapper;
@@ -52,6 +53,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
@@ -91,6 +93,7 @@ class AdminServiceTest {
     private TaskMapper taskMapper;
     private LlmConfigMapper llmConfigMapper;
     private PromptTemplateMapper promptMapper;
+    private LlmClient llmClient;
     private GoldenDatasetMapper goldenMapper;
     private AuditLogMapper auditLogMapper;
     private SubmissionMapper submissionMapper;
@@ -114,6 +117,7 @@ class AdminServiceTest {
         taskMapper = mock(TaskMapper.class);
         llmConfigMapper = mock(LlmConfigMapper.class);
         promptMapper = mock(PromptTemplateMapper.class);
+        llmClient = mock(LlmClient.class);
         goldenMapper = mock(GoldenDatasetMapper.class);
         auditLogMapper = mock(AuditLogMapper.class);
         submissionMapper = mock(SubmissionMapper.class);
@@ -130,8 +134,8 @@ class AdminServiceTest {
                 userRoleMapper, redis, auditService);
         classService = new AdminClassService(classMapper, userMapper, taskMapper, rbacMapper, auditService);
         aiService = new AdminAiService(llmConfigMapper, promptMapper, goldenMapper,
-                new ObjectMapper(), auditService, mock(ApiKeyCipher.class), mock(LlmClient.class),
-                mock(FileStorage.class));
+                new ObjectMapper(), auditService, mock(ApiKeyCipher.class), llmClient,
+                mock(FileStorage.class), new SchemaValidator(new ObjectMapper()));
         systemService = new AdminSystemService(new AuthProperties(), userMapper, classMapper, taskMapper,
                 submissionMapper, evaluationResultMapper, llmConfigMapper,
                 promptMapper, goldenMapper, auditLogMapper, mock(SysConfigService.class),
@@ -608,6 +612,37 @@ class AdminServiceTest {
         verify(llmConfigMapper).update(any(), any());
         verify(auditService).record(eq(admin), eq("system"), eq("UPDATE_LLM_CONFIG"),
                 eq("llm_config:1"), any());
+    }
+
+    @Test
+    void llmSelfCheckShouldPassWhenModelReturnsValidScoringJson() {
+        LlmConfig config = new LlmConfig();
+        config.setId(1L);
+        config.setProvider("DEEPSEEK");
+        when(llmConfigMapper.selectById(1L)).thenReturn(config);
+        when(llmClient.evaluate(anyString(), eq(config))).thenReturn(new LlmRawResult(
+                "{\"total_score\":80,\"metric_scores\":{\"A\":50,\"B\":30},"
+                        + "\"ai_comment\":\"自检通过\"}", 120L, "deepseek-flash"));
+
+        var result = aiService.testLlmConfig(1L);
+
+        assertThat(result.success()).isTrue();
+        assertThat(result.message()).isEqualTo("评分自检通过");
+    }
+
+    @Test
+    void llmSelfCheckShouldFailWhenModelCannotEmitScoringJson() {
+        LlmConfig config = new LlmConfig();
+        config.setId(1L);
+        config.setProvider("OLLAMA");
+        when(llmConfigMapper.selectById(1L)).thenReturn(config);
+        when(llmClient.evaluate(anyString(), eq(config)))
+                .thenReturn(new LlmRawResult("好的，我来评分。", 80L, "qwen2.5:7b"));
+
+        var result = aiService.testLlmConfig(1L);
+
+        assertThat(result.success()).isFalse();
+        assertThat(result.message()).contains("评分格式自检未通过");
     }
 
     @Test

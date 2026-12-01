@@ -15,6 +15,12 @@
   --aies-brand: #b45309;
   --aies-brand-hover: #9a4207;
   --aies-brand-soft: #f7ede6;
+  /* 语义色（表单校验/超限提示统一取用，避免组件内散落硬编码） */
+  --aies-danger: #b91c1c;
+  --aies-danger-soft: #fef2f2;
+  --aies-success: #15803d;
+  /* 辅助强调色（消息队列/监控里的中性信息色） */
+  --aies-teal: #0f766e;
   --aies-radius: 8px;
   --aies-radius-lg: 12px;
   --aies-radius-pill: 999px;

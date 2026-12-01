@@ -26,6 +26,10 @@ export const STATUS_MAP: Record<string, StatusMeta> = {
   SUCCESS: { label: '成功', tone: 'ok' },
   /* 补写（V6：PENDING/DONE） */
   DONE: { label: '完成', tone: 'ok' },
+  /* 评价申诉（EvaluationAppeal.status：PENDING/RESOLVED/REJECTED/CANCELED） */
+  RESOLVED: { label: '已重新评分', tone: 'ok' },
+  REJECTED: { label: '已驳回', tone: 'err' },
+  CANCELED: { label: '已撤回', tone: 'muted' },
   /* 评价历史来源（EvaluationHistory.source：AI_INITIAL/TEACHER_REVIEW/RE_EVALUATE） */
   AI_INITIAL: { label: 'AI 初评', tone: 'teal' },
   TEACHER_REVIEW: { label: '教师复核', tone: 'ok' },

@@ -103,6 +103,12 @@ public class AdminSystemService {
 
     /** 审计日志分页（模块/动作/关键字/操作人/时间窗筛选；operator 名称回填） */
     public Page<AuditLogVO> auditLogs(long page, long size, AuditLogFilter filter) {
+        return auditLogs(page, size, filter, null, null);
+    }
+
+    /** 列表排序：sortBy 仅接受白名单字段，非法值退回默认（ID 倒序） */
+    public Page<AuditLogVO> auditLogs(long page, long size, AuditLogFilter filter,
+                                      String sortBy, String sortOrder) {
         LambdaQueryWrapper<AuditLog> wrapper = new LambdaQueryWrapper<>();
         if (StringUtils.hasText(filter.module())) {
             wrapper.eq(AuditLog::getModule, filter.module().trim());
@@ -131,7 +137,13 @@ public class AdminSystemService {
         if (filter.end() != null) {
             wrapper.le(AuditLog::getCreateTime, filter.end());
         }
-        wrapper.orderByDesc(AuditLog::getId);
+        boolean asc = "asc".equalsIgnoreCase(sortOrder);
+        switch (sortBy == null ? "" : sortBy) {
+            case "module" -> wrapper.orderBy(true, asc, AuditLog::getModule);
+            case "action" -> wrapper.orderBy(true, asc, AuditLog::getAction);
+            case "createTime" -> wrapper.orderBy(true, asc, AuditLog::getCreateTime);
+            default -> wrapper.orderByDesc(AuditLog::getId);
+        }
 
         Page<AuditLog> result = auditLogMapper.selectPage(Page.of(page, size), wrapper);
         Map<Long, User> operators = operators(result.getRecords());

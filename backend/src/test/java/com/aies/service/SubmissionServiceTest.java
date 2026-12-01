@@ -9,6 +9,7 @@ import com.aies.dto.SubmissionVO;
 import com.aies.entity.EvaluationResult;
 import com.aies.entity.Submission;
 import com.aies.entity.Task;
+import com.aies.mapper.EvaluationAppealMapper;
 import com.aies.mapper.EvaluationResultMapper;
 import com.aies.mapper.SubmissionMapper;
 import com.aies.mapper.TaskMapper;
@@ -67,6 +68,7 @@ class SubmissionServiceTest {
     private VirusScanHook virusScanHook;
     private RabbitTemplate rabbitTemplate;
     private EvaluationResultMapper evaluationResultMapper;
+    private EvaluationAppealMapper evaluationAppealMapper;
     private SysConfigService sysConfigService;
     private SubmissionService submissionService;
 
@@ -82,10 +84,12 @@ class SubmissionServiceTest {
         virusScanHook = mock(VirusScanHook.class);
         rabbitTemplate = mock(RabbitTemplate.class);
         evaluationResultMapper = mock(EvaluationResultMapper.class);
+        evaluationAppealMapper = mock(EvaluationAppealMapper.class);
         sysConfigService = mock(SysConfigService.class);
         when(sysConfigService.getInt(anyString(), anyInt())).thenReturn(20);
         submissionService = new SubmissionService(submissionMapper, taskMapper, taskService,
-                fileStorage, virusScanHook, rabbitTemplate, evaluationResultMapper, sysConfigService);
+                fileStorage, virusScanHook, rabbitTemplate, evaluationResultMapper,
+                evaluationAppealMapper, sysConfigService);
         when(virusScanHook.clean(any())).thenReturn(true);
     }
 
@@ -483,5 +487,55 @@ class SubmissionServiceTest {
 
         assertThat(submissionService.downloadUrl(5L, student))
                 .isEqualTo("https://minio.example/signed");
+    }
+
+    /** 例22 教师可查看本人授课任务的提交详情（评分前需核对作业原文） */
+    @Test
+    void detailAllowsTaskOwnerTeacher() {
+        LoginPrincipal teacher = new LoginPrincipal(2L, "jti", "raw", "TEACHER", Long.MAX_VALUE);
+        Submission submission = ownedSubmission();
+        when(submissionMapper.selectById(5L)).thenReturn(submission);
+        Task task = publishedTask();
+        task.setTeacherId(2L);
+        when(taskMapper.selectById(1L)).thenReturn(task);
+        when(evaluationResultMapper.selectList(any())).thenReturn(List.of());
+        when(fileStorage.presignedGetUrl(anyString(), eq(300)))
+                .thenReturn("https://minio.example/signed");
+
+        SubmissionDetailVO vo = submissionService.detail(5L, teacher);
+
+        assertThat(vo.getId()).isEqualTo(5L);
+        assertThat(vo.getDownloadUrl()).isEqualTo("https://minio.example/signed");
+    }
+
+    /** 例23 非授课教师且未被指派申诉 → 40400 同形，不泄露提交存在性 */
+    @Test
+    void detailRejectsUnrelatedTeacher() {
+        LoginPrincipal teacher = new LoginPrincipal(7L, "jti", "raw", "TEACHER", Long.MAX_VALUE);
+        Submission submission = ownedSubmission();
+        when(submissionMapper.selectById(5L)).thenReturn(submission);
+        Task task = publishedTask();
+        task.setTeacherId(2L);
+        when(taskMapper.selectById(1L)).thenReturn(task);
+        when(evaluationAppealMapper.selectCount(any())).thenReturn(0L);
+
+        assertThatThrownBy(() -> submissionService.detail(5L, teacher))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getCode()).isEqualTo(ErrorCode.NOT_FOUND.getCode()));
+    }
+
+    /** 管理员（接口层已校验 submission:view）可查看任意学生提交详情 */
+    @Test
+    void detailAllowsAdmin() {
+        LoginPrincipal admin = new LoginPrincipal(9L, "jti", "raw", "ADMIN", Long.MAX_VALUE);
+        when(submissionMapper.selectById(5L)).thenReturn(ownedSubmission());
+        when(evaluationResultMapper.selectList(any())).thenReturn(List.of());
+        when(fileStorage.presignedGetUrl(anyString(), eq(300)))
+                .thenReturn("https://minio.example/signed");
+
+        SubmissionDetailVO vo = submissionService.detail(5L, admin);
+
+        assertThat(vo.getId()).isEqualTo(5L);
+        assertThat(vo.getDownloadUrl()).isEqualTo("https://minio.example/signed");
     }
 }

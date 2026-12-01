@@ -84,8 +84,13 @@ public class TaskController {
             @Max(value = 100, message = "每页条数最大为100") long size,
             @RequestParam(required = false) Long classId,
             @RequestParam(required = false) String status,
-            @RequestParam(required = false) String stage) {
-        return Result.success(taskService.list(page, size, classId, status, stage, currentPrincipal()));
+            @RequestParam(required = false) String stage,
+            @RequestParam(required = false) String submitState,
+            @RequestParam(required = false) String sortBy,
+            @RequestParam(required = false) String sortOrder) {
+        return Result.success(taskService.list(
+                page, size, classId, status, stage, submitState, sortBy, sortOrder,
+                currentPrincipal()));
     }
 
     /** 当前主体（JWT过滤器装配；未登录时此路径不可达） */

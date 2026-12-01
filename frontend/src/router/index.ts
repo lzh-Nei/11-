@@ -16,6 +16,12 @@ const router = createRouter({
     // W8-C3 UC-43/44：注册与找回密码（公开路由，与/login同级）
     { path: '/register', name: 'register', component: RegisterView, meta: { public: true } },
     { path: '/forgot-password', name: 'forgot-password', component: ForgotPasswordView, meta: { public: true } },
+    {
+      // 登录首页：全屏实时数据大屏（不套侧栏外壳）
+      path: '/screen',
+      name: 'screen',
+      component: () => import('@/views/ScreenDashboard.vue')
+    },
 
     /* ══════════ 应用外壳（WP8-C1）：左侧模块导航 + 右侧模块页面
        下钻页（提交作业/评价报告/复核台）同样挂在外壳下，新窗口打开时保持左右布局 ══════════ */
@@ -23,7 +29,7 @@ const router = createRouter({
       path: '/',
       component: AppLayout,
       children: [
-        { path: '', name: 'home', redirect: '/modules' },
+        { path: '', name: 'home', redirect: '/screen' },
         {
           path: 'tasks',
           name: 'student-tasks',
@@ -55,10 +61,10 @@ const router = createRouter({
           meta: { roles: ['STUDENT'] }
         },
         {
-          // 旧版报表驾驶舱书签兼容：功能已并入教学/学习分析模块
+          // 旧版报表驾驶舱书签兼容：功能已拆分到学习/教学分析的多个业务模块
           path: 'report.html',
           name: 'legacy-report',
-          redirect: '/modules?group=analysis&child=report'
+          redirect: '/modules?group=analysis&child=score-overview'
         },
         {
           // 评价详情：需 evaluation:view；越权查看他人评价由后端 40301 兜底（页面友好提示）
@@ -86,11 +92,11 @@ const router = createRouter({
           meta: { roles: ['ADMIN'] }
         },
         {
-          // 在线聊天（V20）：学生 ↔ 任课教师
+          // 在线聊天（V20/V21）：学生 ↔ 任课教师；管理员 ↔ 全部教师
           path: 'messages',
           name: 'chat',
           component: () => import('@/views/ChatView.vue'),
-          meta: { roles: ['STUDENT', 'TEACHER'] }
+          meta: { roles: ['STUDENT', 'TEACHER', 'ADMIN'] }
         },
         {
           // 通知中心（V2）：登录用户均可查看本人通知
@@ -169,7 +175,7 @@ router.beforeEach(async (to) => {
       if (needAuth) return { path: '/login' }
     }
   }
-  if (to.path === '/login' && auth.accessToken) return { path: '/modules' }
+  if (to.path === '/login' && auth.accessToken) return { path: '/screen' }
   // 模块级角色门控（权限矩阵之外的角色硬边界，越权→403 页）
   const roles = to.meta.roles as string[] | undefined
   if (roles?.length && auth.me) {

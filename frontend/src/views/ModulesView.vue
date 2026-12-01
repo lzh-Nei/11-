@@ -62,8 +62,26 @@ import ScrollArea from '@/components/ui/ScrollArea.vue'
 import NavIcon from '@/components/ui/NavIcon.vue'
 import UserBadge from '@/components/layout/UserBadge.vue'
 import PermissionCatalog from '@/components/business/PermissionCatalog.vue'
-import ReportDashboard from '@/components/business/ReportDashboard.vue'
-import DashboardView from '@/views/DashboardView.vue'
+import AnalysisOverviewPanel from '@/components/analysis/AnalysisOverviewPanel.vue'
+import ScoreDistributionPanel from '@/components/analysis/ScoreDistributionPanel.vue'
+import MetricProfilePanel from '@/components/analysis/MetricProfilePanel.vue'
+import ScoreConsistencyPanel from '@/components/analysis/ScoreConsistencyPanel.vue'
+import StudentTaskProgressPanel from '@/components/analysis/StudentTaskProgressPanel.vue'
+import StudentSubmissionPanel from '@/components/analysis/StudentSubmissionPanel.vue'
+import StudentScoreTrendPanel from '@/components/analysis/StudentScoreTrendPanel.vue'
+import TeacherTaskCompletionPanel from '@/components/analysis/TeacherTaskCompletionPanel.vue'
+import TeacherReviewWorkloadPanel from '@/components/analysis/TeacherReviewWorkloadPanel.vue'
+import TeacherStudentRankingPanel from '@/components/analysis/TeacherStudentRankingPanel.vue'
+import TodoTasksPanel from '@/components/student/TodoTasksPanel.vue'
+import RubricPanel from '@/components/student/RubricPanel.vue'
+import MyEvaluationsPanel from '@/components/student/MyEvaluationsPanel.vue'
+import AppealProgressPanel from '@/components/student/AppealProgressPanel.vue'
+import SubmissionVersionsPanel from '@/components/student/SubmissionVersionsPanel.vue'
+import TeacherTodoPanel from '@/components/teaching/TeacherTodoPanel.vue'
+import AssignedAppealsPanel from '@/components/teaching/AssignedAppealsPanel.vue'
+import TaskDeadlinePanel from '@/components/teaching/TaskDeadlinePanel.vue'
+import RubricQualityPanel from '@/components/teaching/RubricQualityPanel.vue'
+import EvaluationSearchPanel from '@/components/teaching/EvaluationSearchPanel.vue'
 import StudentTasks from '@/views/StudentTasks.vue'
 import StudentSubmissions from '@/views/StudentSubmissions.vue'
 import TaskListPanel from '@/components/tasks/TaskListPanel.vue'
@@ -115,11 +133,41 @@ const studentGroups: ModuleGroup[] = [
     children: [
       { key: 'tasks', label: '任务中心', icon: 'tasks', component: StudentTasks, props: { embedded: true } },
       {
+        key: 'todo-tasks',
+        label: '待办任务',
+        icon: 'tasks',
+        component: TodoTasksPanel
+      },
+      {
+        key: 'rubric',
+        label: '评分标准速查',
+        icon: 'evaluation',
+        component: RubricPanel
+      },
+      {
         key: 'submissions',
         label: '提交档案',
         icon: 'archive',
         component: StudentSubmissions,
         props: { embedded: true }
+      },
+      {
+        key: 'submission-versions',
+        label: '提交版本记录',
+        icon: 'archive',
+        component: SubmissionVersionsPanel
+      },
+      {
+        key: 'my-evaluations',
+        label: '我的评价结果',
+        icon: 'review',
+        component: MyEvaluationsPanel
+      },
+      {
+        key: 'appeal-progress',
+        label: '申诉进度',
+        icon: 'chat',
+        component: AppealProgressPanel
       }
     ]
   },
@@ -129,18 +177,43 @@ const studentGroups: ModuleGroup[] = [
     icon: 'chart',
     children: [
       {
-        key: 'overview',
-        label: '学习概览',
+        key: 'score-overview',
+        label: '学习成绩看板',
         icon: 'dashboard',
-        component: DashboardView,
-        props: { embedded: true }
+        component: AnalysisOverviewPanel,
+        props: { role: 'STUDENT' }
       },
       {
-        key: 'report',
-        label: '报表驾驶舱',
+        key: 'task-progress',
+        label: '任务完成情况',
+        icon: 'tasks',
+        component: StudentTaskProgressPanel
+      },
+      {
+        key: 'score-distribution',
+        label: '成绩区间分布',
         icon: 'chart',
-        component: ReportDashboard,
-        props: { embedded: true }
+        component: ScoreDistributionPanel,
+        props: { role: 'STUDENT' }
+      },
+      {
+        key: 'metric-profile',
+        label: '能力指标画像',
+        icon: 'evaluation',
+        component: MetricProfilePanel,
+        props: { role: 'STUDENT' }
+      },
+      {
+        key: 'submission-records',
+        label: '提交与评价记录',
+        icon: 'archive',
+        component: StudentSubmissionPanel
+      },
+      {
+        key: 'score-trend',
+        label: '成绩变化趋势',
+        icon: 'chart',
+        component: StudentScoreTrendPanel
       }
     ]
   },
@@ -156,11 +229,41 @@ const teacherGroups: ModuleGroup[] = [
       { key: 'task-list', label: '任务列表', icon: 'tasks', component: TaskListPanel },
       { key: 'task-drafts', label: '草稿箱', icon: 'archive', component: TaskDraftsPanel },
       {
+        key: 'teaching-todo',
+        label: '教学待办工作台',
+        icon: 'dashboard',
+        component: TeacherTodoPanel
+      },
+      {
+        key: 'task-deadline',
+        label: '截止任务看板',
+        icon: 'chart',
+        component: TaskDeadlinePanel
+      },
+      {
         key: 'review',
         label: '评价与复核',
         icon: 'review',
         component: TeacherWorkflowPanel,
         props: { embedded: true }
+      },
+      {
+        key: 'appeal-assigned',
+        label: '被指派申诉',
+        icon: 'review',
+        component: AssignedAppealsPanel
+      },
+      {
+        key: 'evaluation-search',
+        label: '评价记录检索',
+        icon: 'archive',
+        component: EvaluationSearchPanel
+      },
+      {
+        key: 'rubric-check',
+        label: '评分标准质量检查',
+        icon: 'evaluation',
+        component: RubricQualityPanel
       }
     ]
   },
@@ -170,18 +273,49 @@ const teacherGroups: ModuleGroup[] = [
     icon: 'chart',
     children: [
       {
-        key: 'overview',
-        label: '教学概览',
+        key: 'teaching-outcomes',
+        label: '教学成果看板',
         icon: 'dashboard',
-        component: DashboardView,
-        props: { embedded: true }
+        component: AnalysisOverviewPanel,
+        props: { role: 'TEACHER' }
       },
       {
-        key: 'report',
-        label: '报表驾驶舱',
+        key: 'task-completion',
+        label: '任务提交完成率',
+        icon: 'tasks',
+        component: TeacherTaskCompletionPanel
+      },
+      {
+        key: 'score-distribution',
+        label: '成绩区间分布',
         icon: 'chart',
-        component: ReportDashboard,
-        props: { embedded: true }
+        component: ScoreDistributionPanel,
+        props: { role: 'TEACHER' }
+      },
+      {
+        key: 'metric-profile',
+        label: '能力指标画像',
+        icon: 'evaluation',
+        component: MetricProfilePanel,
+        props: { role: 'TEACHER' }
+      },
+      {
+        key: 'score-consistency',
+        label: '评分一致性分析',
+        icon: 'review',
+        component: ScoreConsistencyPanel
+      },
+      {
+        key: 'review-workload',
+        label: '复核工作量',
+        icon: 'archive',
+        component: TeacherReviewWorkloadPanel
+      },
+      {
+        key: 'student-ranking',
+        label: '学生成绩排名',
+        icon: 'user',
+        component: TeacherStudentRankingPanel
       }
     ]
   },
@@ -251,10 +385,41 @@ const adminGroups: ModuleGroup[] = [
   }
 ]
 
+/** 管理员三级菜单 → 所需权限；未列出的（权限清单）对所有登录角色开放 */
+const ADMIN_CHILD_PERMISSIONS: Record<string, string> = {
+  users: 'user:manage',
+  roles: 'role:manage',
+  'task-list': 'task:view',
+  'task-drafts': 'task:view',
+  evaluations: 'evaluation:view',
+  classes: 'class:manage',
+  golden: 'golden:manage',
+  llm: 'llm:config',
+  prompts: 'prompt:manage',
+  audit: 'audit:view',
+  mq: 'system:config',
+  config: 'system:config'
+}
+
+/** 仅保留当前账号有权限访问的三级入口，避免展示点击后 403 的死入口 */
+function filterAdminGroups(list: ModuleGroup[]): ModuleGroup[] {
+  const perms = new Set(auth.me?.permissions ?? [])
+  return list
+    .map((g) => ({
+      ...g,
+      children: (g.children ?? []).filter((c) => {
+        const required = ADMIN_CHILD_PERMISSIONS[c.key]
+        return !required || perms.has(required)
+      })
+    }))
+    .filter((g) => (g.children?.length ?? 0) > 0 || g.component)
+}
+
 const groups = computed<ModuleGroup[]>(() => {
   if (auth.role === 'STUDENT') return studentGroups
   if (auth.role === 'TEACHER') return teacherGroups
-  return adminGroups
+  if (auth.role === 'ADMIN') return filterAdminGroups(adminGroups)
+  return []
 })
 
 const roleTitle = computed(() => {
@@ -266,7 +431,7 @@ const roleTitle = computed(() => {
 const activeGroupKey = ref('')
 const activeChildKey = ref('')
 
-function resolveGroup(key: string): ModuleGroup {
+function resolveGroup(key: string): ModuleGroup | undefined {
   const list = groups.value
   return list.find((g) => g.key === key) ?? list[0]
 }
@@ -279,6 +444,11 @@ function resolveChild(group: ModuleGroup, key: string): ModuleChild | null {
 /* 支持权限清单/外部链接带 query 直达：/modules?group=study&child=tasks */
 function syncFromQuery() {
   const group = resolveGroup(String(route.query.group ?? ''))
+  if (!group) {
+    activeGroupKey.value = ''
+    activeChildKey.value = ''
+    return
+  }
   const child = resolveChild(group, String(route.query.child ?? ''))
   activeGroupKey.value = group.key
   activeChildKey.value = child?.key ?? ''
@@ -302,7 +472,11 @@ const pageComponent = computed(() => selectedChild.value?.component ?? selectedG
 const pageProps = computed(() => selectedChild.value?.props ?? selectedGroup.value?.props ?? null)
 
 function writeQuery(groupKey: string, childKey: string) {
-  router.replace({ query: childKey ? { group: groupKey, child: childKey } : { group: groupKey } })
+  // 保留其他查询参数（如来源标记），仅覆盖 group/child
+  const query = { ...route.query, group: groupKey } as Record<string, string | string[] | null>
+  if (childKey) query.child = childKey
+  else delete query.child
+  router.replace({ query })
 }
 
 function selectGroup(group: ModuleGroup) {

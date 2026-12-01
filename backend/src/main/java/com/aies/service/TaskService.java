@@ -6,10 +6,12 @@ import com.aies.dto.TaskCreateRequest;
 import com.aies.dto.TaskMetricVO;
 import com.aies.dto.TaskOwnerVO;
 import com.aies.dto.TaskVO;
+import com.aies.entity.EvaluationResult;
 import com.aies.entity.Submission;
 import com.aies.entity.Task;
 import com.aies.entity.TaskMetric;
 import com.aies.entity.User;
+import com.aies.mapper.EvaluationResultMapper;
 import com.aies.mapper.SubmissionMapper;
 import com.aies.mapper.TaskMapper;
 import com.aies.mapper.TaskMetricMapper;
@@ -24,6 +26,7 @@ import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -52,6 +55,7 @@ public class TaskService {
     private final TaskMetricMapper taskMetricMapper;
     private final UserMapper userMapper;
     private final SubmissionMapper submissionMapper;
+    private final EvaluationResultMapper evaluationResultMapper;
 
     /**
      * T-01 创建任务（UC-10）：deadline→30006 / 班级归属→40301 / Σ≠100→40001，
@@ -309,6 +313,9 @@ public class TaskService {
                         .orderByAsc(TaskMetric::getSortOrder)
                         .orderByAsc(TaskMetric::getId));
         TaskVO vo = toVO(task, metrics, teacherView);
+        if (!teacherView) {
+            fillMySubmissionStatus(List.of(vo), principal.userId());
+        }
         fillOwnerNames(List.of(vo));
         return vo;
     }
@@ -358,11 +365,23 @@ public class TaskService {
      */
     public Page<TaskVO> list(long page, long size, Long classId, String status,
                              LoginPrincipal principal) {
-        return list(page, size, classId, status, null, principal);
+        return list(page, size, classId, status, null, null, principal);
     }
 
     public Page<TaskVO> list(long page, long size, Long classId, String status,
                              String stage, LoginPrincipal principal) {
+        return list(page, size, classId, status, stage, null, principal);
+    }
+
+    public Page<TaskVO> list(long page, long size, Long classId, String status,
+                             String stage, String submitState, LoginPrincipal principal) {
+        return list(page, size, classId, status, stage, submitState, null, null, principal);
+    }
+
+    /** 列表排序：sortBy/sortOrder 仅接受白名单字段，非法值退回默认（创建时间倒序）。 */
+    public Page<TaskVO> list(long page, long size, Long classId, String status,
+                             String stage, String submitState, String sortBy, String sortOrder,
+                             LoginPrincipal principal) {
         LambdaQueryWrapper<Task> wrapper = new LambdaQueryWrapper<>();
         if (ROLE_STUDENT.equals(principal.role())) {
             User user = userMapper.selectById(principal.userId());
@@ -378,6 +397,17 @@ public class TaskService {
             } else {
                 wrapper.ne(Task::getStatus, STATUS_DRAFT);
             }
+            // “待提交/已提交”筛选：子查询限定本人未取消提交（id 为 long，无拼接风险）
+            if (StringUtils.hasText(submitState)) {
+                String submittedTaskSql = "SELECT task_id FROM submission WHERE student_id = "
+                        + principal.userId() + " AND (canceled = 0 OR canceled IS NULL)"
+                        + " AND (parse_status IS NULL OR parse_status <> 'FAILED')";
+                if ("SUBMITTED".equalsIgnoreCase(submitState)) {
+                    wrapper.inSql(Task::getId, submittedTaskSql);
+                } else if ("PENDING".equalsIgnoreCase(submitState)) {
+                    wrapper.notInSql(Task::getId, submittedTaskSql);
+                }
+            }
         } else {
             if (ROLE_TEACHER.equals(principal.role())) {
                 wrapper.eq(Task::getTeacherId, principal.userId());
@@ -391,7 +421,14 @@ public class TaskService {
                 wrapper.eq(Task::getStatus, status);
             }
         }
-        wrapper.orderByDesc(Task::getCreateTime).orderByDesc(Task::getId);
+        boolean asc = "asc".equalsIgnoreCase(sortOrder);
+        switch (sortBy == null ? "" : sortBy) {
+            case "title" -> wrapper.orderBy(true, asc, Task::getTitle);
+            case "deadline" -> wrapper.orderBy(true, asc, Task::getDeadline);
+            case "status" -> wrapper.orderBy(true, asc, Task::getStatus);
+            case "createTime" -> wrapper.orderBy(true, asc, Task::getCreateTime);
+            default -> wrapper.orderByDesc(Task::getCreateTime).orderByDesc(Task::getId);
+        }
         Page<Task> result = taskMapper.selectPage(Page.of(page, size), wrapper);
 
         Map<Long, List<TaskMetric>> metricMap = groupMetricsByTask(result.getRecords());
@@ -400,6 +437,9 @@ public class TaskService {
                 .map(task -> toVO(task, metricMap.getOrDefault(task.getId(), List.of()), teacherView))
                 .toList();
         fillOwnerNames(records);
+        if (ROLE_STUDENT.equals(principal.role())) {
+            fillMySubmissionStatus(records, principal.userId());
+        }
         Page<TaskVO> voPage = new Page<>(result.getCurrent(), result.getSize(), result.getTotal());
         voPage.setRecords(records);
         return voPage;
@@ -457,6 +497,52 @@ public class TaskService {
                         .orderByAsc(TaskMetric::getId))
                 .stream()
                 .collect(Collectors.groupingBy(TaskMetric::getTaskId));
+    }
+
+    /**
+     * 学生视角补“我的提交状态/最新版本/评价锚点/得分”：
+     * 每任务取本人未取消提交中版本号最大的一条，再批量联查评价记录。
+     */
+    private void fillMySubmissionStatus(List<TaskVO> records, long studentId) {
+        if (records.isEmpty()) {
+            return;
+        }
+        List<Long> taskIds = records.stream().map(TaskVO::getId).toList();
+        List<Submission> submissions = submissionMapper.selectList(
+                new LambdaQueryWrapper<Submission>()
+                        .eq(Submission::getStudentId, studentId)
+                        .in(Submission::getTaskId, taskIds)
+                        .and(w -> w.eq(Submission::getCanceled, 0).or().isNull(Submission::getCanceled))
+                        .orderByDesc(Submission::getVersionNo));
+        if (submissions.isEmpty()) {
+            return;
+        }
+        Map<Long, Submission> latestByTask = new HashMap<>();
+        for (Submission submission : submissions) {
+            latestByTask.putIfAbsent(submission.getTaskId(), submission);
+        }
+        List<Long> submissionIds = latestByTask.values().stream()
+                .map(Submission::getId).toList();
+        Map<Long, EvaluationResult> evalMap = new HashMap<>();
+        evaluationResultMapper.selectList(new LambdaQueryWrapper<EvaluationResult>()
+                        .in(EvaluationResult::getSubmissionId, submissionIds))
+                .forEach(result -> evalMap.put(result.getSubmissionId(), result));
+        for (TaskVO vo : records) {
+            Submission submission = latestByTask.get(vo.getId());
+            if (submission == null) {
+                continue;
+            }
+            vo.setMySubmissionStatus("SUBMITTED");
+            vo.setMyLatestVersion(submission.getVersionNo());
+            EvaluationResult result = evalMap.get(submission.getId());
+            if (result != null) {
+                vo.setMyEvaluationId(result.getId());
+                vo.setMyTotalScore(result.getTotalScore());
+                if ("AI_DONE".equals(result.getStatus()) || "REVIEWED".equals(result.getStatus())) {
+                    vo.setMySubmissionStatus("EVALUATED");
+                }
+            }
+        }
     }
 
     private TaskVO toVO(Task task, List<TaskMetric> metrics, boolean withStats) {

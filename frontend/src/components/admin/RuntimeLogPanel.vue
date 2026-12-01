@@ -11,7 +11,7 @@
       </div>
       <div class="tools">
         <el-switch v-model="autoRefresh" size="small" active-text="自动刷新" />
-        <el-button size="small" :loading="loading" @click="load">刷新</el-button>
+        <el-button size="small" :loading="loading" @click="load()">刷新</el-button>
         <el-button size="small" type="danger" plain @click="clearLogs">清空缓冲</el-button>
       </div>
     </div>
@@ -78,7 +78,7 @@
       :page-size="size"
       empty-text="采集缓冲为空或没有匹配的日志"
       scroll-max-height="58vh"
-      @retry="load"
+      @retry="load()"
       @page-change="(p: number) => ((page = p), load())"
     >
       <el-table :data="rows" stripe>
@@ -118,10 +118,10 @@
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { adminApi, type AdminRuntimeLog, type AdminRuntimeLogStats } from '@/api/admin'
+import { ADMIN_PAGE_SIZE_LARGE, ADMIN_REFRESH_MS } from '@/constants/admin'
+import { apiErrorMessage } from '@/utils/error'
 import { formatDateTime } from '@/utils/format'
 import DataTableShell from '@/components/ui/DataTableShell.vue'
-
-const REFRESH_MS = 5000
 
 const loading = ref(false)
 const error = ref<string | null>(null)
@@ -129,12 +129,16 @@ const rows = ref<AdminRuntimeLog[]>([])
 const stats = ref<AdminRuntimeLogStats | null>(null)
 const total = ref(0)
 const page = ref(1)
-const size = 20
+const size = ADMIN_PAGE_SIZE_LARGE
 const levelFilter = ref('')
 const loggerFilter = ref('')
 const keywordFilter = ref('')
 const autoRefresh = ref(false)
 let timer: number | null = null
+/** 请求序号：丢弃过期响应，避免慢请求覆盖新结果 */
+let requestSeq = 0
+/** 是否有请求在途：定时刷新据此跳过，避免请求叠加 */
+let refreshing = false
 
 function levelTagType(level: string): 'danger' | 'warning' | 'success' | 'info' {
   if (level === 'ERROR') return 'danger'
@@ -143,22 +147,33 @@ function levelTagType(level: string): 'danger' | 'warning' | 'success' | 'info' 
   return 'info'
 }
 
-async function load() {
-  loading.value = true
-  error.value = null
+async function load(silent = false) {
+  const seq = ++requestSeq
+  refreshing = true
+  if (!silent) {
+    loading.value = true
+    error.value = null
+  }
   try {
     const params: Parameters<typeof adminApi.runtimeLogs>[0] = { page: page.value, size }
     if (levelFilter.value) params.level = levelFilter.value
     if (loggerFilter.value.trim()) params.logger = loggerFilter.value.trim()
     if (keywordFilter.value.trim()) params.keyword = keywordFilter.value.trim()
     const result = await adminApi.runtimeLogs(params)
+    if (seq !== requestSeq) return
     rows.value = result.records
     total.value = result.total
     stats.value = result.stats
+    error.value = null
   } catch (e) {
-    error.value = (e as { message?: string })?.message || '运行日志加载失败，请稍后重试'
+    if (seq !== requestSeq) return
+    // 自动刷新失败保持既有内容，不打断查看
+    if (!silent) error.value = apiErrorMessage(e, '运行日志加载失败，请稍后重试')
   } finally {
-    loading.value = false
+    if (seq === requestSeq) {
+      refreshing = false
+      if (!silent) loading.value = false
+    }
   }
 }
 
@@ -181,8 +196,8 @@ async function clearLogs() {
     await adminApi.clearRuntimeLogs()
     ElMessage.success('运行日志缓冲已清空')
     reload()
-  } catch (e) {
-    ElMessage.error((e as { message?: string })?.message || '清空失败，请稍后重试')
+  } catch {
+    // 拦截器已提示
   }
 }
 
@@ -196,7 +211,11 @@ function stopTimer() {
 watch(autoRefresh, (on) => {
   stopTimer()
   if (on) {
-    timer = window.setInterval(load, REFRESH_MS)
+    timer = window.setInterval(() => {
+      // 标签页不可见或上一轮未完成时跳过，回到前台后自然恢复
+      if (document.hidden || refreshing) return
+      void load(true)
+    }, ADMIN_REFRESH_MS)
   }
 })
 
@@ -260,10 +279,10 @@ onUnmounted(stopTimer)
   color: var(--aies-ink3);
 }
 .stat.err b {
-  color: #b91c1c;
+  color: var(--aies-danger);
 }
 .stat.warn b {
-  color: #b45309;
+  color: var(--aies-brand);
 }
 .toolbar {
   display: flex;

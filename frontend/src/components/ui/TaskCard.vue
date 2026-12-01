@@ -1,9 +1,23 @@
 <template>
   <!-- 任务卡：标题+状态标签+指标权重 chips+截止徽标+主操作（clickable 时整卡可点进详情） -->
-  <div class="task-card" :class="{ clickable }" @click="clickable && emit('open')">
+  <div
+    class="task-card"
+    :class="{ clickable }"
+    :role="isInteractive ? 'button' : undefined"
+    :tabindex="isInteractive ? 0 : undefined"
+    :aria-label="isInteractive ? `查看任务：${task.title}` : undefined"
+    @click="clickable && emit('open')"
+    @keydown.enter.prevent="activate"
+    @keydown.space.prevent="activate"
+  >
     <div class="tc-head">
       <b class="tc-title">{{ task.title }}</b>
-      <StatusTag :status="task.status" />
+      <span class="tc-tags">
+        <span v-if="submitLabel" class="tc-submit" :class="{ done: task.mySubmissionStatus === 'EVALUATED' }">
+          {{ submitLabel }}
+        </span>
+        <StatusTag :status="task.status" />
+      </span>
     </div>
     <p v-if="task.description" class="tc-desc">{{ task.description }}</p>
     <p class="tc-meta">
@@ -29,12 +43,26 @@
 
 <script setup lang="ts">
 import type { TaskInfo } from '@/api/task'
+import { computed, useSlots } from 'vue'
 import { formatDateTime } from '@/utils/format'
+import { taskSubmitLabel } from '@/utils/taskState'
 import StatusTag from './StatusTag.vue'
 import DeadlineBadge from './DeadlineBadge.vue'
 
-withDefaults(defineProps<{ task: TaskInfo; clickable?: boolean }>(), { clickable: true })
+const props = withDefaults(defineProps<{ task: TaskInfo; clickable?: boolean }>(), {
+  clickable: true
+})
 const emit = defineEmits<{ open: [] }>()
+const slots = useSlots()
+
+const submitLabel = computed(() => taskSubmitLabel(props.task))
+/** 含操作按钮时不再声明 role=button：避免交互控件嵌套在 button 语义内（ARIA 无效） */
+const isInteractive = computed(() => props.clickable && !slots.default)
+
+/** 键盘可达：Enter/Space 与点击同义 */
+function activate(): void {
+  if (isInteractive.value) emit('open')
+}
 </script>
 
 <style scoped>
@@ -55,6 +83,10 @@ const emit = defineEmits<{ open: [] }>()
   box-shadow: var(--aies-shadow-hover);
   transform: var(--aies-lift);
 }
+.task-card.clickable:focus-visible {
+  outline: 2px solid var(--aies-brand);
+  outline-offset: 2px;
+}
 .tc-head {
   display: flex;
   align-items: center;
@@ -62,8 +94,31 @@ const emit = defineEmits<{ open: [] }>()
   gap: 10px;
 }
 .tc-title {
+  min-width: 0;
+  flex: 1;
   font-size: 15px;
   color: var(--aies-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tc-tags {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.tc-submit {
+  font-size: 11.5px;
+  padding: 1px 8px;
+  border-radius: var(--aies-radius-pill);
+  background: #fef3c7;
+  color: #78350f;
+  white-space: nowrap;
+}
+.tc-submit.done {
+  background: #dcfce7;
+  color: #166534;
 }
 .tc-desc {
   margin: 8px 0 0;

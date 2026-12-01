@@ -16,6 +16,13 @@ public interface NotificationMapper extends BaseMapper<Notification> {
     @Select("SELECT COUNT(*) FROM notification WHERE user_id = #{userId} AND read_flag = 0")
     long countUnread(@Param("userId") long userId);
 
+    /** 截止提醒幂等：同用户/同类型/同链接只发一次 */
+    @Select("SELECT COUNT(*) FROM notification "
+            + "WHERE user_id = #{userId} AND type = #{type} AND link = #{link}")
+    long countByTypeAndLink(@Param("userId") long userId,
+                            @Param("type") String type,
+                            @Param("link") String link);
+
     @Update("""
             UPDATE notification SET read_flag = 1
             WHERE user_id = #{userId} AND read_flag = 0
