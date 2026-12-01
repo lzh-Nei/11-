@@ -14,6 +14,11 @@ dist/
 storage/
 docker/canal/conf/example/meta.dat
 
+# 本地数据导出与废弃脚本（Flyway 迁移在 backend/src/main/resources/db/migration）
+数据库/
+backend/sql/
+docker/canal/conf/spring/tsdb/sql/
+
 # IDE
 .idea/
 .vscode/
