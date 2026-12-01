@@ -1,0 +1,40 @@
+# 全文检索基础设施：Elasticsearch + Canal（Canal 依赖宿主机 MySQL 的 ROW binlog）
+# 启动：docker compose -f compose-search.yml up -d
+services:
+  elasticsearch:
+    image: elasticsearch:8.13.4
+    container_name: aies-es
+    environment:
+      - discovery.type=single-node
+      # 本地开发关闭安全认证；生产环境请启用 TLS + 账号密码
+      - xpack.security.enabled=false
+      - xpack.security.http.ssl.enabled=false
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m
+    ports:
+      - "9200:9200"
+    volumes:
+      - aies-es-data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:9200 >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  # Canal 增量同步：读取宿主机 MySQL binlog，把 task/submission/evaluation_result/sys_user 变更写入 ES
+  # 前置条件：MySQL 已开启 log-bin(ROW) 且允许容器访问 3306
+  canal-server:
+    image: canal/canal-server:v1.1.7
+    container_name: aies-canal
+    depends_on:
+      - elasticsearch
+    ports:
+      - "11111:11111"
+    volumes:
+      - ./docker/canal/conf:/home/admin/canal-server/conf
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
+volumes:
+  aies-es-data:

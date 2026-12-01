@@ -1,296 +1,137 @@
+/* ══════════ AIES 主题层（D-39-WP4：mars-coder.cn 风格基因注入，2026-11-16）
+   口径：学形态 token——金 accent（mars #d4a853 与品牌琥珀同族，落地用达标色 #b45309）、
+   圆角大一档（8/12）、柔和单层阴影（0 2px 12px·6%）、220ms ease-out 过渡、smooth scroll。
+   不迁：mars 中性灰阶（Tailwind gray 与暖纸 stone 相斥，气质冲突台账）、渐变、蓝链接 #1677FF
+   （与 teal 角色重复，色彩数量克制）、卡片 hover 光晕（dashboard 无卡片交互语义）。
+   原 Vite 脚手架遗产段（.hero/#app 1126px/#next-steps/.ticks 等）零业务引用，已移除收敛。 */
 :root {
-  --text: #6b6375;
-  --text-h: #08060d;
-  --bg: #fff;
-  --border: #e5e4e7;
-  --code-bg: #f4f3ec;
-  --accent: #aa3bff;
-  --accent-bg: rgba(170, 59, 255, 0.1);
-  --accent-border: rgba(170, 59, 255, 0.5);
-  --social-bg: rgba(244, 243, 236, 0.5);
-  --shadow:
-    rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
+  /* AIES 品牌 token（暖纸底/白卡/品牌琥珀） */
+  --aies-paper: #f7f6f3;
+  --aies-surface: #fff;
+  --aies-border: #e7e4de;
+  --aies-ink: #1c1917;
+  --aies-ink2: #44403c;
+  /* 辅助文字加深到 AA 对比度（原 #78716c 在暖纸底约 4.46:1，12px 正文偏低） */
+  --aies-ink3: #6f6862;
+  /* 第 4 级中性色与字体族：此前组件只以 fallback 引用，这里补成正式 token */
+  --aies-ink4: #a8a29e;
+  --aies-sans: -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', sans-serif;
+  --aies-mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace;
+  --aies-focus-ring: 0 0 0 3px rgba(180, 83, 9, 0.25);
+  --aies-brand: #b45309;
+  --aies-brand-hover: #9a4207;
+  --aies-brand-soft: #f7ede6;
+  /* 语义色（表单校验/超限提示统一取用，避免组件内散落硬编码） */
+  --aies-danger: #b91c1c;
+  --aies-danger-soft: #fef2f2;
+  --aies-danger-border: #fecaca;
+  --aies-danger-strong: #7f1d1d;
+  --aies-danger-text: #991b1b;
+  --aies-success: #15803d;
+  --aies-success-soft: #dcfce7;
+  --aies-success-text: #14532d;
+  --aies-warn-soft: #fef3c7;
+  --aies-warn-text: #78350f;
+  --aies-teal-soft: #ccfbf1;
+  --aies-teal-text: #134e4a;
+  --aies-neutral-soft: #f1efe9;
+  --aies-neutral-text: #57534e;
+  /* 辅助强调色（消息队列/监控里的中性信息色） */
+  --aies-teal: #0f766e;
+  --aies-radius: 8px;
+  --aies-radius-lg: 12px;
+  --aies-radius-pill: 999px;
+  --aies-shadow: 0 2px 12px rgba(28, 25, 23, 0.06);
+  --aies-shadow-lg: 0 10px 30px rgba(28, 25, 23, 0.1);
+  /* WP8-B0 风格基因定稿：hover 加深一档（近影+泛影双层）+ 轻浮起 */
+  --aies-shadow-hover: 0 2px 6px rgba(28, 25, 23, 0.1), 0 10px 24px rgba(28, 25, 23, 0.08);
+  --aies-lift: translateY(-1px);
+  /* 布局韵律：16/24 两档（卡片间距 16 / 区块与页边距 24） */
+  --aies-gap: 16px;
+  --aies-gap-lg: 24px;
+  --aies-t: 220ms ease-out;
 
-  --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --mono: ui-monospace, Consolas, monospace;
+  /* ElementPlus 主题覆盖：默认蓝 → 品牌琥珀（light 阶梯为 #b45309 混白精确值） */
+  --el-color-primary: #b45309;
+  --el-color-primary-light-3: #ca8652;
+  --el-color-primary-light-5: #d9a984;
+  --el-color-primary-light-7: #e8cbb5;
+  --el-color-primary-light-8: #f0dccd;
+  --el-color-primary-light-9: #f7ede6;
+  --el-color-primary-dark-2: #904207;
+  --el-border-radius-base: 8px;
+  --el-border-radius-small: 4px;
+  --el-text-color-primary: #1c1917;
+  --el-text-color-regular: #44403c;
+  --el-text-color-secondary: #78716c;
+  --el-border-color: #e7e4de;
+  --el-border-color-light: #ece9e3;
+  --el-border-color-lighter: #f1efe9;
+  --el-box-shadow-light: 0 2px 12px rgba(28, 25, 23, 0.08);
+  --el-fill-color-light: #f7f6f3;
+  --el-fill-color-lighter: #faf9f7;
 
-  font: 18px/145% var(--sans);
-  letter-spacing: 0.18px;
-  color-scheme: light dark;
-  color: var(--text);
-  background: var(--bg);
+  color-scheme: light;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-
-  @media (max-width: 1024px) {
-    font-size: 16px;
-  }
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --text: #9ca3af;
-    --text-h: #f3f4f6;
-    --bg: #16171d;
-    --border: #2e303a;
-    --code-bg: #1f2028;
-    --accent: #c084fc;
-    --accent-bg: rgba(192, 132, 252, 0.15);
-    --accent-border: rgba(192, 132, 252, 0.5);
-    --social-bg: rgba(47, 48, 58, 0.5);
-    --shadow:
-      rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
-  }
-
-  #social .button-icon {
-    filter: invert(1) brightness(2);
-  }
+html {
+  scroll-behavior: smooth;
 }
 
 body {
   margin: 0;
+  background: var(--aies-paper);
+  color: var(--aies-ink);
+  font-family: var(--aies-sans);
+  /* 全站基准字号/行高：让不同组件里的文字落在同一条基线网格上 */
+  font-size: 14px;
+  line-height: 1.6;
 }
 
-h1,
-h2 {
-  font-family: var(--heading);
-  font-weight: 500;
-  color: var(--text-h);
+/* 键盘可达性：统一焦点环（仅键盘导航时出现，鼠标点击不打扰） */
+a:focus-visible,
+button:focus-visible,
+[role='button']:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--aies-brand);
+  outline-offset: 2px;
 }
 
-h1 {
-  font-size: 56px;
-  letter-spacing: -1.68px;
-  margin: 32px 0;
-  @media (max-width: 1024px) {
-    font-size: 36px;
-    margin: 20px 0;
-  }
-}
-h2 {
-  font-size: 24px;
-  line-height: 118%;
-  letter-spacing: -0.24px;
-  margin: 0 0 8px;
-  @media (max-width: 1024px) {
-    font-size: 20px;
-  }
-}
-p {
-  margin: 0;
-}
-
-code,
-.counter {
-  font-family: var(--mono);
-  display: inline-flex;
-  border-radius: 4px;
-  color: var(--text-h);
-}
-
-code {
-  font-size: 15px;
-  line-height: 135%;
-  padding: 4px 8px;
-  background: var(--code-bg);
-}
-
-.counter {
-  font-size: 16px;
-  padding: 5px 10px;
-  border-radius: 5px;
-  color: var(--accent);
-  background: var(--accent-bg);
-  border: 2px solid transparent;
-  transition: border-color 0.3s;
-  margin-bottom: 24px;
-
-  &:hover {
-    border-color: var(--accent-border);
-  }
-  &:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
+/* 尊重系统「减弱动态效果」偏好 */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 
-.hero {
-  position: relative;
-
-  .base,
-  .framework,
-  .vite {
-    inset-inline: 0;
-    margin: 0 auto;
+/* 移动端弹窗：固定 440/460px 在窄屏会溢出，统一按视口收缩 */
+@media (max-width: 640px) {
+  .el-dialog {
+    width: calc(100vw - 32px) !important;
+    max-width: calc(100vw - 32px);
+    margin-top: 6vh !important;
   }
-
-  .base {
-    width: 170px;
-    position: relative;
-    z-index: 0;
+  .el-message-box {
+    width: calc(100vw - 40px) !important;
+    max-width: calc(100vw - 40px);
   }
-
-  .framework,
-  .vite {
-    position: absolute;
+  /* 移动端触摸目标：小按钮/text 按钮不低于 32px 高 */
+  .el-button--small {
+    min-height: 32px;
   }
-
-  .framework {
-    z-index: 1;
-    top: 34px;
-    height: 28px;
-    transform: perspective(2000px) rotateZ(300deg) rotateX(44deg) rotateY(39deg)
-      scale(1.4);
-  }
-
-  .vite {
-    z-index: 0;
-    top: 107px;
-    height: 26px;
-    width: auto;
-    transform: perspective(2000px) rotateZ(300deg) rotateX(40deg) rotateY(39deg)
-      scale(0.8);
-  }
-}
-
-#app {
-  width: 1126px;
-  max-width: 100%;
-  margin: 0 auto;
-  text-align: center;
-  border-inline: 1px solid var(--border);
-  min-height: 100svh;
-  display: flex;
-  flex-direction: column;
-  box-sizing: border-box;
-}
-
-#center {
-  display: flex;
-  flex-direction: column;
-  gap: 25px;
-  place-content: center;
-  place-items: center;
-  flex-grow: 1;
-
-  @media (max-width: 1024px) {
-    padding: 32px 20px 24px;
-    gap: 18px;
-  }
-}
-
-#next-steps {
-  display: flex;
-  border-top: 1px solid var(--border);
-  text-align: left;
-
-  & > div {
-    flex: 1 1 0;
-    padding: 32px;
-    @media (max-width: 1024px) {
-      padding: 24px 20px;
-    }
-  }
-
-  .icon {
-    margin-bottom: 16px;
-    width: 22px;
-    height: 22px;
-  }
-
-  @media (max-width: 1024px) {
-    flex-direction: column;
-    text-align: center;
-  }
-}
-
-#docs {
-  border-right: 1px solid var(--border);
-
-  @media (max-width: 1024px) {
-    border-right: none;
-    border-bottom: 1px solid var(--border);
-  }
-}
-
-#next-steps ul {
-  list-style: none;
-  padding: 0;
-  display: flex;
-  gap: 8px;
-  margin: 32px 0 0;
-
-  .logo {
-    height: 18px;
-  }
-
-  a {
-    color: var(--text-h);
-    font-size: 16px;
-    border-radius: 6px;
-    background: var(--social-bg);
-    display: flex;
-    padding: 6px 12px;
-    align-items: center;
-    gap: 8px;
-    text-decoration: none;
-    transition: box-shadow 0.3s;
-
-    &:hover {
-      box-shadow: var(--shadow);
-    }
-    .button-icon {
-      height: 18px;
-      width: 18px;
-    }
-  }
-
-  @media (max-width: 1024px) {
-    margin-top: 20px;
-    flex-wrap: wrap;
-    justify-content: center;
-
-    li {
-      flex: 1 1 calc(50% - 8px);
-    }
-
-    a {
-      width: 100%;
-      justify-content: center;
-      box-sizing: border-box;
-    }
-  }
-}
-
-#spacer {
-  height: 88px;
-  border-top: 1px solid var(--border);
-  @media (max-width: 1024px) {
-    height: 48px;
-  }
-}
-
-.ticks {
-  position: relative;
-  width: 100%;
-
-  &::before,
-  &::after {
-    content: '';
-    position: absolute;
-    top: -4.5px;
-    border: 5px solid transparent;
-  }
-
-  &::before {
-    left: 0;
-    border-left-color: var(--border);
-  }
-  &::after {
-    right: 0;
-    border-right-color: var(--border);
+  .el-button.is-text {
+    min-height: 32px;
+    padding-top: 6px;
+    padding-bottom: 6px;
   }
 }
