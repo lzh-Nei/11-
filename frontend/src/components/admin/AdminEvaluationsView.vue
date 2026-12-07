@@ -4,7 +4,7 @@
     <div class="head">
       <h3>评价与复核历史</h3>
       <div class="tools">
-        <el-select v-model="status" placeholder="全部状态" style="width: 140px" @change="reload">
+        <el-select v-model="status" class="status-select" placeholder="全部状态" @change="reload">
           <el-option label="全部状态" value="" />
           <el-option label="待评价" value="PENDING" />
           <el-option label="已出分" value="AI_DONE" />
@@ -152,6 +152,7 @@ onMounted(load)
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  flex-wrap: wrap;
   margin-bottom: 6px;
 }
 .head h3 {
@@ -163,6 +164,18 @@ onMounted(load)
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
+}
+.status-select {
+  width: 140px;
+}
+@media (max-width: 640px) {
+  .tools {
+    width: 100%;
+  }
+  .status-select {
+    width: 100%;
+  }
 }
 .hint {
   margin: 0 0 var(--aies-gap);

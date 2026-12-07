@@ -102,7 +102,7 @@ function onDrop(e: DragEvent) {
 }
 .upload-zone.dragging {
   border-color: var(--aies-brand);
-  background: #f7ede6;
+  background: var(--aies-brand-soft);
 }
 .hidden-input {
   display: none;

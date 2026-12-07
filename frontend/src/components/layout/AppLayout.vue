@@ -35,10 +35,13 @@
     </aside>
 
     <main class="content">
-      <div v-if="!isModulesPage" class="content-topbar">
-        <UserBadge />
+      <div class="content-topbar">
+        <GlobalSearch />
+        <UserBadge v-if="!isModulesPage" />
       </div>
-      <router-view />
+      <div class="content-body">
+        <router-view />
+      </div>
     </main>
   </div>
 </template>
@@ -51,6 +54,7 @@ import { useChatStore } from '@/stores/chat'
 import NavIcon from '@/components/ui/NavIcon.vue'
 import UserBadge from '@/components/layout/UserBadge.vue'
 import NotificationBell from '@/components/layout/NotificationBell.vue'
+import GlobalSearch from '@/components/layout/GlobalSearch.vue'
 
 interface ModuleItem {
   key: string
@@ -263,15 +267,24 @@ function isActive(item: ModuleItem): boolean {
   text-align: center;
 }
 .content-topbar {
+  flex: none;
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  gap: 12px;
   padding: 10px 18px 0;
 }
 .content {
   flex: 1;
   min-width: 0;
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
   height: 100vh;
+  overflow: hidden;
+}
+.content-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 @media (max-width: 900px) {
@@ -297,6 +310,10 @@ function isActive(item: ModuleItem): boolean {
   }
   .content-topbar {
     padding: 8px 10px 0;
+    gap: 8px;
+  }
+  .content-topbar :deep(.global-search) {
+    max-width: none;
   }
 }
 </style>

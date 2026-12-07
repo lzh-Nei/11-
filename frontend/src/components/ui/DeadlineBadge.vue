@@ -42,10 +42,10 @@ const remainText = computed(() => {
   gap: 6px;
 }
 .d-overdue {
-  color: #b91c1c;
+  color: var(--aies-danger);
 }
 .d-urgent {
-  color: #b45309;
+  color: var(--aies-brand);
 }
 .d-normal,
 .d-soon {
@@ -59,12 +59,12 @@ const remainText = computed(() => {
   border-radius: var(--aies-radius-pill);
 }
 .d-overdue .badge-flag {
-  background: #fee2e2;
-  color: #7f1d1d;
+  background: var(--aies-danger-soft);
+  color: var(--aies-danger-strong);
 }
 .d-urgent .badge-flag {
-  background: #fef3c7;
-  color: #78350f;
+  background: var(--aies-warn-soft);
+  color: var(--aies-warn-text);
 }
 .badge-flag.muted {
   background: var(--aies-paper);

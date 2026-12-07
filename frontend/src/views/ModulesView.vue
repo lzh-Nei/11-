@@ -562,7 +562,7 @@ function selectChild(child: ModuleChild) {
 .browser-body.no-l3 {
   grid-template-columns: 1fr;
 }
-@media (max-width: 960px) {
+@media (max-width: 992px) {
   .browser-body {
     grid-template-columns: 150px 1fr;
   }

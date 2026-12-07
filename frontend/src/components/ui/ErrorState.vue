@@ -24,8 +24,8 @@ const emit = defineEmits<{ retry: [] }>()
   display: flex;
   align-items: center;
   gap: 12px;
-  background: #fef2f2;
-  border: 1px solid #fecaca;
+  background: var(--aies-danger-soft);
+  border: 1px solid var(--aies-danger-border);
   border-radius: var(--aies-radius-lg);
   padding: 16px var(--aies-gap-lg);
 }
@@ -34,7 +34,7 @@ const emit = defineEmits<{ retry: [] }>()
   width: 28px;
   height: 28px;
   border-radius: 999px;
-  background: #dc2626;
+  background: var(--aies-danger);
   color: #fff;
   font: 700 15px/28px var(--aies-sans, sans-serif);
   text-align: center;
@@ -44,12 +44,12 @@ const emit = defineEmits<{ retry: [] }>()
   min-width: 0;
 }
 .err-body b {
-  color: #7f1d1d;
+  color: var(--aies-danger-strong);
   font-size: 13.5px;
 }
 .err-body p {
   margin: 2px 0 0;
   font-size: 12.5px;
-  color: #991b1b;
+  color: var(--aies-danger-text);
 }
 </style>

@@ -199,3 +199,17 @@ llm:
   claude:
     api-key: ${CLAUDE_API_KEY:your_claude_key}
     base-url: ${CLAUDE_BASE_URL:your_claude_proxy_url}
+
+search:
+  # 全文检索：ES/Canal 均默认关闭，走 MySQL ngram 全文索引降级链路
+  es:
+    enabled: ${SEARCH_ES_ENABLED:false}
+    uris: ${SEARCH_ES_URIS:http://127.0.0.1:9200}
+    index: ${SEARCH_ES_INDEX:aies_search}
+  canal:
+    enabled: ${SEARCH_CANAL_ENABLED:false}
+    host: ${SEARCH_CANAL_HOST:127.0.0.1}
+    port: ${SEARCH_CANAL_PORT:11111}
+    destination: ${SEARCH_CANAL_DESTINATION:example}
+    username: ${SEARCH_CANAL_USERNAME:}
+    password: ${SEARCH_CANAL_PASSWORD:}

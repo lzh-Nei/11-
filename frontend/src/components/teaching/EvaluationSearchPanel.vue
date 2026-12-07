@@ -12,11 +12,11 @@
     <div class="toolbar">
       <el-input
         v-model="keyword"
+        class="f-kw"
         placeholder="学生 / 任务 / 文件名"
         clearable
-        style="width: 220px"
       />
-      <el-select v-model="classId" clearable placeholder="全部班级" style="width: 160px">
+      <el-select v-model="classId" class="f-class" clearable placeholder="全部班级">
         <el-option
           v-for="item in classes"
           :key="item.id"
@@ -24,7 +24,7 @@
           :value="item.id"
         />
       </el-select>
-      <el-select v-model="band" style="width: 140px">
+      <el-select v-model="band" class="f-band">
         <el-option v-for="item in BANDS" :key="item.value" :label="item.label" :value="item.value" />
       </el-select>
       <span class="dim">共 {{ filteredRows.length }} 条</span>
@@ -203,6 +203,26 @@ onMounted(load)
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
+}
+.f-kw {
+  flex: 1 1 220px;
+  min-width: 180px;
+  max-width: 260px;
+}
+.f-class {
+  width: 160px;
+}
+.f-band {
+  width: 140px;
+}
+@media (max-width: 640px) {
+  .f-kw,
+  .f-class,
+  .f-band {
+    width: 100%;
+    max-width: none;
+    flex: 1 1 100%;
+  }
 }
 .kpi-grid {
   display: grid;

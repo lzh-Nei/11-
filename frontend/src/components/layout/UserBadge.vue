@@ -81,20 +81,20 @@ async function onLogout() {
   align-items: center;
   gap: 4px;
   font-size: 10.5px !important;
-  color: #b45309 !important;
+  color: var(--aies-brand) !important;
 }
 .rt-state i {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #b45309;
+  background: var(--aies-brand);
   flex: none;
 }
 .rt-state.on {
-  color: #15803d !important;
+  color: var(--aies-success) !important;
 }
 .rt-state.on i {
-  background: #15803d;
+  background: var(--aies-success);
   box-shadow: 0 0 0 2px rgba(21, 128, 61, 0.12);
 }
 .logout {

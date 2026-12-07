@@ -725,7 +725,7 @@ h1 {
   font-size: 11px;
   color: #475569;
 }
-@media (max-width: 980px) {
+@media (max-width: 992px) {
   .kpis {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

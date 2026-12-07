@@ -93,6 +93,20 @@
             <version>4.12.0</version>
         </dependency>
 
+        <!-- 全文检索 Canal 增量同步客户端：search.canal.enabled=true 时才装配（默认关闭）。
+             ES 查询/写入走 OkHttp REST，不引入 elasticsearch-java 依赖 -->
+        <dependency>
+            <groupId>com.alibaba.otter</groupId>
+            <artifactId>canal.client</artifactId>
+            <version>1.1.7</version>
+        </dependency>
+        <!-- canal.client 将 canal.protocol 声明为 optional，不显式引入则无法编译 -->
+        <dependency>
+            <groupId>com.alibaba.otter</groupId>
+            <artifactId>canal.protocol</artifactId>
+            <version>1.1.7</version>
+        </dependency>
+
         <!-- Spring Security：过滤器链+方法级@PreAuthorize（03-01 §三/04-04 S-06基线，D-15维持） -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

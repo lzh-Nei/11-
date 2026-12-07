@@ -90,6 +90,7 @@
           </tbody>
         </table>
       </ScrollArea>
+      <p v-if="list.length" class="scroll-hint">左右滑动查看完整表格</p>
       <EmptyState
         v-if="!list.length"
         description="还没有评分提示词版本"
@@ -371,5 +372,17 @@ onMounted(load)
 }
 .mb {
   margin-bottom: 12px;
+}
+.scroll-hint {
+  display: none;
+  margin: 6px 2px 0;
+  font-size: 12px;
+  color: var(--aies-ink3);
+  text-align: right;
+}
+@media (max-width: 768px) {
+  .scroll-hint {
+    display: block;
+  }
 }
 </style>

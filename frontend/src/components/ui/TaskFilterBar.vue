@@ -7,6 +7,7 @@
       class="filter-chip"
       :class="{ on: modelValue === opt.value }"
       type="button"
+      :aria-pressed="modelValue === opt.value"
       @click="select(opt.value)"
     >
       {{ opt.label }}
@@ -58,13 +59,27 @@ function select(value: string) {
   transition: all var(--aies-t);
 }
 .filter-chip:hover {
-  border-color: var(--aies-ink4, #a8a29e);
+  border-color: var(--aies-ink4);
   color: var(--aies-ink);
+}
+.filter-chip:focus-visible {
+  outline: 2px solid var(--aies-brand);
+  outline-offset: 2px;
+}
+.filter-chip:active {
+  transform: translateY(1px);
 }
 .filter-chip.on {
   background: var(--aies-brand);
   border-color: var(--aies-brand);
   color: #fff;
   font-weight: 600;
+}
+@media (max-width: 640px) {
+  .filter-chip {
+    min-height: 32px;
+    padding-top: 7px;
+    padding-bottom: 7px;
+  }
 }
 </style>

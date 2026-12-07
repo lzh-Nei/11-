@@ -59,7 +59,7 @@ const items = computed(() => {
   width: 20px;
   height: 20px;
   border-radius: 999px;
-  background: #f7ede6;
+  background: var(--aies-brand-soft);
   color: var(--aies-brand);
   font: 600 11px/20px var(--aies-mono, monospace);
   text-align: center;

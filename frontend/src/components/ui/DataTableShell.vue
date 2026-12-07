@@ -17,6 +17,7 @@
           <slot />
         </ScrollArea>
       </div>
+      <p class="scroll-hint">左右滑动查看完整表格</p>
       <div v-if="total > pageSize" class="pager">
         <el-pagination
           layout="prev, pager, next, total"
@@ -81,5 +82,18 @@ const emit = defineEmits<{ retry: []; pageChange: [p: number]; emptyAction: [] }
   display: flex;
   justify-content: flex-end;
   margin-top: var(--aies-gap);
+}
+/* 窄屏提示表格可横向滚动（ScrollArea 已支持 overflow:auto） */
+.scroll-hint {
+  display: none;
+  margin: 6px 2px 0;
+  font-size: 12px;
+  color: var(--aies-ink3);
+  text-align: right;
+}
+@media (max-width: 768px) {
+  .scroll-hint {
+    display: block;
+  }
 }
 </style>

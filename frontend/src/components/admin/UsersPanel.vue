@@ -7,6 +7,7 @@
         v-model="keyword"
         class="search"
         placeholder="按学号/工号或姓名筛选"
+        maxlength="32"
         clearable
         @keyup.enter="reload"
         @clear="reload"

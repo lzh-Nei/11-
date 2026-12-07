@@ -3,7 +3,7 @@
        数据真身：GET /api/files（FileController） → GET /api/download/{id}（DownloadController） -->
   <PageShell>
     <PageHeader title="文件中心" subtitle="查看已上传文件并下载">
-      <el-button size="small" :loading="loading" @click="load">刷新清单</el-button>
+      <el-button size="small" :loading="loading" @click="load">刷新</el-button>
     </PageHeader>
 
     <section class="stat-row">
@@ -34,7 +34,7 @@
 
     <div class="toolbar">
       <el-input v-model="keyword" class="search" placeholder="按文件名筛选" clearable />
-      <el-select v-model="sortKey" class="sort" style="width: 150px">
+      <el-select v-model="sortKey" class="sort">
         <el-option label="按上传时间" value="time" />
         <el-option label="按文件名" value="name" />
         <el-option label="按大小" value="size" />
@@ -260,10 +260,25 @@ onMounted(load)
 .toolbar {
   display: flex;
   gap: 10px;
+  flex-wrap: wrap;
   margin-bottom: var(--aies-gap);
 }
 .search {
+  flex: 1 1 240px;
+  min-width: 200px;
   max-width: 320px;
+}
+.sort {
+  width: 150px;
+  flex: none;
+}
+@media (max-width: 640px) {
+  .search {
+    max-width: none;
+  }
+  .sort {
+    width: 100%;
+  }
 }
 .file-table {
   width: 100%;

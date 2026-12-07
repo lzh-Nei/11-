@@ -227,7 +227,7 @@ onMounted(load)
   grid-template-columns: 200px 1fr;
   gap: var(--aies-gap);
 }
-@media (max-width: 960px) {
+@media (max-width: 992px) {
   .role-layout {
     grid-template-columns: 1fr;
   }

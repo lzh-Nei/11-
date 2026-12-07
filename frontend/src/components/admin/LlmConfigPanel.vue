@@ -368,7 +368,7 @@ onMounted(load)
   grid-template-columns: 1.1fr 0.9fr;
   gap: var(--aies-gap);
 }
-@media (max-width: 960px) {
+@media (max-width: 992px) {
   .cards {
     grid-template-columns: 1fr;
   }

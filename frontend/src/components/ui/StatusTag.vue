@@ -22,23 +22,23 @@ const meta = computed(() => statusMeta(props.status))
   white-space: nowrap;
 }
 .tone-ok {
-  background: #dcfce7;
-  color: #14532d;
+  background: var(--aies-success-soft);
+  color: var(--aies-success-text);
 }
 .tone-warn {
-  background: #fef3c7;
-  color: #78350f;
+  background: var(--aies-warn-soft);
+  color: var(--aies-warn-text);
 }
 .tone-err {
-  background: #fee2e2;
-  color: #7f1d1d;
+  background: var(--aies-danger-soft);
+  color: var(--aies-danger-strong);
 }
 .tone-teal {
-  background: #ccfbf1;
-  color: #134e4a;
+  background: var(--aies-teal-soft);
+  color: var(--aies-teal-text);
 }
 .tone-muted {
-  background: #f1efe9;
-  color: #57534e;
+  background: var(--aies-neutral-soft);
+  color: var(--aies-neutral-text);
 }
 </style>

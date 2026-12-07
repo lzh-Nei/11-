@@ -11,14 +11,32 @@
   --aies-border: #e7e4de;
   --aies-ink: #1c1917;
   --aies-ink2: #44403c;
-  --aies-ink3: #78716c;
+  /* 辅助文字加深到 AA 对比度（原 #78716c 在暖纸底约 4.46:1，12px 正文偏低） */
+  --aies-ink3: #6f6862;
+  /* 第 4 级中性色与字体族：此前组件只以 fallback 引用，这里补成正式 token */
+  --aies-ink4: #a8a29e;
+  --aies-sans: -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', sans-serif;
+  --aies-mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace;
+  --aies-focus-ring: 0 0 0 3px rgba(180, 83, 9, 0.25);
   --aies-brand: #b45309;
   --aies-brand-hover: #9a4207;
   --aies-brand-soft: #f7ede6;
   /* 语义色（表单校验/超限提示统一取用，避免组件内散落硬编码） */
   --aies-danger: #b91c1c;
   --aies-danger-soft: #fef2f2;
+  --aies-danger-border: #fecaca;
+  --aies-danger-strong: #7f1d1d;
+  --aies-danger-text: #991b1b;
   --aies-success: #15803d;
+  --aies-success-soft: #dcfce7;
+  --aies-success-text: #14532d;
+  --aies-warn-soft: #fef3c7;
+  --aies-warn-text: #78350f;
+  --aies-teal-soft: #ccfbf1;
+  --aies-teal-text: #134e4a;
+  --aies-neutral-soft: #f1efe9;
+  --aies-neutral-text: #57534e;
   /* 辅助强调色（消息队列/监控里的中性信息色） */
   --aies-teal: #0f766e;
   --aies-radius: 8px;
@@ -69,6 +87,51 @@ body {
   margin: 0;
   background: var(--aies-paper);
   color: var(--aies-ink);
-  font-family: -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
-    'Microsoft YaHei', sans-serif;
+  font-family: var(--aies-sans);
+  /* 全站基准字号/行高：让不同组件里的文字落在同一条基线网格上 */
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+/* 键盘可达性：统一焦点环（仅键盘导航时出现，鼠标点击不打扰） */
+a:focus-visible,
+button:focus-visible,
+[role='button']:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--aies-brand);
+  outline-offset: 2px;
+}
+
+/* 尊重系统「减弱动态效果」偏好 */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* 移动端弹窗：固定 440/460px 在窄屏会溢出，统一按视口收缩 */
+@media (max-width: 640px) {
+  .el-dialog {
+    width: calc(100vw - 32px) !important;
+    max-width: calc(100vw - 32px);
+    margin-top: 6vh !important;
+  }
+  .el-message-box {
+    width: calc(100vw - 40px) !important;
+    max-width: calc(100vw - 40px);
+  }
+  /* 移动端触摸目标：小按钮/text 按钮不低于 32px 高 */
+  .el-button--small {
+    min-height: 32px;
+  }
+  .el-button.is-text {
+    min-height: 32px;
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
 }

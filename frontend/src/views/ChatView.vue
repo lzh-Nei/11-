@@ -1,7 +1,8 @@
 <template>
   <!-- 在线聊天（V20/V21）：学生 ↔ 任课教师、管理员 ↔ 全部教师，历史走 REST，新消息走 /ws chat.message -->
   <div class="chat-page">
-    <aside class="contacts">
+    <div v-if="contactsOpen" class="contacts-mask" @click="contactsOpen = false" />
+    <aside class="contacts" :class="{ open: contactsOpen }">
       <header class="contacts-head">
         <div class="head-row">
           <h2>消息</h2>
@@ -39,6 +40,7 @@
     <section class="panel">
       <template v-if="activeContact">
         <header class="panel-head">
+          <button class="contacts-toggle" type="button" @click="contactsOpen = true">联系人</button>
           <b>{{ activeContact.realName }}</b>
           <span class="status" :class="{ on: activeContact.online }">
             {{ activeContact.online ? '在线' : '离线' }}
@@ -93,7 +95,12 @@
           </div>
         </form>
       </template>
-      <div v-else class="empty big">选择左侧联系人开始聊天</div>
+      <div v-else class="empty big">
+        选择联系人开始聊天
+        <button class="contacts-toggle empty-toggle" type="button" @click="contactsOpen = true">
+          打开联系人
+        </button>
+      </div>
     </section>
   </div>
 </template>
@@ -114,6 +121,8 @@ const chatStore = useChatStore()
 const contacts = ref<ChatContact[]>([])
 const messages = ref<ChatMessage[]>([])
 const activeId = ref<number | null>(null)
+/** 窄屏（≤640px）联系人抽屉开关 */
+const contactsOpen = ref(false)
 const draft = ref('')
 const loadingContacts = ref(false)
 const loadingMessages = ref(false)
@@ -188,6 +197,7 @@ watch(draft, (value) => {
 })
 
 async function open(peerId: number): Promise<void> {
+  contactsOpen.value = false
   if (activeId.value === peerId) return
   activeId.value = peerId
   chatStore.setActivePeer(peerId)
@@ -381,7 +391,7 @@ onBeforeUnmount(() => {
 <style scoped>
 .chat-page {
   display: flex;
-  height: calc(100vh - 48px);
+  height: 100%;
   min-height: 420px;
   background: var(--aies-surface);
 }
@@ -391,6 +401,29 @@ onBeforeUnmount(() => {
   border-right: 1px solid var(--aies-border);
   overflow-y: auto;
   background: var(--aies-surface);
+}
+/* 桌面端不显示：窄屏下用抽屉替换固定联系人栏 */
+.contacts-toggle {
+  display: none;
+  align-items: center;
+  border: 1px solid var(--aies-border);
+  background: transparent;
+  color: var(--aies-ink2);
+  border-radius: 6px;
+  font-size: 12px;
+  padding: 3px 9px;
+  font-family: inherit;
+  cursor: pointer;
+}
+.contacts-toggle:hover {
+  border-color: var(--aies-brand);
+  color: var(--aies-brand);
+}
+.contacts-mask {
+  display: none;
+}
+.empty-toggle {
+  margin-top: 10px;
 }
 .contacts-head {
   padding: 18px 16px 10px;
@@ -528,7 +561,7 @@ onBeforeUnmount(() => {
   border: 2px solid var(--aies-surface);
 }
 .online-dot.on {
-  background: #2f9e6e;
+  background: var(--aies-success);
 }
 .panel {
   position: relative;
@@ -553,7 +586,7 @@ onBeforeUnmount(() => {
   color: var(--aies-ink3);
 }
 .status.on {
-  color: #2f9e6e;
+  color: var(--aies-success);
 }
 .message-list {
   flex: 1;
@@ -639,7 +672,7 @@ onBeforeUnmount(() => {
   color: var(--aies-ink3);
 }
 .composer-side .send-error {
-  color: #b91c1c;
+  color: var(--aies-danger);
 }
 .composer-side .retry-send {
   cursor: pointer;
@@ -686,12 +719,43 @@ onBeforeUnmount(() => {
   font-size: 13.5px;
 }
 
-@media (max-width: 860px) {
+@media (max-width: 900px) {
   .contacts {
     width: 210px;
   }
   .online-dot {
     left: 38px;
+  }
+}
+/* 窄屏：联系人栏改为抽屉，聊天区占满宽度，避免 288px 固定宽度挤死消息区 */
+@media (max-width: 640px) {
+  .chat-page {
+    min-height: 0;
+  }
+  .contacts {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 72px;
+    width: min(78vw, 300px);
+    z-index: 41;
+    transform: translateX(-110%);
+    transition: transform var(--aies-t);
+    box-shadow: var(--aies-shadow-lg);
+  }
+  .contacts.open {
+    transform: none;
+  }
+  .contacts-mask {
+    display: block;
+    position: fixed;
+    inset: 0 0 0 72px;
+    z-index: 40;
+    background: rgba(28, 25, 23, 0.28);
+  }
+  .contacts-toggle {
+    display: inline-flex;
+    padding: 7px 12px;
   }
 }
 </style>

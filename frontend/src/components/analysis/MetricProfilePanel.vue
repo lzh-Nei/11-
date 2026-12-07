@@ -122,7 +122,7 @@ onMounted(load)
   grid-template-columns: 0.9fr 1.1fr;
   gap: var(--aies-gap);
 }
-@media (max-width: 960px) {
+@media (max-width: 992px) {
   .chart-grid {
     grid-template-columns: 1fr;
   }

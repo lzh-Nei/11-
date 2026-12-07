@@ -385,6 +385,7 @@ onUnmounted(stopTimer)
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
+  flex-wrap: wrap;
   margin-bottom: var(--aies-gap);
 }
 .head h3 {
@@ -404,6 +405,16 @@ onUnmounted(stopTimer)
   align-items: center;
   gap: 10px;
   flex: none;
+  flex-wrap: wrap;
+}
+@media (max-width: 640px) {
+  .head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .tools {
+    width: 100%;
+  }
 }
 .alert {
   margin-bottom: var(--aies-gap);
@@ -687,7 +698,7 @@ onUnmounted(stopTimer)
   font-size: 12px;
   color: var(--aies-danger);
 }
-@media (max-width: 1180px) {
+@media (max-width: 1200px) {
   .stat-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
@@ -701,7 +712,7 @@ onUnmounted(stopTimer)
     display: none;
   }
 }
-@media (max-width: 860px) {
+@media (max-width: 900px) {
   .queue-grid {
     grid-template-columns: 1fr;
   }

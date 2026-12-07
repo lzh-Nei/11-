@@ -110,6 +110,12 @@ const router = createRouter({
           component: () => import('@/views/ModulesView.vue')
         },
         {
+          // 全局搜索：顶栏搜索提交进入；登录用户均可检索自己可见的数据
+          path: 'search',
+          name: 'search',
+          component: () => import('@/views/SearchView.vue')
+        },
+        {
           // 旧 /system 书签兼容跳转（管理端能力已并入功能模块）
           path: 'system',
           redirect: '/modules',

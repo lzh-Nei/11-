@@ -112,13 +112,13 @@ function activate(): void {
   font-size: 11.5px;
   padding: 1px 8px;
   border-radius: var(--aies-radius-pill);
-  background: #fef3c7;
-  color: #78350f;
+  background: var(--aies-warn-soft);
+  color: var(--aies-warn-text);
   white-space: nowrap;
 }
 .tc-submit.done {
-  background: #dcfce7;
-  color: #166534;
+  background: var(--aies-success-soft);
+  color: var(--aies-success-text);
 }
 .tc-desc {
   margin: 8px 0 0;

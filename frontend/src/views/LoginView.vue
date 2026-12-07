@@ -133,15 +133,15 @@ onBeforeUnmount(() => {
   background: var(--aies-ink3);
 }
 .health.ok .dot {
-  background: #15803d;
+  background: var(--aies-success);
 }
 .health.bad .dot {
-  background: #b91c1c;
+  background: var(--aies-danger);
 }
 .health.ok {
-  color: #15803d;
+  color: var(--aies-success);
 }
 .health.bad {
-  color: #b91c1c;
+  color: var(--aies-danger);
 }
 </style>

@@ -97,7 +97,7 @@
     </el-form-item>
 
     <div class="actions">
-      <el-button type="primary" :loading="loading" :disabled="!canSubmit" @click="submit">
+      <el-button type="primary" :loading="loading" @click="submit">
         {{ submitText }}
       </el-button>
       <span v-if="!classes.length" class="hint">暂无可用班级，请联系管理员先建立班级。</span>
@@ -297,7 +297,7 @@ onMounted(async () => {
   grid-template-columns: 1fr 1fr;
   gap: 12px;
 }
-@media (max-width: 760px) {
+@media (max-width: 768px) {
   .form-grid {
     grid-template-columns: 1fr;
   }
