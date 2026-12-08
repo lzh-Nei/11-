@@ -218,6 +218,8 @@ function isActive(item: ModuleItem): boolean {
   align-items: center;
   gap: 10px;
   padding: 9px 10px;
+  min-height: 44px;
+  box-sizing: border-box;
   border: none;
   border-radius: 8px;
   background: transparent;

@@ -180,7 +180,10 @@ public class MysqlSearchService implements SearchService {
         sql.append("SELECT CONCAT('task:', t.id) AS uid, 'task' AS type, t.id AS id, ")
                 .append("t.title AS title, COALESCE(t.description, '') AS content, ");
         if (naturalMode) {
-            sql.append("MATCH(t.title, t.description) AGAINST (? IN NATURAL LANGUAGE MODE) AS score, ");
+            // 标题加权：课件《Web 全文检索》fields boost=2 —— 任务名命中优先于描述命中
+            sql.append("(MATCH(t.title) AGAINST (? IN NATURAL LANGUAGE MODE) * 2 ")
+                    .append("+ MATCH(t.title, t.description) AGAINST (? IN NATURAL LANGUAGE MODE)) AS score, ");
+            params.add(keyword);
             params.add(keyword);
         } else {
             sql.append(LIKE_SCORE).append(" AS score, ");

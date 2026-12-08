@@ -7,6 +7,7 @@
       v-model="keyword"
       class="gs-input"
       placeholder="搜索任务、提交、评价、用户"
+      aria-label="全局搜索：任务、提交、评价、用户"
       clearable
       role="combobox"
       :aria-expanded="panelOpen"

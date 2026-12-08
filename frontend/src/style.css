@@ -32,6 +32,13 @@
   /* 布局韵律：16/24 两档（卡片间距 16 / 区块与页边距 24） */
   --aies-gap: 16px;
   --aies-gap-lg: 24px;
+  /* 字号阶梯（《Web 应用界面设计》原则二：全站最多 5~6 级，不出现第 6 种字号） */
+  --aies-text-xs: 11px;
+  --aies-text-sm: 12px;
+  --aies-text-base: 14px;
+  --aies-text-lg: 16px;
+  --aies-text-xl: 20px;
+  --aies-text-2xl: 28px;
   --aies-t: 220ms ease-out;
   --aies-mono: ui-monospace, 'Cascadia Mono', Consolas, 'Liberation Mono', monospace;
 
@@ -70,6 +77,8 @@ body {
   margin: 0;
   background: var(--aies-paper);
   color: var(--aies-ink);
+  font-size: var(--aies-text-base);
+  line-height: 1.6;
   font-family: -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
     'Microsoft YaHei', sans-serif;
 }

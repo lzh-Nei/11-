@@ -36,7 +36,7 @@
     <ErrorState v-else-if="error" :message="error" @retry="run(null, false)" />
     <EmptyState
       v-else-if="!records.length"
-      :description="q ? `没有找到与「${q}」相关的内容，换个关键词试试` : '输入关键词开始搜索'"
+      :description="q ? `没有找到与「${q}」相关的内容。可尝试更短的关键词，或切换上方类型筛选（不限类型/任务/提交/评价/用户）` : '输入关键词开始搜索'"
       :action-text="q ? '返回功能模块' : '去功能模块'"
       @action="router.push('/modules')"
     />
