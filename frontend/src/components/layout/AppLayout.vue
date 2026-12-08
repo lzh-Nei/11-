@@ -35,7 +35,7 @@
     </aside>
 
     <main class="content">
-      <div v-if="!isModulesPage" class="content-topbar">
+      <div v-if="!isModulesPage && !isSearchPage" class="content-topbar">
         <GlobalSearch class="topbar-search" />
         <UserBadge />
       </div>
@@ -71,6 +71,8 @@ const route = useRoute()
 const auth = useAuthStore()
 const chatStore = useChatStore()
 const isModulesPage = computed(() => route.path === '/modules')
+/** 搜索页自带输入框，隐藏顶栏搜索避免双输入 */
+const isSearchPage = computed(() => route.path === '/search')
 /** 入口可见性按权限点（chat:use）而非角色硬编码 */
 const canUseChat = computed(() => (auth.me?.permissions ?? []).includes('chat:use'))
 
@@ -83,6 +85,13 @@ const groups = computed<ModuleGroup[]>(() => {
       icon: 'chart',
       to: '/screen',
       match: (p) => p === '/screen'
+    },
+    {
+      key: 'search',
+      label: '全文搜索',
+      icon: 'search',
+      to: '/search',
+      match: (p) => p === '/search'
     },
     {
       key: 'modules',

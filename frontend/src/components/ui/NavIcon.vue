@@ -44,6 +44,10 @@
       <rect x="11" y="6" width="3" height="11" rx="0.8" />
       <rect x="16" y="13" width="3" height="4" rx="0.8" />
     </template>
+    <template v-else-if="name === 'search'">
+      <circle cx="10.5" cy="10.5" r="6.5" />
+      <path d="M15.5 15.5L21 21" />
+    </template>
     <template v-else-if="name === 'files'">
       <path d="M3.5 7h6l2 2H20.5v10H3.5z" />
     </template>
