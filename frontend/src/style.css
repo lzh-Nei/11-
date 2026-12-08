@@ -33,6 +33,7 @@
   --aies-gap: 16px;
   --aies-gap-lg: 24px;
   --aies-t: 220ms ease-out;
+  --aies-mono: ui-monospace, 'Cascadia Mono', Consolas, 'Liberation Mono', monospace;
 
   /* ElementPlus 主题覆盖：默认蓝 → 品牌琥珀（light 阶梯为 #b45309 混白精确值） */
   --el-color-primary: #b45309;

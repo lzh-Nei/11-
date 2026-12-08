@@ -110,6 +110,12 @@ const router = createRouter({
           component: () => import('@/views/ModulesView.vue')
         },
         {
+          // 全文检索结果页（yyh 搜索模块吸收：MySQL ngram FULLTEXT 降级链路）
+          path: 'search',
+          name: 'search',
+          component: () => import('@/views/SearchView.vue')
+        },
+        {
           // 旧 /system 书签兼容跳转（管理端能力已并入功能模块）
           path: 'system',
           redirect: '/modules',
