@@ -35,8 +35,7 @@
     </aside>
 
     <main class="content">
-      <div v-if="!isModulesPage && !isSearchPage" class="content-topbar">
-        <GlobalSearch class="topbar-search" />
+      <div v-if="!isModulesPage" class="content-topbar">
         <UserBadge />
       </div>
       <router-view />
@@ -52,7 +51,6 @@ import { useChatStore } from '@/stores/chat'
 import NavIcon from '@/components/ui/NavIcon.vue'
 import UserBadge from '@/components/layout/UserBadge.vue'
 import NotificationBell from '@/components/layout/NotificationBell.vue'
-import GlobalSearch from '@/components/layout/GlobalSearch.vue'
 
 interface ModuleItem {
   key: string
@@ -71,8 +69,6 @@ const route = useRoute()
 const auth = useAuthStore()
 const chatStore = useChatStore()
 const isModulesPage = computed(() => route.path === '/modules')
-/** 搜索页自带输入框，隐藏顶栏搜索避免双输入 */
-const isSearchPage = computed(() => route.path === '/search')
 /** 入口可见性按权限点（chat:use）而非角色硬编码 */
 const canUseChat = computed(() => (auth.me?.permissions ?? []).includes('chat:use'))
 
@@ -281,11 +277,6 @@ function isActive(item: ModuleItem): boolean {
   justify-content: flex-end;
   gap: 12px;
   padding: 10px 18px 0;
-}
-.topbar-search {
-  flex: 1;
-  max-width: 420px;
-  margin-right: auto;
 }
 .content {
   flex: 1;
