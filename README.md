@@ -85,6 +85,19 @@ cd backend
 mvn spring-boot:run   # http://localhost:8080
 ```
 
+前端的 `/api`、`/ws` 开发代理默认指向 `http://localhost:8080`（直连后端）；
+若已用 `compose-dev.yml` 拉起 nginx 网关，改用 `VITE_PROXY_TARGET=http://localhost:8082 npm run dev`。
+
+### 本地质量门禁
+
+```bash
+cd backend
+mvn checkstyle:check                  # 代码规范（error 级阻塞）
+mvn compile spotbugs:check            # 静态缺陷（High 级阻塞）
+mvn test                              # 单元测试
+mvn verify                            # 测试 + 覆盖率报告
+```
+
 ## 演示账号
 
 | 角色 | 账号 | 初始密码 |
