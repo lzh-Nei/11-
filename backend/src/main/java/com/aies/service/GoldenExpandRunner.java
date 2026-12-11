@@ -142,13 +142,31 @@ public class GoldenExpandRunner implements CommandLineRunner {
             switch (s.tier()) {
                 case "excellent" -> {
                     para(doc, "服务层采用事务模板包裹业务操作，关键代码如下：");
-                    para(doc, "@Transactional\npublic Result submit(OrderDTO dto) {\n    validate(dto);\n    Order order = mapper.selectForUpdate(dto.getId());\n    if (!\"DRAFT\".equals(order.getStatus())) {\n        throw new BusinessException(40001, \"状态不允许提交\");\n    }\n    order.setStatus(\"SUBMITTED\");\n    mapper.updateById(order);\n    eventPublisher.publish(new OrderEvent(order));\n    return Result.ok(order.getId());\n}");
+                    para(doc, """
+                            @Transactional
+                            public Result submit(OrderDTO dto) {
+                                validate(dto);
+                                Order order = mapper.selectForUpdate(dto.getId());
+                                if (!"DRAFT".equals(order.getStatus())) {
+                                    throw new BusinessException(40001, "状态不允许提交");
+                                }
+                                order.setStatus("SUBMITTED");
+                                mapper.updateById(order);
+                                eventPublisher.publish(new OrderEvent(order));
+                                return Result.ok(order.getId());
+                            }""");
                     para(doc, "说明：参数校验前置，状态检查使用条件更新避免并发覆盖，事件发布置于事务提交后（TransactionSynchronization），"
                             + "异常统一上抛由全局处理器转换为错误码。");
                 }
                 case "medium" -> {
                     para(doc, "核心代码如下：");
-                    para(doc, "public Result submit(OrderDTO dto) {\n    Order order = mapper.selectById(dto.getId());\n    order.setStatus(\"SUBMITTED\");\n    mapper.updateById(order);\n    return Result.ok();\n}");
+                    para(doc, """
+                            public Result submit(OrderDTO dto) {
+                                Order order = mapper.selectById(dto.getId());
+                                order.setStatus("SUBMITTED");
+                                mapper.updateById(order);
+                                return Result.ok();
+                            }""");
                     para(doc, "说明：实现了基本提交逻辑，未处理并发与异常场景，参数校验依赖前端。");
                 }
                 default -> {
