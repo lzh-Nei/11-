@@ -16,6 +16,11 @@ interface RetriableConfig extends InternalAxiosRequestConfig {
   _retried?: boolean
 }
 
+/** 后端业务错误码（与 ErrorCode 枚举口径一致，禁止在拦截器里硬编码数字） */
+const CODE_TOKEN_INVALID = 40101
+const CODE_FORBIDDEN = 40301
+const CODE_RATE_LIMITED = 30010
+
 const request = axios.create({ baseURL: '/api', timeout: 15000 })
 const REFRESH_URL = '/auth/refresh'
 /** 单飞刷新：并发 401 共用同一次 RT 轮换（RT 一次即废，并发刷新必失败） */
@@ -103,14 +108,14 @@ request.interceptors.response.use(
     if (body.code === 0) {
       return body.data as never
     }
-    if (body.code === 40101) {
+    if (body.code === CODE_TOKEN_INVALID) {
       return handleUnauthorized(resp.config, body.message) as never
     }
-    if (body.code === 40301) {
+    if (body.code === CODE_FORBIDDEN) {
       ElMessage.error(body.message || '无操作权限')
       return Promise.reject(body)
     }
-    if (body.code === 30010) {
+    if (body.code === CODE_RATE_LIMITED) {
       // S-12 频控：进入 60s 冷却（后端 message 已含精确文案）
       const auth = useAuthStore()
       auth.startCooldown(60)
