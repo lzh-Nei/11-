@@ -77,4 +77,20 @@ class ArchUnitTest {
                 .should().beAnnotatedWith(Transactional.class);
         rule.check(imported);
     }
+
+    /** 规则6 实体纯净：entity 只承载数据，不得反向依赖 controller / service */
+    @Test
+    void entitiesMustNotDependOnBusinessLayers() {
+        ArchRule rule = noClasses().that().resideInAPackage("..entity..")
+                .should().dependOnClassesThat().resideInAnyPackage("..controller..", "..service..");
+        rule.check(imported);
+    }
+
+    /** 规则7 DTO 单向：dto 只做数据载体，不得反向依赖 service 实现 */
+    @Test
+    void dtosMustNotDependOnServiceLayer() {
+        ArchRule rule = noClasses().that().resideInAPackage("..dto..")
+                .should().dependOnClassesThat().resideInAPackage("..service..");
+        rule.check(imported);
+    }
 }
