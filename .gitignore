@@ -22,3 +22,13 @@ docker/canal/conf/spring/tsdb/sql/
 # IDE
 .idea/
 .vscode/
+.trae/
+
+# 本地备份与临时文件（改配置前手工备份、临时探测用）
+*.bak
+*.orig
+*.rej
+
+# 本地环境覆盖配置
+application-local.yml
+.env.local
