@@ -1,87 +1,46 @@
 package com.aies.service;
 
-import com.aies.common.RoleCodes;
 import com.aies.common.BusinessException;
-import com.aies.common.RoleCodes;
 import com.aies.common.ErrorCode;
-import com.aies.common.RoleCodes;
-import com.aies.common.RecommendCacheEvictEvent;
-import com.aies.common.RoleCodes;
 import com.aies.config.RabbitConfig;
-import com.aies.common.RoleCodes;
 import com.aies.dto.SubmissionDetailVO;
-import com.aies.common.RoleCodes;
 import com.aies.dto.SubmissionMineVO;
-import com.aies.common.RoleCodes;
 import com.aies.dto.SubmissionVO;
-import com.aies.common.RoleCodes;
 import com.aies.entity.EvaluationAppeal;
-import com.aies.common.RoleCodes;
 import com.aies.entity.EvaluationResult;
-import com.aies.common.RoleCodes;
 import com.aies.entity.Submission;
-import com.aies.common.RoleCodes;
 import com.aies.entity.Task;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.EvaluationAppealMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.EvaluationResultMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.SubmissionMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.TaskMapper;
-import com.aies.common.RoleCodes;
 import com.aies.model.ParseMessage;
-import com.aies.common.RoleCodes;
 import com.aies.security.LoginPrincipal;
-import com.aies.common.RoleCodes;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.aies.common.RoleCodes;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.aies.common.RoleCodes;
 import lombok.RequiredArgsConstructor;
-import com.aies.common.RoleCodes;
 import lombok.extern.slf4j.Slf4j;
-import com.aies.common.RoleCodes;
 import org.springframework.amqp.rabbit.connection.CorrelationData;
-import com.aies.common.RoleCodes;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
-import com.aies.common.RoleCodes;
-import org.springframework.context.ApplicationEventPublisher;
-import com.aies.common.RoleCodes;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
-import com.aies.common.RoleCodes;
 import org.springframework.stereotype.Service;
-import com.aies.common.RoleCodes;
 import org.springframework.transaction.annotation.Transactional;
-import com.aies.common.RoleCodes;
 import org.springframework.transaction.support.TransactionSynchronization;
-import com.aies.common.RoleCodes;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
-import com.aies.common.RoleCodes;
 import org.springframework.web.multipart.MultipartFile;
 
-import com.aies.common.RoleCodes;
 import java.io.IOException;
-import com.aies.common.RoleCodes;
 import java.io.InputStream;
-import com.aies.common.RoleCodes;
 import java.nio.charset.StandardCharsets;
-import com.aies.common.RoleCodes;
 import java.nio.file.Paths;
-import com.aies.common.RoleCodes;
 import java.time.LocalDateTime;
-import com.aies.common.RoleCodes;
 import java.util.List;
-import com.aies.common.RoleCodes;
 import java.util.Map;
-import com.aies.common.RoleCodes;
 import java.util.Objects;
-import com.aies.common.RoleCodes;
 import java.util.Set;
-import com.aies.common.RoleCodes;
 import java.util.UUID;
-import com.aies.common.RoleCodes;
 import java.util.stream.Collectors;
 
 /**
@@ -99,6 +58,9 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class SubmissionService {
 
+    private static final String ROLE_STUDENT = "STUDENT";
+    private static final String ROLE_TEACHER = "TEACHER";
+    private static final String ROLE_ADMIN = "ADMIN";
     private static final String STATUS_PUBLISHED = "PUBLISHED";
     private static final String STATUS_CLOSED = "CLOSED";
 
@@ -133,7 +95,13 @@ public class SubmissionService {
     private final EvaluationResultMapper evaluationResultMapper;
     private final EvaluationAppealMapper evaluationAppealMapper;
     private final SysConfigService sysConfigService;
-    private final ApplicationEventPublisher eventPublisher;
+
+    /**
+     * Kafka 事件总线为可选旁路能力：aies.kafka.enabled=false 时容器中没有该 Bean，
+     * 用 ObjectProvider 可选注入；字段注入而非构造器注入，避免改动既有单测的构造参数。
+     */
+    @Autowired(required = false)
+    private ObjectProvider<KafkaEventProducer> kafkaEventProducerProvider;
 
     /**
      * S-01 提交作业（UC-16）：版本号自增（重复上传新版本覆盖展示、旧版保留可追溯——UC-16 A1）。
@@ -144,7 +112,7 @@ public class SubmissionService {
     @Transactional
     public SubmissionVO submit(long taskId, MultipartFile file, LoginPrincipal principal) {
         // 权限点 submission:upload 仅学生组（@PreAuthorize 已拦教师/管理员），防御兜底
-        if (!RoleCodes.STUDENT.equals(principal.role())) {
+        if (!ROLE_STUDENT.equals(principal.role())) {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
         // S-05 IDOR：任务可见性复用 task 域同形规则（学生=本班+PUBLISHED，否则40400防探测）
@@ -205,10 +173,8 @@ public class SubmissionService {
             // 并发撞唯一键：全局处理器把 DuplicateKey 映射为 30004（学号语义），此处就地纠正
             throw new BusinessException(ErrorCode.PARAM_ERROR.getCode(), "提交冲突，请重试");
         }
-        // 推荐缓存失效（事务内发布，AFTER_COMMIT 才真正清理；失败由 TTL 兜底）
-        eventPublisher.publishEvent(new RecommendCacheEvictEvent(principal.userId()));
         // UC-16 基本流第5步：事务提交后再发解析消息（避免 worker 先于提交可见读到空）
-        sendParseMessageAfterCommit(submission.getId());
+        sendParseMessageAfterCommit(submission.getId(), principal.userId(), taskId);
         return SubmissionVO.from(submission);
     }
 
@@ -257,8 +223,6 @@ public class SubmissionService {
         submission.setCanceled(1);
         submission.setCancelTime(LocalDateTime.now());
         submissionMapper.updateById(submission);
-        // 取消后该任务重新变为"未提交"，推荐缓存同步失效
-        eventPublisher.publishEvent(new RecommendCacheEvictEvent(principal.userId()));
     }
 
     /** S-03 提交详情（UC-18）：归属校验(40400同形) + 签名URL(5min) + 提取文本预览 + 评价状态 */
@@ -333,10 +297,10 @@ public class SubmissionService {
         if (submission.getStudentId().equals(principal.userId())) {
             return submission;
         }
-        if (RoleCodes.ADMIN.equals(principal.role())) {
+        if (ROLE_ADMIN.equals(principal.role())) {
             return submission;
         }
-        if (RoleCodes.TEACHER.equals(principal.role()) && teacherCanAccess(submission, principal.userId())) {
+        if (ROLE_TEACHER.equals(principal.role()) && teacherCanAccess(submission, principal.userId())) {
             return submission;
         }
         throw new BusinessException(ErrorCode.NOT_FOUND);
@@ -368,16 +332,37 @@ public class SubmissionService {
     }
 
     /** UC-16 第5步：事务提交后投递解析消息；发送失败留 PENDING 可重放（黄金集回放同口径） */
-    private void sendParseMessageAfterCommit(long submissionId) {
+    private void sendParseMessageAfterCommit(long submissionId, long studentId, long taskId) {
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
                 public void afterCommit() {
                     dispatchParseMessage(submissionId);
+                    publishKafkaEvent(submissionId, studentId, taskId);
                 }
             });
         } else {
             dispatchParseMessage(submissionId);
+            publishKafkaEvent(submissionId, studentId, taskId);
+        }
+    }
+
+    /**
+     * 事务提交后发布 SUBMITTED 领域事件到 Kafka 事件总线（旁路能力，非阻断）。
+     * 与 RabbitMQ 解析命令消息并行：一个负责"驱动异步任务"，一个负责"广播已发生的事实"。
+     */
+    private void publishKafkaEvent(long submissionId, long studentId, long taskId) {
+        if (kafkaEventProducerProvider == null) {
+            return;
+        }
+        try {
+            KafkaEventProducer eventProducer = kafkaEventProducerProvider.getIfAvailable();
+            if (eventProducer != null) {
+                eventProducer.publish(submissionId, studentId, taskId, "SUBMITTED");
+            }
+        } catch (RuntimeException e) {
+            log.error("Kafka领域事件发布失败（不影响提交主流程）: submissionId={} err={}",
+                    submissionId, e.getMessage());
         }
     }
 
