@@ -1,6 +1,5 @@
 package com.aies.service;
 
-import com.aies.config.RabbitConfig;
 import com.aies.entity.EvaluationResult;
 import com.aies.entity.Submission;
 import com.aies.mapper.EvaluationResultMapper;
@@ -9,8 +8,6 @@ import com.aies.model.EvalMessage;
 import com.aies.model.ParseMessage;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.amqp.rabbit.connection.CorrelationData;
-import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -30,7 +27,7 @@ public class AsyncRecoveryService {
 
     private final SubmissionMapper submissionMapper;
     private final EvaluationResultMapper evaluationResultMapper;
-    private final RabbitTemplate rabbitTemplate;
+    private final MqCommandPublisher commandPublisher;
 
     /** 重投超时解析任务，返回成功投递条数 */
     public int recoverStuckParses(LocalDateTime now, int pendingMinutes, int queuedMinutes, int batch) {
@@ -39,9 +36,7 @@ public class AsyncRecoveryService {
         int sent = 0;
         for (Submission submission : submissions) {
             try {
-                rabbitTemplate.convertAndSend(RabbitConfig.PARSE_EXCHANGE,
-                        RabbitConfig.PARSE_ROUTING_KEY, new ParseMessage(submission.getId()),
-                        new CorrelationData("recover-parse-" + submission.getId()));
+                commandPublisher.sendParse(new ParseMessage(submission.getId()));
                 sent++;
                 log.warn("解析任务超时补偿投递: submissionId={} status={}",
                         submission.getId(), submission.getParseStatus());
@@ -63,9 +58,7 @@ public class AsyncRecoveryService {
                 continue;
             }
             try {
-                rabbitTemplate.convertAndSend(RabbitConfig.EVAL_EXCHANGE,
-                        RabbitConfig.EVAL_ROUTING_KEY, new EvalMessage(result.getSubmissionId()),
-                        new CorrelationData("recover-eval-" + result.getSubmissionId()));
+                commandPublisher.sendEval(new EvalMessage(result.getSubmissionId()));
                 sent++;
                 log.warn("评价任务超时补偿投递: submissionId={} resultId={}",
                         result.getSubmissionId(), result.getId());
