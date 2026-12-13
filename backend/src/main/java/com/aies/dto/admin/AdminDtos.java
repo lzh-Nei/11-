@@ -283,9 +283,9 @@ public final class AdminDtos {
 
     /* ==================== 消息队列监控（system:config） ==================== */
 
-    /** 单个队列快照：available=false 时 error 说明原因（例如 broker 未连上） */
-    public record MqQueueVO(String key, String label, String queueName, String exchange,
-                            String routingKey, boolean available, Integer readyMessages,
+    /** 单个主题快照：available=false 时 error 说明原因（例如 broker 未连上） */
+    public record MqQueueVO(String key, String label, String topic, String groupId,
+                            String partitionKey, boolean available, Integer readyMessages,
                             Integer consumers, String error) {
     }
 
@@ -305,8 +305,8 @@ public final class AdminDtos {
     public record MqAlertVO(boolean alert, String level, List<String> messages) {
     }
 
-    /** 管理端 MQ 监控快照：连接状态 + 队列水位 + 告警 + 数据库侧流水 + 最近事件 */
-    public record MqMonitorVO(boolean rabbitConnected, String broker, LocalDateTime sampledAt,
+    /** 管理端 MQ 监控快照：broker 连接状态 + 主题水位 + 告警 + 数据库侧流水 + 最近事件 */
+    public record MqMonitorVO(boolean brokerConnected, String broker, LocalDateTime sampledAt,
                               List<MqQueueVO> queues, MqAlertVO alert,
                               MqStatsVO stats, List<MqEventVO> recentEvents) {
     }
