@@ -33,6 +33,7 @@ import com.aies.dto.admin.AdminDtos.UpdateUserRolesRequest;
 import com.aies.dto.admin.AdminDtos.UpdateUserRequest;
 import com.aies.dto.admin.AdminDtos.UpdateUserStatusRequest;
 import com.aies.dto.admin.AdminDtos.UserDeletionImpactVO;
+import com.aies.dto.admin.AuditLogQuery;
 import com.aies.security.PrincipalUtils;
 import com.aies.service.AdminAiService;
 import com.aies.service.AdminClassService;
@@ -49,11 +50,11 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
-import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -64,7 +65,6 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.math.BigDecimal;
-import java.time.LocalDateTime;
 import java.util.List;
 
 /**
@@ -250,18 +250,11 @@ public class AdminController {
             @RequestParam(defaultValue = "1") @Min(value = 1, message = "页码最小为1") long page,
             @RequestParam(defaultValue = "20") @Min(value = 1, message = "每页条数最小为1")
             @Max(value = 100, message = "每页条数最大为100") long size,
-            @RequestParam(required = false) String module,
-            @RequestParam(required = false) String action,
-            @RequestParam(required = false) String keyword,
-            @RequestParam(required = false) String operator,
-            @RequestParam(required = false)
-            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime start,
-            @RequestParam(required = false)
-            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime end,
-            @RequestParam(required = false) String sortBy,
-            @RequestParam(required = false) String sortOrder) {
-        AuditLogFilter filter = new AuditLogFilter(module, action, keyword, operator, start, end);
-        return Result.success(systemService.auditLogs(page, size, filter, sortBy, sortOrder));
+            @ModelAttribute AuditLogQuery query) {
+        AuditLogFilter filter = new AuditLogFilter(query.getModule(), query.getAction(),
+                query.getKeyword(), query.getOperator(), query.getStart(), query.getEnd());
+        return Result.success(systemService.auditLogs(page, size, filter,
+                query.getSortBy(), query.getSortOrder()));
     }
 
     /** 审计窗口概览：总量/今日/近24h + 模块/动作分布 + 近7日趋势 */

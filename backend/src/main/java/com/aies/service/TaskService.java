@@ -2,70 +2,38 @@ package com.aies.service;
 
 import com.aies.common.RoleCodes;
 import com.aies.common.BusinessException;
-import com.aies.common.RoleCodes;
 import com.aies.common.ErrorCode;
-import com.aies.common.RoleCodes;
 import com.aies.common.RecommendClassEvictEvent;
-import com.aies.common.RoleCodes;
 import com.aies.dto.TaskCreateRequest;
-import com.aies.common.RoleCodes;
 import com.aies.dto.TaskMetricVO;
-import com.aies.common.RoleCodes;
 import com.aies.dto.TaskOwnerVO;
-import com.aies.common.RoleCodes;
 import com.aies.dto.TaskVO;
-import com.aies.common.RoleCodes;
 import com.aies.entity.EvaluationResult;
-import com.aies.common.RoleCodes;
 import com.aies.entity.Submission;
-import com.aies.common.RoleCodes;
 import com.aies.entity.Task;
-import com.aies.common.RoleCodes;
 import com.aies.entity.TaskMetric;
-import com.aies.common.RoleCodes;
 import com.aies.entity.User;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.EvaluationResultMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.SubmissionMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.TaskMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.TaskMetricMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.UserMapper;
-import com.aies.common.RoleCodes;
 import com.aies.security.LoginPrincipal;
-import com.aies.common.RoleCodes;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.aies.common.RoleCodes;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.aies.common.RoleCodes;
 import lombok.RequiredArgsConstructor;
-import com.aies.common.RoleCodes;
 import org.springframework.context.ApplicationEventPublisher;
-import com.aies.common.RoleCodes;
 import org.springframework.stereotype.Service;
-import com.aies.common.RoleCodes;
 import org.springframework.transaction.annotation.Transactional;
-import com.aies.common.RoleCodes;
 import org.springframework.util.StringUtils;
 
-import com.aies.common.RoleCodes;
 import java.math.BigDecimal;
-import com.aies.common.RoleCodes;
 import java.time.LocalDateTime;
-import com.aies.common.RoleCodes;
 import java.util.HashMap;
-import com.aies.common.RoleCodes;
 import java.util.List;
-import com.aies.common.RoleCodes;
 import java.util.Map;
-import com.aies.common.RoleCodes;
 import java.util.Objects;
-import com.aies.common.RoleCodes;
 import java.util.TreeSet;
-import com.aies.common.RoleCodes;
 import java.util.stream.Collectors;
 
 /**
@@ -418,52 +386,82 @@ public class TaskService {
 
     public Page<TaskVO> list(long page, long size, Long classId, String status,
                              String stage, String submitState, LoginPrincipal principal) {
-        return list(page, size, classId, status, stage, submitState, null, null, principal);
+        return list(page, size, new TaskQuery(classId, status, stage, submitState, null, null),
+                principal);
+    }
+
+    /**
+     * 任务列表查询条件（分页之外的过滤与排序项）。
+     *
+     * @param classId 班级 ID，空表示不限制
+     * @param status 任务状态
+     * @param stage 阶段筛选（published/ended）
+     * @param submitState 学生端提交状态（SUBMITTED/PENDING）
+     * @param sortBy 排序字段（白名单）
+     * @param sortOrder 排序方向（asc/desc）
+     */
+    public record TaskQuery(Long classId, String status, String stage, String submitState,
+                            String sortBy, String sortOrder) {
     }
 
     /** 列表排序：sortBy/sortOrder 仅接受白名单字段，非法值退回默认（创建时间倒序）。 */
-    public Page<TaskVO> list(long page, long size, Long classId, String status,
-                             String stage, String submitState, String sortBy, String sortOrder,
-                             LoginPrincipal principal) {
+    public Page<TaskVO> list(long page, long size, TaskQuery query, LoginPrincipal principal) {
+        Page<Task> result = taskMapper.selectPage(Page.of(page, size),
+                buildWrapper(query, principal));
+        return toVoPage(result, principal);
+    }
+
+    private LambdaQueryWrapper<Task> buildWrapper(TaskQuery query, LoginPrincipal principal) {
         LambdaQueryWrapper<Task> wrapper = new LambdaQueryWrapper<>();
         if (RoleCodes.STUDENT.equals(principal.role())) {
             User user = userMapper.selectById(principal.userId());
             Long myClassId = (user == null) ? null : user.getClassId();
             wrapper.eq(Task::getClassId, myClassId == null ? -1L : myClassId);
-            if (StringUtils.hasText(status)) {
+            if (StringUtils.hasText(query.status())) {
                 // 学生只允许查询已发布/已关闭；草稿状态不对外暴露
-                if (STATUS_DRAFT.equals(status)) {
+                if (STATUS_DRAFT.equals(query.status())) {
                     wrapper.eq(Task::getId, -1L);
                 } else {
-                    wrapper.eq(Task::getStatus, status);
+                    wrapper.eq(Task::getStatus, query.status());
                 }
             } else {
                 wrapper.ne(Task::getStatus, STATUS_DRAFT);
             }
-            // “待提交/已提交”筛选：子查询限定本人未取消提交（id 为 long，无拼接风险）
-            if (StringUtils.hasText(submitState)) {
-                String submittedTaskSql = "SELECT task_id FROM submission WHERE student_id = "
-                        + principal.userId() + " AND (canceled = 0 OR canceled IS NULL)"
-                        + " AND (parse_status IS NULL OR parse_status <> 'FAILED')";
-                if ("SUBMITTED".equalsIgnoreCase(submitState)) {
-                    wrapper.inSql(Task::getId, submittedTaskSql);
-                } else if ("PENDING".equalsIgnoreCase(submitState)) {
-                    wrapper.notInSql(Task::getId, submittedTaskSql);
-                }
-            }
+            applySubmitState(wrapper, query.submitState(), principal);
         } else {
             if (RoleCodes.TEACHER.equals(principal.role())) {
                 wrapper.eq(Task::getTeacherId, principal.userId());
             }
-            if (classId != null) {
-                wrapper.eq(Task::getClassId, classId);
+            if (query.classId() != null) {
+                wrapper.eq(Task::getClassId, query.classId());
             }
-            if (StringUtils.hasText(stage)) {
-                applyStage(wrapper, stage);
-            } else if (StringUtils.hasText(status)) {
-                wrapper.eq(Task::getStatus, status);
+            if (StringUtils.hasText(query.stage())) {
+                applyStage(wrapper, query.stage());
+            } else if (StringUtils.hasText(query.status())) {
+                wrapper.eq(Task::getStatus, query.status());
             }
         }
+        applySort(wrapper, query.sortBy(), query.sortOrder());
+        return wrapper;
+    }
+
+    /** 学生端“待提交/已提交”筛选：子查询限定本人未取消提交（id 为 long，无拼接风险）。 */
+    private void applySubmitState(LambdaQueryWrapper<Task> wrapper, String submitState,
+                                  LoginPrincipal principal) {
+        if (!StringUtils.hasText(submitState)) {
+            return;
+        }
+        String submittedTaskSql = "SELECT task_id FROM submission WHERE student_id = "
+                + principal.userId() + " AND (canceled = 0 OR canceled IS NULL)"
+                + " AND (parse_status IS NULL OR parse_status <> 'FAILED')";
+        if ("SUBMITTED".equalsIgnoreCase(submitState)) {
+            wrapper.inSql(Task::getId, submittedTaskSql);
+        } else if ("PENDING".equalsIgnoreCase(submitState)) {
+            wrapper.notInSql(Task::getId, submittedTaskSql);
+        }
+    }
+
+    private void applySort(LambdaQueryWrapper<Task> wrapper, String sortBy, String sortOrder) {
         boolean asc = "asc".equalsIgnoreCase(sortOrder);
         switch (sortBy == null ? "" : sortBy) {
             case "title" -> wrapper.orderBy(true, asc, Task::getTitle);
@@ -472,8 +470,9 @@ public class TaskService {
             case "createTime" -> wrapper.orderBy(true, asc, Task::getCreateTime);
             default -> wrapper.orderByDesc(Task::getCreateTime).orderByDesc(Task::getId);
         }
-        Page<Task> result = taskMapper.selectPage(Page.of(page, size), wrapper);
+    }
 
+    private Page<TaskVO> toVoPage(Page<Task> result, LoginPrincipal principal) {
         Map<Long, List<TaskMetric>> metricMap = groupMetricsByTask(result.getRecords());
         boolean teacherView = !RoleCodes.STUDENT.equals(principal.role());
         List<TaskVO> records = result.getRecords().stream()

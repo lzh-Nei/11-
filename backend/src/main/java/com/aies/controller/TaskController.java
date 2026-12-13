@@ -88,9 +88,9 @@ public class TaskController {
             @RequestParam(required = false) String submitState,
             @RequestParam(required = false) String sortBy,
             @RequestParam(required = false) String sortOrder) {
-        return Result.success(taskService.list(
-                page, size, classId, status, stage, submitState, sortBy, sortOrder,
-                currentPrincipal()));
+        TaskService.TaskQuery query = new TaskService.TaskQuery(classId, status, stage,
+                submitState, sortBy, sortOrder);
+        return Result.success(taskService.list(page, size, query, currentPrincipal()));
     }
 
     /** 当前主体（JWT过滤器装配；未登录时此路径不可达） */
