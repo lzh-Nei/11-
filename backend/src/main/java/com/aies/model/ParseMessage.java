@@ -7,6 +7,8 @@ package com.aies.model;
  *
  * <p><b>消息契约：</b>幂等键为 submissionId；消费端以 Redis 单飞锁 + 解析状态幂等。
  * 瞬时故障最多重试 3 次（1s/2s/4s 退避），耗尽或不可重试异常进入解析死信队列。</p>
+ *
+ * @param submissionId 提交 ID
  */
 public record ParseMessage(long submissionId) {
 }

@@ -97,7 +97,14 @@ public class MqAlertMonitor {
         return info == null ? 0L : info.getMessageCount();
     }
 
-    /** 告警快照：signature 用于状态变化去重 */
+    /**
+     * 告警快照：signature 用于状态变化去重
+     *
+     * @param alert 告警内容
+     * @param level 级别
+     * @param signature 签名
+     * @param messages 消息列表
+     */
     public record AlertState(boolean alert, String level, String signature, List<String> messages) {
     }
 }

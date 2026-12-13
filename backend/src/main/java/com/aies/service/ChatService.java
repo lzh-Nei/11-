@@ -210,7 +210,12 @@ public class ChatService {
                 message.getCreateTime());
     }
 
-    /** 可达对端：用户本体 + 展示角色（学生看教师、管理员看教师，教师区分管理员与班级学生） */
+    /**
+     * 可达对端：用户本体 + 展示角色（学生看教师、管理员看教师，教师区分管理员与班级学生）
+     *
+     * @param user 用户
+     * @param role 角色
+     */
     private record Peer(User user, String role) {
     }
 }
