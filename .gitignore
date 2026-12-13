@@ -15,3 +15,7 @@ storage/
 # IDE
 .idea/
 .vscode/
+
+# 本地备份与临时副本（避免误入库）
+*.bak
+*.orig
