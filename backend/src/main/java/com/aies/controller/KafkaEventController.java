@@ -6,7 +6,6 @@ import com.aies.service.KafkaEventProducer;
 import com.aies.service.KafkaEventStore;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -30,7 +29,6 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/admin/kafka")
 @RequiredArgsConstructor
-@ConditionalOnProperty(prefix = "aies.kafka", name = "enabled", havingValue = "true")
 public class KafkaEventController {
 
     private final KafkaEventProducer producer;
