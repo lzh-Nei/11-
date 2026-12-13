@@ -42,10 +42,12 @@ public interface UserMapper extends BaseMapper<User> {
             + "WHERE r.role_code = 'STUDENT' AND u.status = 1 AND u.class_id = #{classId}")
     List<Long> selectStudentIdsByClassId(@Param("classId") long classId);
 
-    /** 在线聊天：按角色编码取启用用户的 id（管理员联系全部教师 / 教师回复管理员） */
-    @Select("SELECT u.id FROM sys_user u "
+    /** 在线聊天：按角色编码取启用用户（排除自身，按姓名排序），管理员/教师的对端集合一次查询取全 */
+    @Select("SELECT u.* FROM sys_user u "
             + "JOIN sys_user_role ur ON ur.user_id = u.id "
             + "JOIN sys_role r ON r.id = ur.role_id "
-            + "WHERE r.role_code = #{roleCode} AND u.status = 1")
-    List<Long> selectUserIdsByRoleCode(@Param("roleCode") String roleCode);
+            + "WHERE r.role_code = #{roleCode} AND u.status = 1 AND u.id <> #{excludeId} "
+            + "ORDER BY u.real_name")
+    List<User> selectUsersByRoleCode(@Param("roleCode") String roleCode,
+                                     @Param("excludeId") long excludeId);
 }

@@ -1,10 +1,9 @@
 package com.aies.search;
 
 /**
- * 全文检索服务（搜索 + 建议）。
+ * 全文检索服务。
  *
- * <p>实现二选一：ES 开启时装配 {@link EsSearchService}，否则装配
- * {@link MysqlSearchService}（MySQL ngram 全文索引降级链路）。</p>
+ * <p>唯一实现为 {@link EsSearchService}（Elasticsearch）。</p>
  */
 public interface SearchService {
 
@@ -17,12 +16,4 @@ public interface SearchService {
      * @param cursor 不透明游标（search_after）
      */
     SearchPage search(String q, String type, int size, String cursor);
-
-    /**
-     * 搜索建议。
-     *
-     * @param q     前缀关键词
-     * @param limit 条数，夹在 1~20
-     */
-    SuggestPage suggest(String q, int limit);
 }

@@ -5,6 +5,7 @@ import com.aies.common.BusinessException;
 import com.aies.common.EmailScene;
 import com.aies.common.ErrorCode;
 import com.aies.common.RateLimiter;
+import com.aies.common.RedisKeys;
 import com.aies.config.AuthProperties;
 import com.aies.dto.EmailCodeSendResponse;
 import jakarta.mail.internet.MimeMessage;
@@ -23,9 +24,9 @@ import java.time.Duration;
 /**
  * 邮箱验证码（03-03 A-06/A-07/A-10 / 03-04 §2.3 / 04-04 S-11、S-12）。
  *
- * <p>Redis key 规范（03-04 §2.3）：验证码 {@code auth:emailcode:{username}:{scene}}；
- * 频控 S-12 双维度：单邮箱冷却 {@code email:send:{email}}（60s）+ 每小时上限
- * {@code email:hour:{email}}（5次/h）；IP 维度限流（A-06 5/min/IP）在 AuthService 层。</p>
+ * <p>Redis key 规范（见 {@link RedisKeys}）：验证码 {@code auth:emailcode:{username}:{scene}}；
+ * 频控 S-12 双维度：单邮箱冷却 {@code auth:email:send:{email}}（60s）+ 每小时上限
+ * {@code auth:email:hour:{email}}（5次/h）；IP 维度限流（A-06 5/min/IP）在 AuthService 层。</p>
  *
  * <p>发送通道：未配置 SMTP_HOST 时模拟发送（打日志，dev 联调，R-06 账号申请中）；
  * 已配置时真实 SMTP 投递，失败→40004 降级提示（UC-42 契约）。
@@ -36,10 +37,6 @@ import java.time.Duration;
 @RequiredArgsConstructor
 public class EmailCodeService {
 
-    private static final String CODE_KEY_PREFIX = "auth:emailcode:";
-    private static final String ATTEMPT_KEY_PREFIX = "auth:emailcode:attempts:";
-    private static final String SEND_COOLDOWN_KEY = "email:send:";
-    private static final String SEND_HOURLY_KEY = "email:hour:";
     /** 每小时上限窗口（秒） */
     private static final int HOURLY_WINDOW_SECONDS = 3600;
 
@@ -64,23 +61,23 @@ public class EmailCodeService {
     public EmailCodeSendResponse send(String username, String email, EmailScene scene) {
         AuthProperties.Email config = authProperties.getEmail();
 
-        // S-12：单邮箱冷却 60s（key维度 email:send:{email}）
+        // S-12：单邮箱冷却 60s（key维度 auth:email:send:{email}）
         Boolean acquired = redis.opsForValue().setIfAbsent(
-                SEND_COOLDOWN_KEY + email, "1", Duration.ofSeconds(config.getCooldownSeconds()));
+                RedisKeys.emailCooldown(email), "1", Duration.ofSeconds(config.getCooldownSeconds()));
         if (Boolean.FALSE.equals(acquired)) {
             throw new BusinessException(ErrorCode.CODE_SEND_TOO_FREQUENT);
         }
         // S-12：单邮箱每小时上限（RateLimiter 内 Lua 原子完成 INCR + 首次 EXPIRE）
-        Long hourly = rateLimiter.increment(SEND_HOURLY_KEY + email, HOURLY_WINDOW_SECONDS);
+        Long hourly = rateLimiter.increment(RedisKeys.emailHourly(email), HOURLY_WINDOW_SECONDS);
         if (hourly != null && hourly > config.getHourlyLimit()) {
             throw new BusinessException(ErrorCode.CODE_SEND_TOO_FREQUENT);
         }
 
         String code = RandomUtil.randomNumbers(6);
-        String codeKey = CODE_KEY_PREFIX + username + ":" + scene.getKey();
+        String codeKey = RedisKeys.emailCode(username, scene.getKey());
         redis.opsForValue().set(codeKey, code, Duration.ofSeconds(config.getExpireSeconds()));
         // 重新发送后，之前的错误次数作废
-        redis.delete(ATTEMPT_KEY_PREFIX + username + ":" + scene.getKey());
+        redis.delete(RedisKeys.emailCodeAttempts(username, scene.getKey()));
 
         JavaMailSender sender = mailSenderProvider.getIfAvailable();
         boolean mock = !StringUtils.hasText(smtpHost) || sender == null;
@@ -114,8 +111,8 @@ public class EmailCodeService {
      * <p>错误次数达到上限后直接删除验证码，必须重新发送，防止暴力枚举 6 位数字。</p>
      */
     public void verify(String username, String code, EmailScene scene) {
-        String codeKey = CODE_KEY_PREFIX + username + ":" + scene.getKey();
-        String attemptKey = ATTEMPT_KEY_PREFIX + username + ":" + scene.getKey();
+        String codeKey = RedisKeys.emailCode(username, scene.getKey());
+        String attemptKey = RedisKeys.emailCodeAttempts(username, scene.getKey());
 
         String expected = redis.opsForValue().get(codeKey);
         if (expected == null) {

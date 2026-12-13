@@ -1,11 +1,12 @@
 <template>
-  <!-- 不可逆操作确认封装：确认弹窗（文案必含后果说明）→ loading → 成功/失败 toast -->
+  <!-- 不可逆操作确认封装：确认弹窗（文案必含后果说明）→ loading → emit execute(done)；
+       成功/失败提示由调用方在 done() 前后自行完成 -->
   <slot :trigger="trigger" :loading="loading" />
 </template>
 
 <script setup lang="ts">
 import { ref } from 'vue'
-import { ElMessageBox, ElMessage } from 'element-plus'
+import { ElMessageBox } from 'element-plus'
 
 const props = withDefaults(
   defineProps<{
@@ -40,9 +41,4 @@ function trigger() {
       /* 用户取消：静默，非错误 */
     })
 }
-
-defineExpose({
-  notifySuccess: (m: string) => ElMessage.success(m),
-  notifyError: (m: string) => ElMessage.error(m)
-})
 </script>

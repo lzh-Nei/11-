@@ -34,15 +34,17 @@ import com.aies.mapper.SysPermissionMapper;
 import com.aies.mapper.SysRoleMapper;
 import com.aies.mapper.SysRolePermissionMapper;
 import com.aies.mapper.SysUserRoleMapper;
+import com.aies.mapper.StatsMapper;
 import com.aies.mapper.TaskMapper;
 import com.aies.mapper.UserMapper;
+import com.aies.model.CountsRow;
 import com.aies.security.JwtService;
 import com.aies.security.LoginPrincipal;
+import com.aies.security.PermissionCache;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.time.LocalDateTime;
@@ -79,7 +81,7 @@ class AdminServiceTest {
     private SysClassMapper classMapper;
     private RbacMapper rbacMapper;
     private JwtService jwtService;
-    private StringRedisTemplate redis;
+    private PermissionCache permissionCache;
     private AdminAuditService auditService;
 
     private AdminUserService userService;
@@ -99,6 +101,7 @@ class AdminServiceTest {
     private SubmissionMapper submissionMapper;
     private EvaluationHistoryMapper evaluationHistoryMapper;
     private EvaluationResultMapper evaluationResultMapper;
+    private StatsMapper statsMapper;
     private UserCascadeService userCascadeService;
     private PasswordEncoder passwordEncoder;
 
@@ -110,7 +113,7 @@ class AdminServiceTest {
         classMapper = mock(SysClassMapper.class);
         rbacMapper = mock(RbacMapper.class);
         jwtService = mock(JwtService.class);
-        redis = mock(StringRedisTemplate.class);
+        permissionCache = mock(PermissionCache.class);
         auditService = mock(AdminAuditService.class);
         permissionMapper = mock(SysPermissionMapper.class);
         rolePermMapper = mock(SysRolePermissionMapper.class);
@@ -123,23 +126,23 @@ class AdminServiceTest {
         submissionMapper = mock(SubmissionMapper.class);
         evaluationHistoryMapper = mock(EvaluationHistoryMapper.class);
         evaluationResultMapper = mock(EvaluationResultMapper.class);
+        statsMapper = mock(StatsMapper.class);
         userCascadeService = mock(UserCascadeService.class);
         passwordEncoder = mock(PasswordEncoder.class);
 
         userService = new AdminUserService(userMapper, roleMapper, userRoleMapper, classMapper,
-                rbacMapper, jwtService, redis, auditService, auditLogMapper, taskMapper,
+                rbacMapper, jwtService, permissionCache, auditService, auditLogMapper, taskMapper,
                 submissionMapper, evaluationHistoryMapper, evaluationResultMapper,
                 userCascadeService, passwordEncoder);
         rbacService = new AdminRbacService(roleMapper, permissionMapper, rolePermMapper,
-                userRoleMapper, redis, auditService);
+                userRoleMapper, permissionCache, auditService);
         classService = new AdminClassService(classMapper, userMapper, taskMapper, rbacMapper, auditService);
         aiService = new AdminAiService(llmConfigMapper, promptMapper, goldenMapper,
                 new ObjectMapper(), auditService, mock(ApiKeyCipher.class), llmClient,
                 mock(FileStorage.class), new SchemaValidator(new ObjectMapper()));
-        systemService = new AdminSystemService(new AuthProperties(), userMapper, classMapper, taskMapper,
-                submissionMapper, evaluationResultMapper, llmConfigMapper,
-                promptMapper, goldenMapper, auditLogMapper, mock(SysConfigService.class),
-                mock(ReportQueryService.class), auditService);
+        systemService = new AdminSystemService(new AuthProperties(), userMapper, statsMapper,
+                llmConfigMapper, promptMapper, goldenMapper, auditLogMapper,
+                mock(SysConfigService.class), mock(ReportQueryService.class), auditService);
     }
 
     private User user(long id, String username, String role) {
@@ -160,6 +163,13 @@ class AdminServiceTest {
         role.setRoleName(code);
         role.setBuiltIn(1);
         return role;
+    }
+
+    private SysUserRole userRole(long userId, long roleId) {
+        SysUserRole relation = new SysUserRole();
+        relation.setUserId(userId);
+        relation.setRoleId(roleId);
+        return relation;
     }
 
     /* ==================== 用户管理 ==================== */
@@ -184,16 +194,26 @@ class AdminServiceTest {
     }
 
     @Test
-    void updateStatusDisableShouldEvictCacheAndRevokeRefreshTokens() {
+    void updateStatusDisableShouldEvictCacheAndMarkDisabled() {
         when(userMapper.selectById(3L)).thenReturn(user(3L, "student", "STUDENT"));
         when(rbacMapper.selectRoleCodes(3L)).thenReturn(List.of("STUDENT"));
 
         userService.updateStatus(3L, 0, admin);
 
         verify(userMapper).update(any(), any());
-        verify(redis).delete("auth:perm:3");
-        verify(jwtService).revokeAllRefreshTokens(3L);
+        verify(permissionCache).evict(3L);
+        verify(jwtService).markUserDisabled(3L);
         verify(auditService).record(eq(admin), eq("user"), eq("DISABLE_USER"), eq("user:3"), any());
+    }
+
+    @Test
+    void updateStatusEnableShouldClearDisabledMark() {
+        when(userMapper.selectById(3L)).thenReturn(user(3L, "student", "STUDENT"));
+        when(rbacMapper.selectRoleCodes(3L)).thenReturn(List.of("STUDENT"));
+
+        userService.updateStatus(3L, 1, admin);
+
+        verify(jwtService).clearUserDisabled(3L);
     }
 
     @Test
@@ -224,7 +244,7 @@ class AdminServiceTest {
 
         verify(userRoleMapper).delete(any());
         verify(rbacMapper).insertUserRole(3L, "TEACHER");
-        verify(redis).delete("auth:perm:3");
+        verify(permissionCache).evict(3L);
         verify(auditService).record(eq(admin), eq("user"), eq("ASSIGN_ROLES"), eq("user:3"), any());
     }
 
@@ -410,7 +430,7 @@ class AdminServiceTest {
 
         verify(userRoleMapper).delete(any());
         verify(userMapper).deleteById(6L);
-        verify(redis).delete("auth:perm:6");
+        verify(permissionCache).evict(6L);
         verify(auditService).record(eq(admin), eq("user"), eq("DELETE_USER"), eq("user:6"), any());
     }
 
@@ -467,7 +487,7 @@ class AdminServiceTest {
 
         verify(rolePermMapper).delete(any());
         verify(rolePermMapper).insert(any(SysRolePermission.class));
-        verify(redis).delete(anyList());
+        verify(permissionCache).evict(anyList());
         verify(auditService).record(eq(admin), eq("system"), eq("UPDATE_ROLE_PERMISSIONS"),
                 eq("role:TEACHER"), any());
     }
@@ -477,7 +497,8 @@ class AdminServiceTest {
         when(permissionMapper.selectList(any())).thenReturn(List.of());
         when(roleMapper.selectList(any())).thenReturn(List.of(role(1L, "STUDENT")));
         when(rolePermMapper.selectList(any())).thenReturn(List.of());
-        when(userRoleMapper.selectCount(any())).thenReturn(3L);
+        when(userRoleMapper.selectList(any())).thenReturn(List.of(userRole(2L, 1L), userRole(3L, 1L),
+                userRole(4L, 1L)));
 
         var roles = rbacService.roles();
 
@@ -663,6 +684,7 @@ class AdminServiceTest {
 
     @Test
     void configShouldExposeNonSecretSnapshot() {
+        when(statsMapper.selectSystemCounts()).thenReturn(new CountsRow());
         when(llmConfigMapper.selectList(any())).thenReturn(List.of());
         when(promptMapper.selectList(any())).thenReturn(List.of());
         when(goldenMapper.selectCount(any())).thenReturn(0L);
@@ -691,7 +713,7 @@ class AdminServiceTest {
         when(userMapper.selectBatchIds(anyList())).thenReturn(List.of(operator));
 
         var result = systemService.auditLogs(1, 20,
-                new AuditLogFilter("system", "LLM", null, null, null, null));
+                new AuditLogFilter("system", "LLM", null, null, null, null), null, null);
 
         assertThat(result.getRecords()).hasSize(1);
         assertThat(result.getRecords().get(0).operatorName()).isEqualTo("系统管理员");

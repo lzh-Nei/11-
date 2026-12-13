@@ -44,4 +44,11 @@ public interface TaskMapper extends BaseMapper<Task> {
             WHERE status = 'PUBLISHED' AND deadline < #{now}
             """)
     int closeExpiredPublished(@Param("now") LocalDateTime now);
+
+    /** 关闭前取受影响班级：用于失效这些班学生的推荐缓存（关闭后不该再出现在待办里） */
+    @Select("""
+            SELECT DISTINCT class_id FROM task
+            WHERE status = 'PUBLISHED' AND deadline < #{now}
+            """)
+    List<Long> selectExpiredPublishedClassIds(@Param("now") LocalDateTime now);
 }

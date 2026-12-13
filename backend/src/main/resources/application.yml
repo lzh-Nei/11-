@@ -24,6 +24,12 @@ spring:
     out-of-order: false
     # 红线（04-08 §四）：任何环境禁用 clean
     clean-disabled: true
+  task:
+    scheduling:
+      # 默认调度线程只有1个：ES全量重建等长任务会拖住任务关闭/补偿/告警，这里扩到3个
+      pool:
+        size: 3
+      thread-name-prefix: aies-sched-
   rabbitmq:
     # UC-16 解析异步链（W7-C1）：上传PENDING→发MQ→worker置QUEUED→SUCCESS/FAILED
     host: ${RABBITMQ_HOST:localhost}
@@ -42,17 +48,12 @@ spring:
         acknowledge-mode: auto
   data:
     redis:
-      # 图形验证码、短信验证码都存放在 Redis；本地没有 Redis 时请先启动
+      # 图形验证码、邮箱验证码、令牌与权限缓存均存放于此；本地没有 Redis 时请先启动
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
       password: ${REDIS_PASSWORD:}
       database: ${REDIS_DB:0}
       timeout: 5s
-      lettuce:
-        pool:
-          max-active: 8
-          max-idle: 8
-          min-idle: 0
   servlet:
     multipart:
       # 单个分片大小上限
@@ -119,6 +120,9 @@ schedule:
   parse-queued-minutes: 30
   eval-pending-minutes: 15
   recovery-batch: 50
+  # 留痕补偿扫描周期（冷桶补写，默认60s；首次延迟30s）
+  trace-compensation-ms: 60000
+  trace-compensation-initial-ms: 30000
 
 auth:
   captcha:
@@ -152,6 +156,33 @@ audit:
   # 审计日志保留天数（≤0 关闭清理）；每日 03:30 清理一次过期记录
   retention-days: 180
   retention-cron: "0 30 3 * * *"
+
+search:
+  # 全文检索唯一实现为 Elasticsearch（compose-dev 内 elasticsearch 服务）
+  es:
+    uris: ${SEARCH_ES_URIS:http://localhost:9200}
+    index: aies_search
+  # DB → ES 增量轮询周期；回看窗口覆盖事务提交与上次水位的时差
+  sync-ms: 30000
+  overlap-seconds: 60
+
+behavior:
+  # 行为埋点（阶段一推荐数据底座）：关闭后上报接口直接返回 accepted=0，业务不受影响
+  enabled: true
+  # 采样率（0~1）：1.0 全量；按用户哈希稳定采样，避免同一用户时有时无
+  sample-rate: 1.0
+  max-batch: 50
+  # 单用户每分钟事件上限，超限整批丢弃（throttled=true）
+  events-per-minute: 120
+  retention-days: 90
+  retention-cron: "0 40 3 * * *"
+
+recommend:
+  # 规则推荐（阶段一）：实时规则 + Redis 短缓存，不做离线模型
+  enabled: true
+  cache-ttl-seconds: 300
+  # 截止前 N 小时内的未提交任务标记为 DUE_SOON
+  due-soon-hours: 48
 
 management:
   health:

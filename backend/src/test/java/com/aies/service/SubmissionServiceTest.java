@@ -2,6 +2,7 @@ package com.aies.service;
 
 import com.aies.common.BusinessException;
 import com.aies.common.ErrorCode;
+import com.aies.common.RecommendCacheEvictEvent;
 import com.aies.config.RabbitConfig;
 import com.aies.dto.SubmissionDetailVO;
 import com.aies.dto.SubmissionMineVO;
@@ -22,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -70,6 +72,7 @@ class SubmissionServiceTest {
     private EvaluationResultMapper evaluationResultMapper;
     private EvaluationAppealMapper evaluationAppealMapper;
     private SysConfigService sysConfigService;
+    private ApplicationEventPublisher eventPublisher;
     private SubmissionService submissionService;
 
     private final LoginPrincipal student =
@@ -86,10 +89,11 @@ class SubmissionServiceTest {
         evaluationResultMapper = mock(EvaluationResultMapper.class);
         evaluationAppealMapper = mock(EvaluationAppealMapper.class);
         sysConfigService = mock(SysConfigService.class);
+        eventPublisher = mock(ApplicationEventPublisher.class);
         when(sysConfigService.getInt(anyString(), anyInt())).thenReturn(20);
         submissionService = new SubmissionService(submissionMapper, taskMapper, taskService,
                 fileStorage, virusScanHook, rabbitTemplate, evaluationResultMapper,
-                evaluationAppealMapper, sysConfigService);
+                evaluationAppealMapper, sysConfigService, eventPublisher);
         when(virusScanHook.clean(any())).thenReturn(true);
     }
 
@@ -266,6 +270,7 @@ class SubmissionServiceTest {
         verify(rabbitTemplate).convertAndSend(eq(RabbitConfig.PARSE_EXCHANGE),
                 eq(RabbitConfig.PARSE_ROUTING_KEY), message.capture(), any(CorrelationData.class));
         assertThat(message.getValue().submissionId()).isEqualTo(100L);
+        verify(eventPublisher).publishEvent(any(RecommendCacheEvictEvent.class));
     }
 
     /** 例11 并发撞唯一键 → 30000"提交冲突"（DuplicateKey 全局映射的就地纠正） */

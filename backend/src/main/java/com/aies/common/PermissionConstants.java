@@ -1,12 +1,10 @@
 package com.aies.common;
 
-import java.util.Set;
-
 /**
- * 权限点常量（S-06）：与 02-04 RTM、sys_permission 种子（V1迁移）一一对应，共22个。
+ * 权限点常量（S-06）：与 sys_permission 种子（V1__baseline.sql）一一对应，共26个。
  *
- * <p>角色-权限映射勾稽：ADMIN 22 + TEACHER 14 + STUDENT 7 = 43 行
- * （D-16：auth:logout 回归基线分配全部三角色；sys_role_permission 实测口径）。
+ * <p>角色-权限映射以 sys_role_permission 为唯一事实源（当前 ADMIN 23 / TEACHER 17 / STUDENT 9 行），
+ * 代码侧不再维护角色权限集副本，避免与库内数据漂移。
  * 写接口一律 {@code @PreAuthorize("hasAuthority(...)")} 引用本类常量，禁止裸字符串。</p>
  */
 public final class PermissionConstants {
@@ -58,15 +56,4 @@ public final class PermissionConstants {
     public static final String LLM_CONFIG = "llm:config";
     public static final String PROMPT_MANAGE = "prompt:manage";
     public static final String GOLDEN_MANAGE = "golden:manage";
-
-    /** TEACHER 角色权限集（14个，D-16后与 sys_role_permission 种子勾稽一致） */
-    public static final Set<String> TEACHER_PERMS = Set.of(
-            AUTH_LOGOUT, USER_ME, TASK_CREATE, TASK_PUBLISH, TASK_EDIT, TASK_VIEW,
-            SUBMISSION_VIEW, EVALUATION_VIEW, EVALUATION_REVIEW, EVALUATION_RE_EVALUATE,
-            EVALUATION_HISTORY_VIEW, REPORT_VIEW, REPORT_EXPORT, CLASS_MANAGE);
-
-    /** STUDENT 角色权限集（7个，D-16后与 sys_role_permission 种子勾稽一致） */
-    public static final Set<String> STUDENT_PERMS = Set.of(
-            AUTH_LOGOUT, USER_ME, TASK_VIEW, SUBMISSION_UPLOAD,
-            SUBMISSION_VIEW, EVALUATION_VIEW, REPORT_VIEW);
 }

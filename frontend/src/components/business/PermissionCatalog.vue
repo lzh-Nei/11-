@@ -41,7 +41,7 @@ import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import ScrollArea from '@/components/ui/ScrollArea.vue'
-import { permLabel, nsLabel, permEntry } from '@/constants/permissions'
+import { permLabel, nsLabel, permEntry, type RoleCode } from '@/constants/permissions'
 import { toast } from '@/utils/toast'
 
 withDefaults(defineProps<{ maxHeight?: string }>(), { maxHeight: '360px' })
@@ -99,95 +99,30 @@ async function onLogout() {
   router.push('/login')
 }
 
-/** 权限即导航：角色相关入口统一落到功能模块的二级/三级深链 */
+/** 权限即导航：目标路由与角色差异全部由 PERM_ROUTE 声明，这里只做查表执行 */
 function onPermClick(code: string) {
-  const isStudent = auth.role === 'STUDENT'
-  const isAdmin = auth.role === 'ADMIN'
-  const toModule = (group: string, child?: string) =>
-    `/modules?group=${group}${child ? `&child=${child}` : ''}`
-  const studyModule = (child: string) => toModule('study', child)
-  const teachingModule = (child: string) => toModule('teaching', child)
-  const analysisModule = (child: string) => toModule('analysis', child)
-
-  // 仍未开放的权限（报表导出等）优先如实告知，不做导航
   const entry = permEntry(code)
-  if (entry?.kind === 'reserved') {
+  // 未登记权限点：report:* 按学习分析兜底（历史行为），其余静默
+  if (!entry) {
+    if (code.startsWith('report:')) router.push('/modules?group=analysis&child=report')
+    return
+  }
+  if (entry.kind === 'reserved') {
     toast.warning(`暂未开放：${entry.hint}`)
     return
   }
-
-  if (code === 'submission:upload') {
-    // 上传动作发生在任务中心（选任务 → 提交）
-    if (isStudent) router.push(studyModule('tasks'))
-    else router.push(teachingModule('task-list'))
+  if (entry.kind === 'action') {
+    if (entry.act === 'logout') onLogout()
+    else router.push('/account')
     return
   }
-  if (code === 'task:edit' || code === 'task:create' || code === 'task:view') {
-    if (isStudent) router.push(studyModule('tasks'))
-    else router.push(teachingModule('task-list'))
+  const role = (auth.role ?? '') as RoleCode
+  const denied = entry.denyByRole?.[role]
+  if (denied) {
+    toast.warning(denied)
     return
   }
-  if (code === 'task:publish') {
-    if (isStudent) router.push(studyModule('tasks'))
-    else if (isAdmin) router.push(teachingModule('task-list'))
-    else router.push(teachingModule('task-drafts'))
-    return
-  }
-  if (code === 'task:mine') {
-    router.push(studyModule('tasks'))
-    return
-  }
-  if (code === 'submission:view' || code === 'submission:mine') {
-    if (isStudent) router.push(studyModule('submissions'))
-    else if (isAdmin) router.push(teachingModule('evaluations'))
-    else router.push(teachingModule('review'))
-    return
-  }
-  if (code === 'evaluation:view') {
-    if (isStudent) router.push(studyModule('submissions'))
-    else if (isAdmin) router.push(teachingModule('evaluations'))
-    else router.push(teachingModule('review'))
-    return
-  }
-  if (
-    code === 'evaluation:review' ||
-    code === 'evaluation:re-evaluate' ||
-    code === 'evaluation:history:view'
-  ) {
-    router.push(isAdmin ? teachingModule('evaluations') : teachingModule('review'))
-    return
-  }
-  if (code === 'class:manage') {
-    if (isAdmin) router.push(toModule('data', 'classes'))
-    else toast.warning('班级管理为管理端能力，当前角色未开放独立入口')
-    return
-  }
-  if (code.startsWith('report:')) {
-    if (isStudent) {
-      router.push(analysisModule('report'))
-      return
-    }
-    if (isAdmin) {
-      toast.warning('管理员暂不开放全局报表')
-      return
-    }
-    router.push(analysisModule('report'))
-    return
-  }
-
-  if (!entry) return
-  if (entry.kind === 'route') {
-    router.push(entry.to)
-    return
-  }
-  switch (entry.act) {
-    case 'logout':
-      onLogout()
-      break
-    case 'profile':
-      router.push('/account')
-      break
-  }
+  router.push(entry.toByRole?.[role] ?? entry.to)
 }
 </script>
 

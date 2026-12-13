@@ -58,7 +58,7 @@ function select(value: string) {
   transition: all var(--aies-t);
 }
 .filter-chip:hover {
-  border-color: var(--aies-ink4, #a8a29e);
+  border-color: var(--aies-ink4);
   color: var(--aies-ink);
 }
 .filter-chip.on {

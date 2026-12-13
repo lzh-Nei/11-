@@ -1,26 +1,47 @@
 package com.aies.service;
 
+import com.aies.common.RoleCodes;
 import com.aies.dto.admin.AdminDtos.AdminEvaluationVO;
+import com.aies.common.RoleCodes;
 import com.aies.entity.EvaluationResult;
+import com.aies.common.RoleCodes;
 import com.aies.entity.Submission;
+import com.aies.common.RoleCodes;
 import com.aies.entity.Task;
+import com.aies.common.RoleCodes;
 import com.aies.entity.User;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.EvaluationResultMapper;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.SubmissionMapper;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.TaskMapper;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.UserMapper;
+import com.aies.common.RoleCodes;
 import com.aies.security.LoginPrincipal;
+import com.aies.common.RoleCodes;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.aies.common.RoleCodes;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.aies.common.RoleCodes;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.aies.common.RoleCodes;
 import lombok.RequiredArgsConstructor;
+import com.aies.common.RoleCodes;
 import org.springframework.stereotype.Service;
+import com.aies.common.RoleCodes;
 import org.springframework.util.StringUtils;
 
+import com.aies.common.RoleCodes;
 import java.util.List;
+import com.aies.common.RoleCodes;
 import java.util.Map;
+import com.aies.common.RoleCodes;
 import java.util.Objects;
+import com.aies.common.RoleCodes;
 import java.util.function.Function;
+import com.aies.common.RoleCodes;
 import java.util.stream.Collectors;
 
 /**
@@ -33,8 +54,6 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class AdminEvaluationService {
 
-    private static final String ROLE_ADMIN = "ADMIN";
-    private static final String ROLE_TEACHER = "TEACHER";
 
     private final EvaluationResultMapper evaluationResultMapper;
     private final SubmissionMapper submissionMapper;
@@ -57,8 +76,8 @@ public class AdminEvaluationService {
     public Page<AdminEvaluationVO> list(long page, long size, String status,
                                         String sortBy, String sortOrder, LoginPrincipal principal) {
         LambdaQueryWrapper<EvaluationResult> wrapper = new LambdaQueryWrapper<>();
-        if (principal != null && !ROLE_ADMIN.equals(principal.role())) {
-            if (!ROLE_TEACHER.equals(principal.role())) {
+        if (principal != null && !RoleCodes.ADMIN.equals(principal.role())) {
+            if (!RoleCodes.TEACHER.equals(principal.role())) {
                 return emptyPage(page, size);
             }
             List<Long> ownTaskIds = taskMapper.selectList(new QueryWrapper<Task>()

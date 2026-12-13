@@ -1,34 +1,63 @@
 package com.aies.service;
 
+import com.aies.common.RoleCodes;
 import com.aies.dto.EvaluationVO;
+import com.aies.common.RoleCodes;
 import com.aies.dto.TeacherWorkflowVO;
+import com.aies.common.RoleCodes;
 import com.aies.entity.EvaluationAppeal;
+import com.aies.common.RoleCodes;
 import com.aies.entity.EvaluationResult;
+import com.aies.common.RoleCodes;
 import com.aies.entity.Submission;
+import com.aies.common.RoleCodes;
 import com.aies.entity.SysClass;
+import com.aies.common.RoleCodes;
 import com.aies.entity.Task;
+import com.aies.common.RoleCodes;
 import com.aies.entity.User;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.EvaluationAppealMapper;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.EvaluationResultMapper;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.SysClassMapper;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.TaskMapper;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.SubmissionMapper;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.UserMapper;
+import com.aies.common.RoleCodes;
 import com.aies.security.LoginPrincipal;
+import com.aies.common.RoleCodes;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.aies.common.RoleCodes;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.aies.common.RoleCodes;
 import lombok.RequiredArgsConstructor;
+import com.aies.common.RoleCodes;
 import org.springframework.stereotype.Service;
 
+import com.aies.common.RoleCodes;
 import java.util.ArrayList;
+import com.aies.common.RoleCodes;
 import java.util.Comparator;
+import com.aies.common.RoleCodes;
 import java.util.HashMap;
+import com.aies.common.RoleCodes;
 import java.util.LinkedHashMap;
+import com.aies.common.RoleCodes;
 import java.util.List;
+import com.aies.common.RoleCodes;
 import java.util.Locale;
+import com.aies.common.RoleCodes;
 import java.util.Map;
+import com.aies.common.RoleCodes;
 import java.util.Objects;
+import com.aies.common.RoleCodes;
 import java.util.Set;
+import com.aies.common.RoleCodes;
 import java.util.stream.Collectors;
 
 /**
@@ -38,7 +67,6 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class TeacherWorkflowService {
 
-    private static final String ROLE_TEACHER = "TEACHER";
 
     private final TaskMapper taskMapper;
     private final SubmissionMapper submissionMapper;
@@ -50,7 +78,7 @@ public class TeacherWorkflowService {
 
     public Page<TeacherWorkflowVO> list(long page, long size, Long classId, String keyword,
                                         String stage, LoginPrincipal principal) {
-        if (!ROLE_TEACHER.equals(principal.role())) {
+        if (!RoleCodes.TEACHER.equals(principal.role())) {
             return new Page<>(page, size, 0);
         }
         List<Task> ownTasks = taskMapper.selectList(new LambdaQueryWrapper<Task>()

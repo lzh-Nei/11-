@@ -56,6 +56,7 @@
 import { computed, ref, watch, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { roleLabel } from '@/constants/admin'
 import PageShell from '@/components/ui/PageShell.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import ScrollArea from '@/components/ui/ScrollArea.vue'
@@ -422,11 +423,7 @@ const groups = computed<ModuleGroup[]>(() => {
   return []
 })
 
-const roleTitle = computed(() => {
-  if (auth.role === 'ADMIN') return '系统管理员'
-  if (auth.role === 'TEACHER') return '教师'
-  return '学生'
-})
+const roleTitle = computed(() => roleLabel(auth.role))
 
 const activeGroupKey = ref('')
 const activeChildKey = ref('')

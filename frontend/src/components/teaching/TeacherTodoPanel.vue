@@ -136,29 +136,6 @@ onMounted(load)
 </script>
 
 <style scoped>
-.analysis-page {
-  display: flex;
-  flex-direction: column;
-  gap: var(--aies-gap);
-}
-.page-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-.page-head h3 {
-  margin: 0;
-  font-size: 15px;
-  color: var(--aies-ink);
-}
-.page-head p {
-  margin: 4px 0 0;
-  font-size: 12.5px;
-  line-height: 1.7;
-  color: var(--aies-ink3);
-}
 .todo-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));

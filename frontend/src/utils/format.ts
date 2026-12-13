@@ -36,14 +36,6 @@ export function formatBytes(bytes: number | null | undefined): string {
   return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`
 }
 
-/** uuid / trace_id 默认短形态（详情折叠 + 一键复制由调用方组件处理） */
-export function maskId(id: string | null | undefined, head = 6, tail = 4): string {
-  if (!id) return '—'
-  const s = String(id)
-  if (s.length <= head + tail + 1) return s
-  return `${s.slice(0, head)}…${s.slice(-tail)}`
-}
-
 /** 分数等级：≥85 优 / ≥70 良 / ≥60 及格 / <60 待提升（色彩等级供 ScoreDisplay） */
 export type ScoreLevel = 'excellent' | 'good' | 'pass' | 'low'
 export function scoreLevel(score: number | null | undefined): ScoreLevel | null {

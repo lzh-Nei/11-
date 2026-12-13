@@ -69,6 +69,6 @@ class ReportControllerTest {
     @DisplayName("refresh：教师scope删键")
     void refreshDeletesTeacherScope() throws Exception {
         mockMvc.perform(post("/api/reports/refresh")).andExpect(status().isOk());
-        verify(reportQueryService).refresh("teacher", 2L);
+        verify(reportQueryService).refreshTeacher(2L);
     }
 }

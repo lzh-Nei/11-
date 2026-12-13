@@ -1,0 +1,87 @@
+# =====================================================================
+# AIES compose-prod：云服务器覆盖层（2核4G / 5M / 无域名方案）
+# 用法：docker compose -f compose-dev.yml -f compose-prod.yml up -d
+# 要求：Docker Compose >= 2.24（使用 !reset / !override 合并标签）
+#
+# 与 dev 的差异（每条都对应一个线上坑）：
+#   1) 移除 ollama / ollama-init：LLM 改走云端 OpenAI 兼容 API（管理端配置 provider/baseUrl/key）
+#   2) 仅暴露 80/443（nginx）与 9000（MinIO 签名 URL 需浏览器直连，无域名方案）
+#   3) 内存按 4G 收敛：JVM 768m / MySQL buffer 192m / ES 512m / OCR 512m
+#   4) RabbitMQ 使用专用账号，避免 guest 只能 localhost 登录
+#   5) app.depends_on 用 !override 重写：删除 ollama-init 后不能残留引用
+# =====================================================================
+name: aies-prod
+
+services:
+  mysql:
+    ports: !reset []
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --innodb-buffer-pool-size=192M
+    restart: unless-stopped
+    mem_limit: 800m
+
+  redis:
+    ports: !reset []
+    restart: unless-stopped
+    mem_limit: 128m
+
+  rabbitmq:
+    ports: !reset []
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?请在.env设置RABBITMQ_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?请在.env设置RABBITMQ_PASSWORD}
+    restart: unless-stopped
+    mem_limit: 320m
+
+  elasticsearch:
+    ports: !reset []
+    restart: unless-stopped
+    mem_limit: 900m
+
+  minio:
+    # 无域名方案：9000 直接对公网（签名 URL 由浏览器访问）；9001 控制台不对外
+    ports: !override
+      - "9000:9000"
+    restart: unless-stopped
+    mem_limit: 300m
+
+  minio-init:
+    restart: "no"
+
+  # 云端 API 方案：本地推理容器与模型初始化容器整体移除
+  ollama: !reset null
+  ollama-init: !reset null
+
+  # OCR 占位容器移除：后端代码零调用（全仓无 8868 引用），且每次启动现装
+  # paddlepaddle+paddleocr 约 600MB，2C4G/5M 机型上纯耗带宽与 512MB 内存上限
+  ocr: !reset null
+
+  app:
+    ports: !reset []
+    environment:
+      # 浏览器下载签名 URL 的地址：必须是公网可达地址，写成 localhost 会导致"能登录但下载全失败"
+      MINIO_PUBLIC_ENDPOINT: ${MINIO_PUBLIC_ENDPOINT:?请在.env设置公网访问地址，如 http://公网IP:9000}
+      # JAVA_OPTS 只是普通环境变量，java 命令不会读取；JAVA_TOOL_OPTIONS 才会被 JVM 自动采纳
+      JAVA_TOOL_OPTIONS: "-XX:+UseG1GC -Xms384m -Xmx768m -Xss512k"
+      RABBITMQ_USER: ${RABBITMQ_USER:?请在.env设置RABBITMQ_USER}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?请在.env设置RABBITMQ_PASSWORD}
+      AI_CONFIG_SECRET: ${AI_CONFIG_SECRET:?请在.env设置AI_CONFIG_SECRET}
+    depends_on: !override
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
+    restart: unless-stopped
+    mem_limit: 1100m
+
+  nginx:
+    ports: !override
+      - "80:80"
+      - "443:443"
+    restart: unless-stopped
+    mem_limit: 64m

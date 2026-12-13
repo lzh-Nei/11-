@@ -24,13 +24,15 @@
         <span class="contact-meta">
           <span class="contact-name">
             {{ item.realName }}
-            <i>{{ roleText(item.role) }}</i>
+            <i>{{ roleLabel(item.role) }}</i>
           </span>
           <span class="contact-preview">{{ item.lastContent || '暂无消息' }}</span>
         </span>
         <span class="contact-right">
           <time>{{ shortTime(item.lastTime) }}</time>
-          <b v-if="item.unread > 0" class="unread">{{ item.unread > 99 ? '99+' : item.unread }}</b>
+          <b v-if="unreadOf(item.userId) > 0" class="unread">
+            {{ unreadOf(item.userId) > 99 ? '99+' : unreadOf(item.userId) }}
+          </b>
         </span>
         <span class="online-dot" :class="{ on: item.online }" :title="item.online ? '在线' : '离线'" />
       </button>
@@ -102,6 +104,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { chatApi, type ChatContact, type ChatMessage } from '@/api/chat'
 import { onRealtimeEvent, realtimeConnected, type RealtimeEvent } from '@/utils/realtime'
+import { roleLabel } from '@/constants/admin'
 import { useAuthStore } from '@/stores/auth'
 import { useChatStore } from '@/stores/chat'
 
@@ -134,10 +137,9 @@ const activeContact = computed(
   () => contacts.value.find((item) => item.userId === activeId.value) ?? null
 )
 
-function roleText(role: string): string {
-  if (role === 'ADMIN') return '管理员'
-  if (role === 'TEACHER') return '教师'
-  return '学生'
+/** 未读数以 chat store 为唯一来源（侧栏角标同源），会话列表不再维护第二份计数 */
+function unreadOf(peerId: number): number {
+  return chatStore.unreadByPeer[peerId] ?? 0
 }
 
 let unsubscribe: (() => void) | null = null
@@ -252,8 +254,6 @@ async function markRead(peerId: number): Promise<void> {
     // 已读失败不阻断会话打开：全局提示后由下次刷新纠正
     return
   }
-  const contact = contacts.value.find((item) => item.userId === peerId)
-  if (contact) contact.unread = 0
   chatStore.clearPeer(peerId)
 }
 
@@ -302,16 +302,13 @@ function onRealtime(event: RealtimeEvent): void {
   if (contact) {
     contact.lastContent = message.content
     contact.lastTime = message.createTime
-    if (message.receiverId === myId.value && peerId !== activeId.value) {
-      contact.unread += 1
-    }
   } else {
     void loadContacts(true)
   }
+  // 未读计数由 App.vue 统一写入 chat store；本页只处理当前会话的追加与已读
   if (peerId !== activeId.value) return
   append(message)
   if (message.receiverId === myId.value) {
-    if (contact) contact.unread = 0
     void markRead(peerId)
   }
   void scrollToBottom()

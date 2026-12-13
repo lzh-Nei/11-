@@ -40,8 +40,8 @@ class EmailCodeServiceTest {
 
     private static final String CODE_KEY = "auth:emailcode:newuser01:login";
     private static final String ATTEMPT_KEY = "auth:emailcode:attempts:newuser01:login";
-    private static final String COOLDOWN_KEY = "email:send:test01@example.com";
-    private static final String SEND_HOURLY_KEY = "email:hour:test01@example.com";
+    private static final String COOLDOWN_KEY = "auth:email:send:test01@example.com";
+    private static final String SEND_HOURLY_KEY = "auth:email:hour:test01@example.com";
 
     private StringRedisTemplate redis;
     private ValueOperations<String, String> valueOps;

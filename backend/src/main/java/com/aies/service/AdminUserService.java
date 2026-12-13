@@ -1,54 +1,103 @@
 package com.aies.service;
 
+import com.aies.common.RoleCodes;
 import com.aies.common.BusinessException;
+import com.aies.common.RoleCodes;
 import com.aies.common.ErrorCode;
+import com.aies.common.RoleCodes;
 import com.aies.dto.admin.AdminDtos.AdminTeacherVO;
+import com.aies.common.RoleCodes;
 import com.aies.dto.admin.AdminDtos.AdminUserVO;
+import com.aies.common.RoleCodes;
 import com.aies.dto.admin.AdminDtos.CreateUserRequest;
+import com.aies.common.RoleCodes;
 import com.aies.dto.admin.AdminDtos.ResetPasswordResult;
+import com.aies.common.RoleCodes;
 import com.aies.dto.admin.AdminDtos.ResetUserPasswordRequest;
+import com.aies.common.RoleCodes;
 import com.aies.dto.admin.AdminDtos.UpdateUserRequest;
+import com.aies.common.RoleCodes;
 import com.aies.dto.admin.AdminDtos.UserDeletionImpactVO;
+import com.aies.common.RoleCodes;
 import com.aies.entity.AuditLog;
+import com.aies.common.RoleCodes;
 import com.aies.entity.EvaluationHistory;
+import com.aies.common.RoleCodes;
 import com.aies.entity.EvaluationResult;
+import com.aies.common.RoleCodes;
 import com.aies.entity.Submission;
+import com.aies.common.RoleCodes;
 import com.aies.entity.SysClass;
+import com.aies.common.RoleCodes;
 import com.aies.entity.SysRole;
+import com.aies.common.RoleCodes;
 import com.aies.entity.SysUserRole;
+import com.aies.common.RoleCodes;
 import com.aies.entity.Task;
+import com.aies.common.RoleCodes;
 import com.aies.entity.User;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.AuditLogMapper;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.EvaluationHistoryMapper;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.EvaluationResultMapper;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.RbacMapper;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.SubmissionMapper;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.SysClassMapper;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.SysRoleMapper;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.SysUserRoleMapper;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.TaskMapper;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.UserMapper;
+import com.aies.common.RoleCodes;
 import com.aies.security.JwtService;
+import com.aies.common.RoleCodes;
 import com.aies.security.LoginPrincipal;
+import com.aies.common.RoleCodes;
+import com.aies.security.PermissionCache;
+import com.aies.common.RoleCodes;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.aies.common.RoleCodes;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
+import com.aies.common.RoleCodes;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.aies.common.RoleCodes;
 import lombok.RequiredArgsConstructor;
+import com.aies.common.RoleCodes;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.data.redis.core.StringRedisTemplate;
+import com.aies.common.RoleCodes;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import com.aies.common.RoleCodes;
 import org.springframework.stereotype.Service;
+import com.aies.common.RoleCodes;
 import org.springframework.transaction.annotation.Transactional;
+import com.aies.common.RoleCodes;
 import org.springframework.util.StringUtils;
 
+import com.aies.common.RoleCodes;
 import java.security.SecureRandom;
+import com.aies.common.RoleCodes;
 import java.time.LocalDateTime;
+import com.aies.common.RoleCodes;
 import java.util.ArrayList;
+import com.aies.common.RoleCodes;
 import java.util.Comparator;
+import com.aies.common.RoleCodes;
 import java.util.LinkedHashMap;
+import com.aies.common.RoleCodes;
 import java.util.List;
+import com.aies.common.RoleCodes;
 import java.util.Map;
+import com.aies.common.RoleCodes;
 import java.util.Set;
+import com.aies.common.RoleCodes;
 import java.util.stream.Collectors;
 
 /**
@@ -61,9 +110,6 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class AdminUserService {
 
-    private static final String AUTH_PERM_PREFIX = "auth:perm:";
-    private static final String ROLE_ADMIN = "ADMIN";
-    private static final String ROLE_TEACHER = "TEACHER";
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final UserMapper userMapper;
@@ -72,7 +118,7 @@ public class AdminUserService {
     private final SysClassMapper classMapper;
     private final RbacMapper rbacMapper;
     private final JwtService jwtService;
-    private final StringRedisTemplate redis;
+    private final PermissionCache permissionCache;
     private final AdminAuditService auditService;
     private final AuditLogMapper auditLogMapper;
     private final TaskMapper taskMapper;
@@ -125,8 +171,9 @@ public class AdminUserService {
 
         Page<User> result = userMapper.selectPage(Page.of(page, size), wrapper);
         Map<Long, String> classNames = classNames(result.getRecords());
+        Map<Long, List<String>> roleCodes = roleCodesByUser(result.getRecords());
         List<AdminUserVO> records = result.getRecords().stream()
-                .map(user -> toVO(user, classNames))
+                .map(user -> toVO(user, classNames, roleCodes.getOrDefault(user.getId(), List.of())))
                 .toList();
         Page<AdminUserVO> voPage = new Page<>(result.getCurrent(), result.getSize(), result.getTotal());
         voPage.setRecords(records);
@@ -143,15 +190,18 @@ public class AdminUserService {
             throw new BusinessException(ErrorCode.PARAM_ERROR, "不能修改当前登录账号的状态");
         }
         User user = requireUser(userId);
-        if (hasRole(userId, ROLE_ADMIN)) {
+        if (hasRole(userId, RoleCodes.ADMIN)) {
             throw new BusinessException(ErrorCode.PARAM_ERROR, "管理员账号状态受保护，请先调整角色");
         }
         userMapper.update(null, new UpdateWrapper<User>()
                 .eq("id", userId)
                 .set("status", status));
-        redis.delete(AUTH_PERM_PREFIX + userId);
+        permissionCache.evict(userId);
         if (status == 0) {
-            jwtService.revokeAllRefreshTokens(userId);
+            // 禁用：写标记让已签发 AT 立即失效 + 作废全部 RT
+            jwtService.markUserDisabled(userId);
+        } else {
+            jwtService.clearUserDisabled(userId);
         }
         Map<String, Object> detail = new LinkedHashMap<>();
         detail.put("username", user.getUsername());
@@ -171,7 +221,7 @@ public class AdminUserService {
             throw new BusinessException(ErrorCode.PARAM_ERROR, "请在个人中心修改当前账号密码");
         }
         User user = requireUser(userId);
-        if (hasRole(userId, ROLE_ADMIN)) {
+        if (hasRole(userId, RoleCodes.ADMIN)) {
             throw new BusinessException(ErrorCode.PARAM_ERROR, "管理员账号密码请在个人中心维护");
         }
         String rawPassword = request == null ? null : request.getNewPassword();
@@ -219,31 +269,21 @@ public class AdminUserService {
             throw new BusinessException(ErrorCode.PARAM_ERROR, "不能修改当前登录账号的角色");
         }
         User user = requireUser(userId);
-        if (hasRole(userId, ROLE_ADMIN)) {
+        if (hasRole(userId, RoleCodes.ADMIN)) {
             throw new BusinessException(ErrorCode.PARAM_ERROR, "管理员账号角色受保护（防锁死）");
         }
-        List<String> codes = roleCodes.stream().filter(StringUtils::hasText)
-                .map(String::trim).distinct().toList();
-        if (codes.isEmpty()) {
-            throw new BusinessException(ErrorCode.PARAM_ERROR, "至少保留一个角色");
-        }
-        if (codes.contains(ROLE_ADMIN)) {
+        List<String> codes = normalizeRoleCodes(roleCodes);
+        if (codes.contains(RoleCodes.ADMIN)) {
             throw new BusinessException(ErrorCode.PARAM_ERROR, "不能分配管理员角色");
         }
-        List<SysRole> roles = roleMapper.selectList(new LambdaQueryWrapper<SysRole>()
-                .in(SysRole::getRoleCode, codes));
-        Set<String> existing = roles.stream().map(SysRole::getRoleCode).collect(Collectors.toSet());
-        List<String> missing = codes.stream().filter(code -> !existing.contains(code)).toList();
-        if (!missing.isEmpty()) {
-            throw new BusinessException(ErrorCode.PARAM_ERROR, "角色不存在：" + String.join(",", missing));
-        }
+        validateRolesExist(codes);
         List<String> before = rbacMapper.selectRoleCodes(userId);
 
         userRoleMapper.delete(new LambdaQueryWrapper<SysUserRole>().eq(SysUserRole::getUserId, userId));
         for (String code : codes) {
             rbacMapper.insertUserRole(userId, code);
         }
-        redis.delete(AUTH_PERM_PREFIX + userId);
+        permissionCache.evict(userId);
 
         Map<String, Object> detail = new LinkedHashMap<>();
         detail.put("username", user.getUsername());
@@ -269,7 +309,7 @@ public class AdminUserService {
         Long classId = request.getClassId();
         ensureClassExists(classId);
         List<String> roleCodes = normalizeRoleCodes(request.getRoleCodes());
-        if (roleCodes.contains(ROLE_ADMIN)) {
+        if (roleCodes.contains(RoleCodes.ADMIN)) {
             throw new BusinessException(ErrorCode.PARAM_ERROR, "不能创建管理员角色账号");
         }
         validateRolesExist(roleCodes);
@@ -306,7 +346,7 @@ public class AdminUserService {
     @Transactional
     public AdminUserVO update(long userId, UpdateUserRequest request, LoginPrincipal principal) {
         User user = requireUser(userId);
-        if (hasRole(userId, ROLE_ADMIN)) {
+        if (hasRole(userId, RoleCodes.ADMIN)) {
             throw new BusinessException(ErrorCode.PARAM_ERROR, "管理员账号资料请在个人中心维护");
         }
         if (principal.userId() == userId) {
@@ -342,7 +382,7 @@ public class AdminUserService {
         List<String> nextRoles = request.getRoleCodes() == null
                 ? null : normalizeRoleCodes(request.getRoleCodes());
         if (nextRoles != null) {
-            if (nextRoles.contains(ROLE_ADMIN)) {
+            if (nextRoles.contains(RoleCodes.ADMIN)) {
                 throw new BusinessException(ErrorCode.PARAM_ERROR, "不能分配管理员角色");
             }
             validateRolesExist(nextRoles);
@@ -375,7 +415,7 @@ public class AdminUserService {
                 rbacMapper.insertUserRole(userId, code);
             }
         }
-        redis.delete(AUTH_PERM_PREFIX + userId);
+        permissionCache.evict(userId);
         if (passwordReset || (nextStatus == 0 && currentStatus != 0)) {
             jwtService.revokeAllRefreshTokens(userId);
         }
@@ -407,7 +447,7 @@ public class AdminUserService {
             throw new BusinessException(ErrorCode.PARAM_ERROR, "不能删除当前登录账号");
         }
         User user = requireUser(userId);
-        if (hasRole(userId, ROLE_ADMIN)) {
+        if (hasRole(userId, RoleCodes.ADMIN)) {
             throw new BusinessException(ErrorCode.PARAM_ERROR, "管理员账号受保护，不能删除");
         }
         long dependencies = auditLogMapper.selectCount(new LambdaQueryWrapper<AuditLog>()
@@ -434,7 +474,7 @@ public class AdminUserService {
             throw new BusinessException(ErrorCode.PARAM_ERROR,
                     "该用户存在关联数据，不能删除，请改为禁用");
         }
-        redis.delete(AUTH_PERM_PREFIX + userId);
+        permissionCache.evict(userId);
         jwtService.revokeAllRefreshTokens(userId);
 
         Map<String, Object> detail = new LinkedHashMap<>();
@@ -448,7 +488,7 @@ public class AdminUserService {
         User user = requireUser(userId);
         List<String> roles = rbacMapper.selectRoleCodes(userId);
         boolean self = principal.userId() == userId;
-        boolean admin = roles != null && roles.contains(ROLE_ADMIN);
+        boolean admin = roles != null && roles.contains(RoleCodes.ADMIN);
         boolean protectedAccount = self || admin;
         String reason = self ? "不能删除当前登录账号"
                 : admin ? "管理员账号受保护，不能删除" : "";
@@ -464,13 +504,13 @@ public class AdminUserService {
         }
         User user = requireUser(userId);
         List<String> roles = rbacMapper.selectRoleCodes(userId);
-        if (roles != null && roles.contains(ROLE_ADMIN)) {
+        if (roles != null && roles.contains(RoleCodes.ADMIN)) {
             throw new BusinessException(ErrorCode.PARAM_ERROR, "管理员账号受保护，不能删除");
         }
         UserDeletionImpactVO impact = userCascadeService.impact(user,
                 roles == null ? List.of() : roles, false, "");
         userCascadeService.forceDelete(userId);
-        redis.delete(AUTH_PERM_PREFIX + userId);
+        permissionCache.evict(userId);
         jwtService.revokeAllRefreshTokens(userId);
 
         Map<String, Object> detail = new LinkedHashMap<>();
@@ -483,7 +523,7 @@ public class AdminUserService {
     /** 教师下拉（班级管理绑定授课教师） */
     public List<AdminTeacherVO> teachers() {
         SysRole teacherRole = roleMapper.selectOne(new LambdaQueryWrapper<SysRole>()
-                .eq(SysRole::getRoleCode, ROLE_TEACHER));
+                .eq(SysRole::getRoleCode, RoleCodes.TEACHER));
         if (teacherRole == null) {
             return List.of();
         }
@@ -590,11 +630,27 @@ public class AdminUserService {
     }
 
     private AdminUserVO toVO(User user, Map<Long, String> classNames) {
+        return toVO(user, classNames, rbacMapper.selectRoleCodes(user.getId()));
+    }
+
+    private AdminUserVO toVO(User user, Map<Long, String> classNames, List<String> roleCodes) {
         return new AdminUserVO(user.getId(), user.getUsername(), user.getRealName(), user.getPhone(),
                 user.getEmail(), user.getClassId(),
                 user.getClassId() == null ? null : classNames.get(user.getClassId()),
-                user.getStatus(), user.getFirstLogin(),
-                rbacMapper.selectRoleCodes(user.getId()), user.getCreateTime());
+                user.getStatus(), user.getFirstLogin(), roleCodes, user.getCreateTime());
+    }
+
+    /** 批量装配角色：一次 IN 查询替代逐行 selectRoleCodes（列表分页 ≤100 行） */
+    private Map<Long, List<String>> roleCodesByUser(List<User> users) {
+        List<Long> userIds = users.stream().map(User::getId).toList();
+        if (userIds.isEmpty()) {
+            return Map.of();
+        }
+        return rbacMapper.selectRoleCodesByUserIds(userIds).stream()
+                .collect(Collectors.groupingBy(
+                        row -> ((Number) row.get("userId")).longValue(),
+                        Collectors.mapping(row -> String.valueOf(row.get("roleCode")),
+                                Collectors.toList())));
     }
 
     private Map<Long, String> classNames(List<User> users) {

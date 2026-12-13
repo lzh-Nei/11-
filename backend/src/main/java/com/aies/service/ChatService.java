@@ -56,7 +56,7 @@ public class ChatService {
     /** 会话列表：允许联系的对端 + 最后消息 + 未读数 + 在线状态 */
     public List<ContactVO> contacts(LoginPrincipal principal) {
         User me = requireUser(principal.userId());
-        List<User> peers = allowedPeers(me, principal.role());
+        List<Peer> peers = allowedPeers(me, principal.role());
         if (peers.isEmpty()) {
             return List.of();
         }
@@ -70,18 +70,15 @@ public class ChatService {
                 unread.put(row.getSenderId(), row.getUnread() == null ? 0L : row.getUnread());
             }
         }
-        Set<Long> adminIds = ROLE_TEACHER.equals(principal.role())
-                ? Set.copyOf(userMapper.selectUserIdsByRoleCode(ROLE_ADMIN))
-                : Set.of();
         return peers.stream()
                 .map(peer -> {
-                    ChatMessage last = latest.get(peer.getId());
-                    return new ContactVO(peer.getId(), peer.getRealName(),
-                            peerRole(principal.role(), peer.getId(), adminIds),
-                            webSocketHandler.isOnline(peer.getId()),
+                    long peerId = peer.user().getId();
+                    ChatMessage last = latest.get(peerId);
+                    return new ContactVO(peerId, peer.user().getRealName(), peer.role(),
+                            webSocketHandler.isOnline(peerId),
                             last == null ? null : last.getContent(),
                             last == null ? null : last.getCreateTime(),
-                            unread.getOrDefault(peer.getId(), 0L));
+                            unread.getOrDefault(peerId, 0L));
                 })
                 .sorted(Comparator.comparing(ContactVO::lastTime,
                                 Comparator.nullsLast(Comparator.<LocalDateTime>reverseOrder()))
@@ -96,8 +93,8 @@ public class ChatService {
         int limit = Math.max(1, Math.min(size, MAX_PAGE_SIZE));
         LambdaQueryWrapper<ChatMessage> query = new LambdaQueryWrapper<>();
         query.and(w -> w
-                .and(x -> x.eq(ChatMessage::getSenderId, me.getId())
-                        .eq(ChatMessage::getReceiverId, peerId))
+                .eq(ChatMessage::getSenderId, me.getId())
+                .eq(ChatMessage::getReceiverId, peerId)
                 .or(x -> x.eq(ChatMessage::getSenderId, peerId)
                         .eq(ChatMessage::getReceiverId, me.getId())));
         if (beforeId != null) {
@@ -143,7 +140,8 @@ public class ChatService {
         return chatMessageMapper.markRead(me.getId(), peerId);
     }
 
-    private List<User> allowedPeers(User me, String role) {
+    /** 可达性规则：返回对端用户与其展示角色，会话列表与越权校验共用同一份规则 */
+    private List<Peer> allowedPeers(User me, String role) {
         if (ROLE_STUDENT.equals(role)) {
             if (me.getClassId() == null) {
                 return List.of();
@@ -154,7 +152,7 @@ public class ChatService {
             }
             User teacher = userMapper.selectById(clazz.getTeacherId());
             return teacher != null && Integer.valueOf(1).equals(teacher.getStatus())
-                    ? List.of(teacher) : List.of();
+                    ? List.of(new Peer(teacher, ROLE_TEACHER)) : List.of();
         }
         if (ROLE_ADMIN.equals(role)) {
             // 管理员：消息模块可联系全部启用教师
@@ -163,13 +161,14 @@ public class ChatService {
         if (ROLE_TEACHER.equals(role)) {
             List<SysClass> classes = classMapper.selectList(new LambdaQueryWrapper<SysClass>()
                     .eq(SysClass::getTeacherId, me.getId()));
-            List<User> peers = new ArrayList<>();
+            List<Peer> peers = new ArrayList<>();
             if (!classes.isEmpty()) {
                 Set<Long> classIds = classes.stream().map(SysClass::getId).collect(Collectors.toSet());
-                peers.addAll(userMapper.selectList(new LambdaQueryWrapper<User>()
-                        .in(User::getClassId, classIds)
-                        .eq(User::getStatus, 1)
-                        .orderByAsc(User::getRealName)));
+                userMapper.selectList(new LambdaQueryWrapper<User>()
+                                .in(User::getClassId, classIds)
+                                .eq(User::getStatus, 1)
+                                .orderByAsc(User::getRealName))
+                        .forEach(student -> peers.add(new Peer(student, ROLE_STUDENT)));
             }
             // 教师可接收/回复管理员发起的会话
             peers.addAll(usersByRole(ROLE_ADMIN, me.getId()));
@@ -178,30 +177,16 @@ public class ChatService {
         return List.of();
     }
 
-    /** 按角色取启用用户（排除自身），供管理员/教师的对端集合复用 */
-    private List<User> usersByRole(String roleCode, long excludeId) {
-        List<Long> ids = userMapper.selectUserIdsByRoleCode(roleCode);
-        if (ids.isEmpty()) {
-            return List.of();
-        }
-        return userMapper.selectBatchIds(ids).stream()
-                .filter(user -> user.getId() != excludeId)
-                .sorted(Comparator.comparing(User::getRealName,
-                        Comparator.nullsLast(String::compareTo)))
+    /** 按角色取启用用户（排除自身），角色标签即角色编码 */
+    private List<Peer> usersByRole(String roleCode, long excludeId) {
+        return userMapper.selectUsersByRoleCode(roleCode, excludeId).stream()
+                .map(user -> new Peer(user, roleCode))
                 .toList();
-    }
-
-    /** 会话列表展示的角色标签：学生看教师、管理员看教师，教师区分管理员与班级学生 */
-    private String peerRole(String viewerRole, long peerId, Set<Long> adminIds) {
-        if (ROLE_TEACHER.equals(viewerRole)) {
-            return adminIds.contains(peerId) ? ROLE_ADMIN : ROLE_STUDENT;
-        }
-        return ROLE_TEACHER;
     }
 
     private void requirePeer(User me, String role, long peerId) {
         boolean allowed = allowedPeers(me, role).stream()
-                .anyMatch(peer -> peer.getId() != null && peer.getId() == peerId);
+                .anyMatch(peer -> peer.user().getId() != null && peer.user().getId() == peerId);
         if (!allowed) {
             throw new BusinessException(ErrorCode.FORBIDDEN);
         }
@@ -223,5 +208,9 @@ public class ChatService {
         return new MessageVO(message.getId(), message.getSenderId(), message.getReceiverId(),
                 message.getContent(), Integer.valueOf(1).equals(message.getReadFlag()),
                 message.getCreateTime());
+    }
+
+    /** 可达对端：用户本体 + 展示角色（学生看教师、管理员看教师，教师区分管理员与班级学生） */
+    private record Peer(User user, String role) {
     }
 }

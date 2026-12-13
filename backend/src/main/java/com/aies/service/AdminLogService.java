@@ -1,27 +1,47 @@
 package com.aies.service;
 
+import com.aies.common.RoleCodes;
 import com.aies.common.BusinessException;
+import com.aies.common.RoleCodes;
 import com.aies.common.ErrorCode;
+import com.aies.common.RoleCodes;
 import com.aies.dto.admin.AdminDtos.AuditBucketVO;
+import com.aies.common.RoleCodes;
 import com.aies.dto.admin.AdminDtos.AuditStatsVO;
+import com.aies.common.RoleCodes;
 import com.aies.dto.admin.AdminDtos.AuditTrendVO;
+import com.aies.common.RoleCodes;
 import com.aies.dto.admin.AdminDtos.RuntimeLogPageVO;
+import com.aies.common.RoleCodes;
 import com.aies.dto.admin.AdminDtos.RuntimeLogStatsVO;
+import com.aies.common.RoleCodes;
 import com.aies.dto.admin.AdminDtos.RuntimeLogVO;
+import com.aies.common.RoleCodes;
 import com.aies.entity.AuditLog;
+import com.aies.common.RoleCodes;
 import com.aies.log.RuntimeLogCollector;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.AuditLogMapper;
+import com.aies.common.RoleCodes;
+import com.aies.model.AuditCountRow;
+import com.aies.common.RoleCodes;
 import com.aies.security.LoginPrincipal;
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.aies.common.RoleCodes;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.aies.common.RoleCodes;
 import lombok.RequiredArgsConstructor;
+import com.aies.common.RoleCodes;
 import org.springframework.stereotype.Service;
 
+import com.aies.common.RoleCodes;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
+import com.aies.common.RoleCodes;
 import java.util.ArrayList;
+import com.aies.common.RoleCodes;
 import java.util.HashMap;
+import com.aies.common.RoleCodes;
 import java.util.List;
+import com.aies.common.RoleCodes;
 import java.util.Map;
 
 /**
@@ -34,7 +54,6 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class AdminLogService {
 
-    private static final String ROLE_ADMIN = "ADMIN";
     private static final int TREND_DAYS = 7;
     private static final int ACTION_BUCKET_LIMIT = 8;
 
@@ -66,14 +85,9 @@ public class AdminLogService {
     /** 审计窗口概览：总量/今日/近24h + 模块/动作分布 + 近7日趋势 */
     public AuditStatsVO auditStats(LoginPrincipal principal) {
         requireAdmin(principal);
-        LocalDateTime now = LocalDateTime.now();
-        long total = auditLogMapper.selectCount(null);
-        long today = auditLogMapper.selectCount(new LambdaQueryWrapper<AuditLog>()
-                .ge(AuditLog::getCreateTime, now.toLocalDate().atStartOfDay()));
-        long last24h = auditLogMapper.selectCount(new LambdaQueryWrapper<AuditLog>()
-                .ge(AuditLog::getCreateTime, now.minusHours(24)));
-        return new AuditStatsVO(total, today, last24h, buckets("module", 0),
-                buckets("action", ACTION_BUCKET_LIMIT), trend());
+        AuditCountRow counts = auditLogMapper.selectOverview();
+        return new AuditStatsVO(counts.getTotal(), counts.getToday(), counts.getLast24h(),
+                buckets("module", 0), buckets("action", ACTION_BUCKET_LIMIT), trend());
     }
 
     private RuntimeLogStatsVO toStatsVO(RuntimeLogCollector.LogStats stats) {
@@ -133,7 +147,7 @@ public class AdminLogService {
     }
 
     private void requireAdmin(LoginPrincipal principal) {
-        if (principal == null || !ROLE_ADMIN.equals(principal.role())) {
+        if (principal == null || !RoleCodes.ADMIN.equals(principal.role())) {
             throw new BusinessException(ErrorCode.FORBIDDEN, "日志与审计窗口仅管理员可访问");
         }
     }

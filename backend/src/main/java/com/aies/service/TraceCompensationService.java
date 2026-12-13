@@ -19,7 +19,7 @@ import java.util.List;
  *
  * <p>入口：TraceRecorder冷桶写失败→enqueue（独立try/catch——补偿通道自身
  * DB故障降级ERROR日志，绝不反噬评价主链路，R2红线同源）。
- * 补写：@Scheduled 60s扫描PENDING且到期行→storeCold→DONE；失败指数退避
+ * 补写：定时扫描PENDING且到期行→storeCold→DONE；失败指数退避
  * next_retry_time=now+2^(n-1)分钟（上限60分钟）；≥MAX_RETRY保留PENDING
  * 供人工兜底（ERROR级WARN日志，答辩证据链在表不在日志）。</p>
  */
@@ -61,8 +61,9 @@ public class TraceCompensationService {
         }
     }
 
-    /** 定时补写（每60s扫描PENDING且到期行；单测可直接调retryOne验证单行流转） */
-    @Scheduled(fixedDelay = 60_000, initialDelay = 30_000)
+    /** 定时补写（扫描PENDING且到期行；周期与其余维护任务同走 schedule.* 配置） */
+    @Scheduled(fixedDelayString = "${schedule.trace-compensation-ms:60000}",
+            initialDelayString = "${schedule.trace-compensation-initial-ms:30000}")
     public void retryPending() {
         List<TraceCompensation> rows = traceCompensationMapper.selectList(
                 new LambdaQueryWrapper<TraceCompensation>()

@@ -14,10 +14,11 @@ import org.springframework.stereotype.Service;
 import java.util.Map;
 
 /**
- * 管理端审计留痕（S-09 仅追加；UC-32/33/34/35/40）。
+ * 审计留痕统一写入口（S-09 仅追加；UC-32/33/34/35/40）。
  *
- * <p>AdminController 的写操作统一调用；detail 以 JSON 串落库（审计表 detail 为 JSON 列），
- * IP 取请求上下文，非 Web 场景允许为空。</p>
+ * <p>管理端写操作、个人资料自助修改、教师重评与MQ重放等关键动作都经此处落 audit_log，
+ * 避免各处重复拼装实体。detail 以 JSON 串落库（审计表 detail 为 JSON 列）并统一脱敏；
+ * IP 取请求上下文，非 Web 场景允许为空；写入失败只降级 WARN，绝不反噬业务。</p>
  */
 @Slf4j
 @Service

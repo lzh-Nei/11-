@@ -4,15 +4,6 @@
       <el-button size="small" :loading="loading" @click="load">刷新</el-button>
     </PageHeader>
 
-    <ChartPanel
-      v-if="trendPoints.length >= 2"
-      title="成绩趋势"
-      hint="按任务提交时间排列，仅统计已出分任务"
-      class="trend-panel"
-    >
-      <ScoreTrend :points="trendPoints" />
-    </ChartPanel>
-
     <DataTableShell
       :loading="loading"
       :error="error"
@@ -107,10 +98,8 @@ import PageHeader from '@/components/ui/PageHeader.vue'
 import DataTableShell from '@/components/ui/DataTableShell.vue'
 import StatusTag from '@/components/ui/StatusTag.vue'
 import FileLink from '@/components/ui/FileLink.vue'
-import ChartPanel from '@/components/ui/ChartPanel.vue'
 import SubmissionDetailDrawer from '@/components/business/SubmissionDetailDrawer.vue'
 import EvaluationPreviewDialog from '@/components/business/EvaluationPreviewDialog.vue'
-import ScoreTrend from '@/components/business/ScoreTrend.vue'
 
 withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 
@@ -131,7 +120,6 @@ const evalDialog = ref(false)
 const evalTitle = ref('')
 const evalId = ref<number | null>(null)
 const evalRefresh = ref(0)
-const trendPoints = ref<{ label: string; score: number }[]>([])
 
 function canCancel(row: SubmissionMine): boolean {
   return (
@@ -155,14 +143,6 @@ function openEvaluation(row: SubmissionMine): void {
 
 function onEvaluationChanged(): void {
   void load()
-  void loadTrend()
-}
-
-function monthDay(value: string): string {
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return ''
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 }
 
 async function load(): Promise<void> {
@@ -176,24 +156,6 @@ async function load(): Promise<void> {
     error.value = apiErrorMessage(e, '网络或服务暂时不可用，请稍后重试')
   } finally {
     loading.value = false
-  }
-}
-
-/** 成绩趋势：取每任务最新版本且已出分的记录，按提交时间升序 */
-async function loadTrend(): Promise<void> {
-  try {
-    const result = await submissionApi.mine(1, 100)
-    const latestByTask = new Map<number, SubmissionMine>()
-    for (const record of result.records) {
-      if (!latestByTask.has(record.taskId)) latestByTask.set(record.taskId, record)
-    }
-    const points = [...latestByTask.values()]
-      .filter((record) => record.totalScore != null)
-      .sort((a, b) => new Date(a.createTime).getTime() - new Date(b.createTime).getTime())
-      .map((record) => ({ label: monthDay(record.createTime), score: Number(record.totalScore) }))
-    trendPoints.value = points.length >= 2 ? points : []
-  } catch {
-    trendPoints.value = []
   }
 }
 
@@ -224,7 +186,6 @@ const unsubscribeRealtime = onRealtimeEvent((event) => {
   }
   if (data.studentId !== auth.me?.id) return
   if (evalId.value && data.evaluationId === evalId.value) evalRefresh.value += 1
-  if (data.status === 'AI_DONE' || data.status === 'REVIEWED') void loadTrend()
   const row = data.submissionId
     ? rows.value.find((item) => item.id === data.submissionId)
     : undefined
@@ -237,18 +198,11 @@ const unsubscribeRealtime = onRealtimeEvent((event) => {
 
 onMounted(() => {
   void load()
-  void loadTrend()
 })
 onBeforeUnmount(unsubscribeRealtime)
 </script>
 
 <style scoped>
-.trend-panel {
-  margin-bottom: var(--aies-gap);
-}
-.mono {
-  font-family: var(--aies-mono, monospace);
-}
 .score {
   font-family: var(--aies-mono, monospace);
   font-weight: 600;

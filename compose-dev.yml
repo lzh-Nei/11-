@@ -1,6 +1,6 @@
 # =====================================================================
-# AIES compose-dev：8容器一键开发环境（G1，对齐06-部署框架V0.9 §二 + 本批T7）
-#   nginx / app / mysql / redis / rabbitmq / minio / ollama / ocr
+# AIES compose-dev：9容器一键开发环境（G1，对齐06-部署框架V0.9 §二 + 本批T7）
+#   nginx / app / mysql / redis / rabbitmq / minio / elasticsearch / ollama / ocr
 #   另含2个init一次性容器：minio-init（建bucket）、ollama-init（拉7B模型）
 # 使用：1) cp .env.example .env 并填值  2) docker compose -f compose-dev.yml up -d
 # 冒烟：compose ps 全healthy → curl localhost/api/health → app /actuator/health UP
@@ -45,6 +45,23 @@ services:
       interval: 10s
       timeout: 10s
       retries: 20
+
+  # 全文检索唯一实现：单节点、关闭安全认证（dev）；内存固定512m避免挤占ollama显存
+  elasticsearch:
+    image: elasticsearch:8.13.4
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+    ports:
+      - "9200:9200"
+    volumes:
+      - es_data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:9200/_cluster/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
 
   minio:
     image: minio/minio:latest
@@ -161,6 +178,7 @@ services:
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-minioadmin}
       MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?请在.env设置MINIO_ROOT_PASSWORD}
       RABBITMQ_HOST: rabbitmq              # UC-16解析异步链（W7-C1）
+      SEARCH_ES_URIS: http://elasticsearch:9200   # 全文检索ES（容器内网络直连）
       OLLAMA_BASE_URL: http://ollama:11434 # UC-20 AI评分链（W7-C2），LlmClient唯一出口
       AI_CONFIG_SECRET: ${AI_CONFIG_SECRET:-aies-dev-config-secret-change-me} # API Key 加密密钥（生产必须覆盖）
     ports:
@@ -176,6 +194,8 @@ services:
       rabbitmq:
         condition: service_healthy
       minio:
+        condition: service_healthy
+      elasticsearch:
         condition: service_healthy
       ollama-init:
         condition: service_completed_successfully   # 两段式第二段：模型就绪才放行
@@ -210,3 +230,4 @@ volumes:
   minio_data:
   ollama_models:
   app_storage:
+  es_data:

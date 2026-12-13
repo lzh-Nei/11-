@@ -5,6 +5,7 @@ import com.aies.dto.admin.AdminDtos.AuditStatsVO;
 import com.aies.dto.admin.AdminDtos.RuntimeLogPageVO;
 import com.aies.log.RuntimeLogCollector;
 import com.aies.mapper.AuditLogMapper;
+import com.aies.model.AuditCountRow;
 import com.aies.security.LoginPrincipal;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -86,7 +87,11 @@ class AdminLogServiceTest {
 
     @Test
     void auditStatsAggregatesBucketsAndTrend() {
-        when(auditLogMapper.selectCount(any())).thenReturn(10L, 2L, 5L);
+        AuditCountRow counts = new AuditCountRow();
+        counts.setTotal(10);
+        counts.setToday(2);
+        counts.setLast24h(5);
+        when(auditLogMapper.selectOverview()).thenReturn(counts);
         Map<String, Object> bucket = Map.of("label", "system", "total", 4L);
         Map<String, Object> trendRow = Map.of("day", java.sql.Date.valueOf(LocalDate.now()),
                 "total", 3L);

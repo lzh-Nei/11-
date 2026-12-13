@@ -5,6 +5,7 @@ import cn.hutool.captcha.LineCaptcha;
 import com.aies.common.BusinessException;
 import com.aies.common.ErrorCode;
 import com.aies.common.RateLimiter;
+import com.aies.common.RedisKeys;
 import com.aies.config.AuthProperties;
 import com.aies.dto.CaptchaResponse;
 import lombok.RequiredArgsConstructor;
@@ -26,8 +27,6 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class CaptchaService {
 
-    private static final String CAPTCHA_KEY_PREFIX = "auth:captcha:";
-    private static final String LIMIT_KEY_PREFIX = "auth:limit:captcha:";
     private static final int LIMIT_PER_MINUTE = 20;
 
     /**
@@ -47,7 +46,7 @@ public class CaptchaService {
      * 生成验证码（A-04）：单IP限流 20次/分钟（S-03），答案写入 Redis。
      */
     public CaptchaResponse generate(String clientIp) {
-        if (!rateLimiter.tryAcquire(LIMIT_KEY_PREFIX + clientIp, LIMIT_PER_MINUTE, 60)) {
+        if (!rateLimiter.tryAcquire(RedisKeys.captchaLimit(clientIp), LIMIT_PER_MINUTE, 60)) {
             throw new BusinessException(ErrorCode.CODE_SEND_TOO_FREQUENT);
         }
 
@@ -58,7 +57,7 @@ public class CaptchaService {
 
         String captchaId = UUID.randomUUID().toString().replace("-", "");
         redis.opsForValue().set(
-                CAPTCHA_KEY_PREFIX + captchaId,
+                RedisKeys.captcha(captchaId),
                 captcha.getCode(),
                 Duration.ofSeconds(config.getExpireSeconds()));
 
@@ -75,9 +74,8 @@ public class CaptchaService {
             throw new BusinessException(ErrorCode.CAPTCHA_INVALID);
         }
 
-        String redisKey = CAPTCHA_KEY_PREFIX + captchaId;
         Long matched = redis.execute(VERIFY_AND_CONSUME,
-                List.of(redisKey), captchaCode.trim());
+                List.of(RedisKeys.captcha(captchaId)), captchaCode.trim());
         if (matched == null || matched != 1L) {
             throw new BusinessException(ErrorCode.CAPTCHA_INVALID);
         }

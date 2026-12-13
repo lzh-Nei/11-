@@ -63,8 +63,11 @@ public class ReportController {
     @PostMapping("/refresh")
     public Result<Void> refresh() {
         LoginPrincipal p = currentPrincipal();
-        String scope = p.role().equals("TEACHER") ? "teacher" : "me";
-        reportQueryService.refresh(scope, p.userId());
+        if ("TEACHER".equals(p.role())) {
+            reportQueryService.refreshTeacher(p.userId());
+        } else {
+            reportQueryService.refreshMe(p.userId());
+        }
         return Result.success(null);
     }
 

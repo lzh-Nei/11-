@@ -347,9 +347,6 @@ onMounted(load)
   color: var(--aies-ink3);
   font-size: 12px;
 }
-.mono {
-  font-family: var(--aies-mono, monospace);
-}
 .drawer-meta {
   display: flex;
   align-items: center;

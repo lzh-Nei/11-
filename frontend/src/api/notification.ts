@@ -13,9 +13,6 @@ export interface AppNotification {
 }
 
 export const notificationApi = {
-  async list(size = 30): Promise<AppNotification[]> {
-    return (await request.get('/notifications', { params: { size } })) as unknown as AppNotification[]
-  },
   /** 通知中心分页：type 精确过滤；unread=true 仅未读 */
   async page(
     page = 1,

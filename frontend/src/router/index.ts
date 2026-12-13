@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { pathScene, track } from '@/utils/track'
 import LoginView from '@/views/LoginView.vue'
 import RegisterView from '@/views/RegisterView.vue'
 import ForgotPasswordView from '@/views/ForgotPasswordView.vue'
@@ -110,7 +111,7 @@ const router = createRouter({
           component: () => import('@/views/ModulesView.vue')
         },
         {
-          // 全文检索结果页（yyh 搜索模块吸收：MySQL ngram FULLTEXT 降级链路）
+          // 全文检索结果页（Elasticsearch 唯一实现：BM25 排序 + search_after 游标分页）
           path: 'search',
           name: 'search',
           component: () => import('@/views/SearchView.vue')
@@ -194,6 +195,14 @@ router.beforeEach(async (to) => {
     return { path: '/403' }
   }
   return true
+})
+
+// 页面浏览埋点：仅登录后的页面计入（公开页与 403/404 不计）。
+// scene 取路由名（低基数、可稳定聚合），实际路径保留在 extra.path 供排查
+router.afterEach((to) => {
+  if (to.meta.public) return
+  const scene = typeof to.name === 'string' ? to.name : to.path
+  track({ eventType: 'PAGE_VIEW', scene: pathScene(scene), extra: { path: to.path } })
 })
 
 export default router

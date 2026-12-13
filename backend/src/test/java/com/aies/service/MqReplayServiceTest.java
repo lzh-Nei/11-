@@ -106,14 +106,18 @@ class MqReplayServiceTest {
     void replayEvaluationResetsFailedResultAndSendsMessage() {
         when(submissionMapper.selectById(9L)).thenReturn(submission("SUCCESS"));
         EvaluationResult result = new EvaluationResult();
+        result.setId(5L);
         result.setStatus("FAILED");
         result.setErrorCode(40003);
         when(evaluationResultMapper.selectOne(any())).thenReturn(result);
+        when(evaluationResultMapper.update(any(), any())).thenReturn(1);
 
         service.replayEvaluation(9L, principal);
 
         assertThat(result.getStatus()).isEqualTo("PENDING");
         assertThat(result.getErrorCode()).isNull();
+        // 重放必须递增版本，否则 worker 写评价历史会与首版撞唯一键
+        assertThat(result.getCurrentVersionNo()).isEqualTo(2);
         assertThat(result.getUpdateTime()).isNotNull();
         ArgumentCaptor<Object> message = ArgumentCaptor.forClass(Object.class);
         verify(rabbitTemplate).convertAndSend(eq(RabbitConfig.EVAL_EXCHANGE),

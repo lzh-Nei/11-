@@ -28,8 +28,8 @@
       @update:model-value="onTypeChange"
     />
 
-    <p v-if="engine && q" class="meta-line">
-      引擎：{{ engineLabel }} · 耗时 {{ tookMs }} ms · 匹配约 {{ total }} 条
+    <p v-if="q" class="meta-line">
+      耗时 {{ tookMs }} ms · 匹配约 {{ total }} 条
     </p>
 
     <AppSkeleton v-if="loading && !records.length" :rows="3" :row-height="76" />
@@ -44,7 +44,7 @@
       <ul class="hit-list">
         <li v-for="hit in records" :key="hit.id">
           <button class="hit" type="button" @click="open(hit)">
-            <span class="hit-type">{{ TYPE_LABELS[hit.type] || hit.type }}</span>
+            <span class="hit-type">{{ TYPE_LABELS[hit.type] ?? '其他' }}</span>
             <span class="hit-body">
               <span class="hit-title" v-html="highlight(hit.title)" />
               <span v-if="hit.snippet" class="hit-snippet" v-html="highlight(hit.snippet)" />
@@ -61,6 +61,15 @@
         <span v-else class="dim">已加载全部结果</span>
       </div>
     </template>
+
+    <!-- 零结果兜底：ES 无命中时给出本班/本人可见的任务，避免搜索"死胡同" -->
+    <RecommendList
+      v-if="!loading && !error && q && !records.length"
+      scene="search_empty"
+      :q="q"
+      title="没有完全匹配，看看这些任务"
+      :limit="5"
+    />
   </PageShell>
 </template>
 
@@ -71,12 +80,14 @@ import { searchApi, type SearchEntityType, type SearchHit, type SearchType } fro
 import { useAuthStore } from '@/stores/auth'
 import { apiErrorMessage } from '@/utils/error'
 import { toast } from '@/utils/toast'
+import { track } from '@/utils/track'
 import PageShell from '@/components/ui/PageShell.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import TaskFilterBar from '@/components/ui/TaskFilterBar.vue'
 import AppSkeleton from '@/components/ui/AppSkeleton.vue'
 import ErrorState from '@/components/ui/ErrorState.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import RecommendList from '@/components/ui/RecommendList.vue'
 
 const TYPE_LABELS: Record<SearchEntityType, string> = {
   task: '任务',
@@ -104,7 +115,6 @@ const records = ref<SearchHit[]>([])
 const total = ref(0)
 const nextCursor = ref<string | null>(null)
 const tookMs = ref(0)
-const engine = ref('')
 const loading = ref(false)
 const loadingMore = ref(false)
 const error = ref<string | null>(null)
@@ -113,7 +123,6 @@ let requestSeq = 0
 const subtitle = computed(() =>
   q.value ? `「${q.value}」的检索结果` : '跨任务、提交文件、评价与用户的统一检索'
 )
-const engineLabel = computed(() => (engine.value === 'elasticsearch' ? 'Elasticsearch' : 'MySQL'))
 /** 用户类型仅管理员可见（后端也只对 ADMIN 返回） */
 const typeOptions = computed(() =>
   TYPE_OPTIONS.filter((item) => item.value !== 'user' || auth.role === 'ADMIN')
@@ -151,7 +160,6 @@ async function run(cursor: string | null, append: boolean) {
     records.value = []
     total.value = 0
     nextCursor.value = null
-    engine.value = ''
     return
   }
   const seq = ++requestSeq
@@ -172,7 +180,15 @@ async function run(cursor: string | null, append: boolean) {
     total.value = page.total
     nextCursor.value = page.nextCursor
     tookMs.value = page.tookMs
-    engine.value = page.engine
+    if (!append) {
+      track({
+        eventType: 'SEARCH',
+        scene: 'search',
+        objectType: 'keyword',
+        keyword: q.value,
+        extra: { resultCount: page.total, tookMs: page.tookMs }
+      })
+    }
   } catch (e) {
     if (seq !== requestSeq) return
     if (append) toast.error(apiErrorMessage(e, '加载更多失败，请稍后重试'))
@@ -207,6 +223,13 @@ function onTypeChange(value: string) {
 
 function open(hit: SearchHit) {
   if (!hit.url) return
+  const [hitType, rawId] = hit.id.split(':')
+  track({
+    eventType: 'SEARCH_CLICK',
+    scene: 'search',
+    objectType: hitType as SearchEntityType,
+    objectId: Number(rawId) || null
+  })
   if (hit.url.startsWith('/')) router.push(hit.url)
   else window.open(hit.url, '_blank', 'noopener')
 }

@@ -63,9 +63,15 @@ public class RealtimeWebSocketHandler extends TextWebSocketHandler {
 
     @Override
     protected void handleTextMessage(WebSocketSession session, TextMessage message) throws Exception {
-        Map<String, Object> payload = objectMapper.readValue(message.getPayload(),
-                new TypeReference<>() {
-                });
+        Map<String, Object> payload;
+        try {
+            payload = objectMapper.readValue(message.getPayload(), new TypeReference<>() {
+            });
+        } catch (Exception e) {
+            // 非 JSON 控制帧忽略即可，不能让单帧解析失败把聊天连接关掉
+            log.debug("WebSocket 控制帧解析失败，已忽略: {}", e.getMessage());
+            return;
+        }
         if ("ping".equals(payload.get("type"))) {
             send(session, Map.of("type", "pong", "ts", System.currentTimeMillis()));
         }

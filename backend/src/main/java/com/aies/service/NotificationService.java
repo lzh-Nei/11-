@@ -13,9 +13,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 轻量通知中心：落库 + WebSocket 推送（notification.created）。
@@ -92,9 +94,9 @@ public class NotificationService {
         return voPage;
     }
 
-    /** 幂等判断：同一用户同类型同链接是否已提醒（截止提醒去重） */
-    public boolean exists(long userId, String type, String link) {
-        return notificationMapper.countByTypeAndLink(userId, type, link) > 0;
+    /** 幂等口径：同类型同链接已触达的接收人集合（批量取回，供定时提醒去重） */
+    public Set<Long> receiversOf(String type, String link) {
+        return new HashSet<>(notificationMapper.selectReceiverIdsByTypeAndLink(type, link));
     }
 
     /** 单条已读（仅本人通知，越权/不存在静默为 0 行） */

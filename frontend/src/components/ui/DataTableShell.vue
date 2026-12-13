@@ -77,9 +77,4 @@ const emit = defineEmits<{ retry: []; pageChange: [p: number]; emptyAction: [] }
   overflow-y: auto;
   overscroll-behavior: auto;
 }
-.pager {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: var(--aies-gap);
-}
 </style>

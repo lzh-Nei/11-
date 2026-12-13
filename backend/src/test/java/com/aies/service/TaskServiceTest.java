@@ -17,6 +17,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.context.ApplicationEventPublisher;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -44,6 +45,7 @@ class TaskServiceTest {
     private UserMapper userMapper;
     private SubmissionMapper submissionMapper;
     private EvaluationResultMapper evaluationResultMapper;
+    private ApplicationEventPublisher eventPublisher;
     private TaskService taskService;
 
     private final LoginPrincipal teacher = new LoginPrincipal(2L, "jti", "raw", "TEACHER", Long.MAX_VALUE);
@@ -58,8 +60,9 @@ class TaskServiceTest {
         userMapper = mock(UserMapper.class);
         submissionMapper = mock(SubmissionMapper.class);
         evaluationResultMapper = mock(EvaluationResultMapper.class);
+        eventPublisher = mock(ApplicationEventPublisher.class);
         taskService = new TaskService(taskMapper, taskMetricMapper, userMapper,
-                submissionMapper, evaluationResultMapper);
+                submissionMapper, evaluationResultMapper, eventPublisher);
     }
 
     private TaskCreateRequest request(BigDecimal w1, BigDecimal w2, BigDecimal w3) {

@@ -12,7 +12,6 @@ export interface SearchHit {
   snippet: string
   url: string
   score: number
-  meta?: Record<string, unknown>
 }
 
 /** 分页结果：nextCursor 为 search_after 游标，null 表示没有下一页 */
@@ -21,21 +20,6 @@ export interface SearchPage {
   total: number
   nextCursor: string | null
   tookMs: number
-  engine: string
-}
-
-/** 下拉联想项 */
-export interface SearchSuggestion {
-  text: string
-  type: SearchEntityType
-  count: number
-  url: string
-}
-
-export interface SuggestPage {
-  records: SearchSuggestion[]
-  tookMs: number
-  engine: string
 }
 
 export interface SearchParams {
@@ -55,11 +39,5 @@ export const searchApi = {
     }
     if (params.cursor) query.cursor = params.cursor
     return (await request.get('/search', { params: query })) as unknown as SearchPage
-  },
-  /** 下拉联想（输入 ≥1 字符触发，前端做 300ms 防抖） */
-  async suggest(q: string, limit = 8): Promise<SuggestPage> {
-    return (await request.get('/search/suggest', {
-      params: { q, limit }
-    })) as unknown as SuggestPage
   }
 }

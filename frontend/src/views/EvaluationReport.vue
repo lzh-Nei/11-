@@ -86,6 +86,15 @@
 
           <!-- 历史版本链（E-04/E-05）：权限矩阵授予 evaluation:history:view 的角色可见 -->
           <EvaluationHistoryPanel v-if="canViewHistory" :evaluation-id="Number(route.params.id)" />
+
+          <!-- 相似任务推荐：学生=同班其他已发布任务，教师=我发布的其他任务（无推荐整块隐藏） -->
+          <RecommendList
+            v-if="evaluation.taskId"
+            scene="task_detail"
+            :object-id="evaluation.taskId"
+            title="相似任务"
+            :limit="5"
+          />
         </template>
       </template>
     </ScrollArea>
@@ -116,6 +125,7 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 import ScrollArea from '@/components/ui/ScrollArea.vue'
 import ReportDownloadButton from '@/components/business/ReportDownloadButton.vue'
 import EvaluationHistoryPanel from '@/components/business/EvaluationHistoryPanel.vue'
+import RecommendList from '@/components/ui/RecommendList.vue'
 
 const route = useRoute()
 const auth = useAuthStore()
@@ -263,10 +273,6 @@ onBeforeUnmount(() => {
 .meta {
   margin-top: var(--aies-gap-lg);
   --el-card-border-radius: var(--aies-radius-lg);
-}
-.mono {
-  font-family: var(--aies-mono, monospace);
-  font-size: 12.5px;
 }
 .foot-actions {
   margin-top: var(--aies-gap-lg);

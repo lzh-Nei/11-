@@ -21,4 +21,9 @@ public enum EmailScene {
         this.key = key;
         this.label = label;
     }
+
+    /** 对外协议值（login / register / reset），与前端 EmailCodeScene 一致 */
+    public String getKey() {
+        return key;
+    }
 }

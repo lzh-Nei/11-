@@ -1,34 +1,63 @@
 package com.aies.service;
 
+import com.aies.common.RoleCodes;
 import com.aies.common.BusinessException;
+import com.aies.common.RoleCodes;
 import com.aies.common.ErrorCode;
+import com.aies.common.RoleCodes;
 import com.aies.dto.AppealVO;
+import com.aies.common.RoleCodes;
 import com.aies.entity.EvaluationAppeal;
+import com.aies.common.RoleCodes;
 import com.aies.entity.EvaluationResult;
+import com.aies.common.RoleCodes;
 import com.aies.entity.Submission;
+import com.aies.common.RoleCodes;
 import com.aies.entity.Task;
+import com.aies.common.RoleCodes;
 import com.aies.entity.User;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.EvaluationAppealMapper;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.EvaluationResultMapper;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.RbacMapper;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.SubmissionMapper;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.TaskMapper;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.UserMapper;
+import com.aies.common.RoleCodes;
 import com.aies.security.LoginPrincipal;
+import com.aies.common.RoleCodes;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.aies.common.RoleCodes;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.aies.common.RoleCodes;
 import lombok.RequiredArgsConstructor;
+import com.aies.common.RoleCodes;
 import org.springframework.stereotype.Service;
+import com.aies.common.RoleCodes;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.aies.common.RoleCodes;
 import java.time.LocalDateTime;
+import com.aies.common.RoleCodes;
 import java.util.ArrayList;
+import com.aies.common.RoleCodes;
 import java.util.Collections;
+import com.aies.common.RoleCodes;
 import java.util.HashSet;
+import com.aies.common.RoleCodes;
 import java.util.List;
+import com.aies.common.RoleCodes;
 import java.util.Map;
+import com.aies.common.RoleCodes;
 import java.util.Objects;
+import com.aies.common.RoleCodes;
 import java.util.Set;
+import com.aies.common.RoleCodes;
 import java.util.stream.Collectors;
 
 /**
@@ -38,7 +67,6 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class EvaluationAppealService {
 
-    private static final String ROLE_STUDENT = "STUDENT";
     private static final String STATUS_PENDING = "PENDING";
     private static final String STATUS_REJECTED = "REJECTED";
     private static final String STATUS_CANCELED = "CANCELED";
@@ -54,7 +82,7 @@ public class EvaluationAppealService {
 
     @Transactional
     public AppealResult appeal(long evaluationId, String reason, LoginPrincipal principal) {
-        if (!ROLE_STUDENT.equals(principal.role())) {
+        if (!RoleCodes.STUDENT.equals(principal.role())) {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
         EvaluationResult result = evaluationResultMapper.selectById(evaluationId);

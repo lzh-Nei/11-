@@ -140,14 +140,4 @@ onMounted(load)
   color: var(--aies-ink3);
   line-height: 1.7;
 }
-.card-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--aies-gap);
-}
-.pager {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: var(--aies-gap);
-}
 </style>

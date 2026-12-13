@@ -1,36 +1,71 @@
 package com.aies.service;
 
+import com.aies.common.RoleCodes;
 import com.aies.common.BusinessException;
+import com.aies.common.RoleCodes;
 import com.aies.common.ErrorCode;
+import com.aies.common.RoleCodes;
+import com.aies.common.RecommendClassEvictEvent;
+import com.aies.common.RoleCodes;
 import com.aies.dto.TaskCreateRequest;
+import com.aies.common.RoleCodes;
 import com.aies.dto.TaskMetricVO;
+import com.aies.common.RoleCodes;
 import com.aies.dto.TaskOwnerVO;
+import com.aies.common.RoleCodes;
 import com.aies.dto.TaskVO;
+import com.aies.common.RoleCodes;
 import com.aies.entity.EvaluationResult;
+import com.aies.common.RoleCodes;
 import com.aies.entity.Submission;
+import com.aies.common.RoleCodes;
 import com.aies.entity.Task;
+import com.aies.common.RoleCodes;
 import com.aies.entity.TaskMetric;
+import com.aies.common.RoleCodes;
 import com.aies.entity.User;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.EvaluationResultMapper;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.SubmissionMapper;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.TaskMapper;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.TaskMetricMapper;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.UserMapper;
+import com.aies.common.RoleCodes;
 import com.aies.security.LoginPrincipal;
+import com.aies.common.RoleCodes;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.aies.common.RoleCodes;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.aies.common.RoleCodes;
 import lombok.RequiredArgsConstructor;
+import com.aies.common.RoleCodes;
+import org.springframework.context.ApplicationEventPublisher;
+import com.aies.common.RoleCodes;
 import org.springframework.stereotype.Service;
+import com.aies.common.RoleCodes;
 import org.springframework.transaction.annotation.Transactional;
+import com.aies.common.RoleCodes;
 import org.springframework.util.StringUtils;
 
+import com.aies.common.RoleCodes;
 import java.math.BigDecimal;
+import com.aies.common.RoleCodes;
 import java.time.LocalDateTime;
+import com.aies.common.RoleCodes;
 import java.util.HashMap;
+import com.aies.common.RoleCodes;
 import java.util.List;
+import com.aies.common.RoleCodes;
 import java.util.Map;
+import com.aies.common.RoleCodes;
 import java.util.Objects;
+import com.aies.common.RoleCodes;
 import java.util.TreeSet;
+import com.aies.common.RoleCodes;
 import java.util.stream.Collectors;
 
 /**
@@ -46,8 +81,6 @@ public class TaskService {
     private static final String STATUS_DRAFT = "DRAFT";
     private static final String STATUS_PUBLISHED = "PUBLISHED";
     private static final String STATUS_CLOSED = "CLOSED";
-    private static final String ROLE_STUDENT = "STUDENT";
-    private static final String ROLE_TEACHER = "TEACHER";
     /** UC-10：指标权重和必须等于100（双端校验的服务端手段，03-02 §3.3勘误） */
     private static final BigDecimal WEIGHT_SUM_REQUIRED = new BigDecimal("100");
 
@@ -56,6 +89,7 @@ public class TaskService {
     private final UserMapper userMapper;
     private final SubmissionMapper submissionMapper;
     private final EvaluationResultMapper evaluationResultMapper;
+    private final ApplicationEventPublisher eventPublisher;
 
     /**
      * T-01 创建任务（UC-10）：deadline→30006 / 班级归属→40301 / Σ≠100→40001，
@@ -186,12 +220,12 @@ public class TaskService {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
         switch (principal.role()) {
-            case ROLE_TEACHER -> {
+            case RoleCodes.TEACHER -> {
                 if (task.getTeacherId() != principal.userId()) {
                     throw new BusinessException(ErrorCode.NOT_FOUND);
                 }
             }
-            case ROLE_STUDENT -> throw new BusinessException(ErrorCode.NOT_FOUND);
+            case RoleCodes.STUDENT -> throw new BusinessException(ErrorCode.NOT_FOUND);
             default -> {
                 // ADMIN：全局可管理（报表同口径）
             }
@@ -269,12 +303,12 @@ public class TaskService {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
         switch (principal.role()) {
-            case ROLE_TEACHER -> {
+            case RoleCodes.TEACHER -> {
                 if (task.getTeacherId() != principal.userId()) {
                     throw new BusinessException(ErrorCode.NOT_FOUND);
                 }
             }
-            case ROLE_STUDENT -> throw new BusinessException(ErrorCode.NOT_FOUND);
+            case RoleCodes.STUDENT -> throw new BusinessException(ErrorCode.NOT_FOUND);
             default -> {
                 // ADMIN：全局可发布（报表同口径）
             }
@@ -287,6 +321,8 @@ public class TaskService {
         task.setStatus(STATUS_PUBLISHED);
         task.setPublishTime(LocalDateTime.now());
         taskMapper.updateById(task);
+        // 发布后该班学生待办立即多一条候选，按班失效其推荐缓存（AFTER_COMMIT 生效）
+        eventPublisher.publishEvent(new RecommendClassEvictEvent(task.getClassId()));
 
         List<TaskMetric> metrics = taskMetricMapper.selectList(
                 new LambdaQueryWrapper<TaskMetric>()
@@ -297,8 +333,15 @@ public class TaskService {
     }
 
     /** 定时任务入口：关闭已过截止时间的已发布任务，返回更新条数 */
+    @Transactional
     public int closeExpiredTasks(LocalDateTime now) {
-        return taskMapper.closeExpiredPublished(now);
+        // 先取受影响班级再关闭：关闭后这些班的推荐缓存必须失效，否则最多残留一个 TTL
+        List<Long> classIds = taskMapper.selectExpiredPublishedClassIds(now);
+        int closed = taskMapper.closeExpiredPublished(now);
+        if (closed > 0) {
+            classIds.forEach(classId -> eventPublisher.publishEvent(new RecommendClassEvictEvent(classId)));
+        }
+        return closed;
     }
 
     /**
@@ -306,7 +349,7 @@ public class TaskService {
      */
     public TaskVO getById(long taskId, LoginPrincipal principal) {
         Task task = requireVisible(taskId, principal);
-        boolean teacherView = !ROLE_STUDENT.equals(principal.role());
+        boolean teacherView = !RoleCodes.STUDENT.equals(principal.role());
         List<TaskMetric> metrics = taskMetricMapper.selectList(
                 new LambdaQueryWrapper<TaskMetric>()
                         .eq(TaskMetric::getTaskId, taskId)
@@ -383,7 +426,7 @@ public class TaskService {
                              String stage, String submitState, String sortBy, String sortOrder,
                              LoginPrincipal principal) {
         LambdaQueryWrapper<Task> wrapper = new LambdaQueryWrapper<>();
-        if (ROLE_STUDENT.equals(principal.role())) {
+        if (RoleCodes.STUDENT.equals(principal.role())) {
             User user = userMapper.selectById(principal.userId());
             Long myClassId = (user == null) ? null : user.getClassId();
             wrapper.eq(Task::getClassId, myClassId == null ? -1L : myClassId);
@@ -409,7 +452,7 @@ public class TaskService {
                 }
             }
         } else {
-            if (ROLE_TEACHER.equals(principal.role())) {
+            if (RoleCodes.TEACHER.equals(principal.role())) {
                 wrapper.eq(Task::getTeacherId, principal.userId());
             }
             if (classId != null) {
@@ -432,12 +475,12 @@ public class TaskService {
         Page<Task> result = taskMapper.selectPage(Page.of(page, size), wrapper);
 
         Map<Long, List<TaskMetric>> metricMap = groupMetricsByTask(result.getRecords());
-        boolean teacherView = !ROLE_STUDENT.equals(principal.role());
+        boolean teacherView = !RoleCodes.STUDENT.equals(principal.role());
         List<TaskVO> records = result.getRecords().stream()
                 .map(task -> toVO(task, metricMap.getOrDefault(task.getId(), List.of()), teacherView))
                 .toList();
         fillOwnerNames(records);
-        if (ROLE_STUDENT.equals(principal.role())) {
+        if (RoleCodes.STUDENT.equals(principal.role())) {
             fillMySubmissionStatus(records, principal.userId());
         }
         Page<TaskVO> voPage = new Page<>(result.getCurrent(), result.getSize(), result.getTotal());
@@ -461,20 +504,21 @@ public class TaskService {
      * public：submission 域（UC-16）复用同形规则，保证 40400 防探测口径单源。 */
     public Task requireVisible(long taskId, LoginPrincipal principal) {
         Task task = taskMapper.selectById(taskId);
-        // 不存在与无权访问统一40400：学生探测他人任务/未发布任务不泄露存在性
+        // 不存在与无权访问统一40400：学生探测他人任务/未发布任务不泄露存在性。
+        // 已关闭任务对本班学生仍可见（列表本就展示 CLOSED），提交入口由 SubmissionService 的 40002 拦截
         if (task == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
         switch (principal.role()) {
-            case ROLE_STUDENT -> {
+            case RoleCodes.STUDENT -> {
                 User user = userMapper.selectById(principal.userId());
                 boolean sameClass = user != null && user.getClassId() != null
                         && user.getClassId().equals(task.getClassId());
-                if (!sameClass || !STATUS_PUBLISHED.equals(task.getStatus())) {
+                if (!sameClass || STATUS_DRAFT.equals(task.getStatus())) {
                     throw new BusinessException(ErrorCode.NOT_FOUND);
                 }
             }
-            case ROLE_TEACHER -> {
+            case RoleCodes.TEACHER -> {
                 if (task.getTeacherId() != principal.userId()) {
                     throw new BusinessException(ErrorCode.NOT_FOUND);
                 }

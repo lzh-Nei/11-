@@ -638,9 +638,6 @@ onMounted(() => {
   font-size: 12px;
   color: var(--aies-ink3);
 }
-.mono {
-  font-family: var(--aies-mono, monospace);
-}
 .ml {
   margin-left: 6px;
 }

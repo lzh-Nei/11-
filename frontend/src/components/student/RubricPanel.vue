@@ -108,7 +108,8 @@ async function load() {
   error.value = null
   try {
     const result = await taskApi.list(1, 100)
-    tasks.value = result.records
+    // 速查页只服务「提交前对照」：已关闭任务不参与，避免历史任务说明混进选择器
+    tasks.value = result.records.filter((task) => task.status === 'PUBLISHED')
   } catch (e) {
     error.value = apiErrorMessage(e, '评分标准加载失败，请稍后重试')
   } finally {
@@ -120,44 +121,10 @@ onMounted(load)
 </script>
 
 <style scoped>
-.analysis-page {
-  display: flex;
-  flex-direction: column;
-  gap: var(--aies-gap);
-}
-.page-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-.page-head h3 {
-  margin: 0;
-  font-size: 15px;
-  color: var(--aies-ink);
-}
-.page-head p {
-  margin: 4px 0 0;
-  font-size: 12.5px;
-  line-height: 1.7;
-  color: var(--aies-ink3);
-}
 .actions {
   display: flex;
   gap: 8px;
   align-items: center;
-}
-.kpi-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: var(--aies-gap);
-}
-.bar-track {
-  height: 10px;
-  border-radius: 999px;
-  background: var(--aies-paper);
-  overflow: hidden;
 }
 .bar-track i {
   display: block;

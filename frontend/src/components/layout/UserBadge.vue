@@ -3,7 +3,7 @@
     <div class="avatar">{{ initial }}</div>
     <div class="meta">
       <b>{{ auth.me?.realName || auth.me?.username || '用户' }}</b>
-      <span>{{ roleLabel }} · {{ auth.me?.username }}</span>
+      <span>{{ roleLabel(auth.role) }} · {{ auth.me?.username }}</span>
       <span
         class="rt-state"
         :class="{ on: realtimeConnected }"
@@ -20,15 +20,11 @@
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { roleLabel } from '@/constants/admin'
 import { realtimeConnected } from '@/utils/realtime'
 
 const router = useRouter()
 const auth = useAuthStore()
-const roleLabel = computed(() => {
-  if (auth.role === 'ADMIN') return '管理员'
-  if (auth.role === 'TEACHER') return '教师'
-  return '学生'
-})
 const initial = computed(() => (auth.me?.realName || auth.me?.username || 'U').slice(0, 1))
 
 async function onLogout() {

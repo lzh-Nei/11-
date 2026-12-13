@@ -90,6 +90,9 @@ public class MqReplayService {
             throw new BusinessException(ErrorCode.PARAM_ERROR,
                     "该提交已完成评价，请使用教师端重新评价");
         }
+        if (existing != null && PENDING.equals(existing.getStatus())) {
+            throw new BusinessException(ErrorCode.PARAM_ERROR, "该评价正在处理中，请稍后刷新");
+        }
         if (existing == null) {
             existing = new EvaluationResult();
             existing.setSubmissionId(submissionId);
@@ -98,12 +101,25 @@ public class MqReplayService {
             existing.setUpdateTime(LocalDateTime.now());
             evaluationResultMapper.insert(existing);
         } else {
+            // CAS 守卫：以"读到的状态"为条件更新，并发重放只有一个能成功（其余 0 行 → 拒绝）
+            LocalDateTime now = LocalDateTime.now();
+            int updated = evaluationResultMapper.update(null,
+                    new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<EvaluationResult>()
+                            .eq("id", existing.getId())
+                            .eq("status", existing.getStatus())
+                            .set("status", PENDING)
+                            .set("error_code", null)
+                            .setSql("current_version_no = ifnull(current_version_no, 1) + 1")
+                            .set("update_time", now));
+            if (updated == 0) {
+                throw new BusinessException(ErrorCode.PARAM_ERROR, "该评价正在处理或已完成，请稍后刷新");
+            }
+            // 重放按新版本处理：若沿用旧版本号，worker 落评价历史时会与首版撞 uk_eval_version
             existing.setStatus(PENDING);
             existing.setErrorCode(null);
-            existing.setUpdateTime(LocalDateTime.now());
-            if (evaluationResultMapper.updateById(existing) == 0) {
-                throw new BusinessException(ErrorCode.PARAM_ERROR, "评价重放冲突，请刷新后重试");
-            }
+            existing.setCurrentVersionNo(
+                    (existing.getCurrentVersionNo() == null ? 1 : existing.getCurrentVersionNo()) + 1);
+            existing.setUpdateTime(now);
         }
         audit(principal, "REPLAY_EVALUATION", submissionId);
         sendAfterCommit(() -> rabbitTemplate.convertAndSend(RabbitConfig.EVAL_EXCHANGE,

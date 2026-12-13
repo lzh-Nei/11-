@@ -19,6 +19,15 @@ public interface RbacMapper {
             + "WHERE ur.user_id = #{userId}")
     List<String> selectRoleCodes(@Param("userId") Long userId);
 
+    /** 列表批量取角色（避免每行一次查询）：返回 userId/roleCode 两列，服务侧按用户分组 */
+    @Select("<script>"
+            + "SELECT ur.user_id AS userId, r.role_code AS roleCode FROM sys_role r "
+            + "JOIN sys_user_role ur ON ur.role_id = r.id "
+            + "WHERE ur.user_id IN "
+            + "<foreach collection='userIds' item='id' open='(' separator=',' close=')'>#{id}</foreach>"
+            + "</script>")
+    List<java.util.Map<String, Object>> selectRoleCodesByUserIds(@Param("userIds") List<Long> userIds);
+
     @Select("SELECT DISTINCT p.perm_code FROM sys_permission p "
             + "JOIN sys_role_permission rp ON rp.perm_id = p.id "
             + "JOIN sys_user_role ur ON ur.role_id = rp.role_id "

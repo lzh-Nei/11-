@@ -23,7 +23,7 @@
               effect="dark"
               :type="roleTagType"
             >
-              {{ roleName(r) }}
+              {{ roleLabel(r) }}
             </el-tag>
           </el-descriptions-item>
           <el-descriptions-item label="邮箱">{{ auth.me?.email || '未绑定' }}</el-descriptions-item>
@@ -88,6 +88,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { profileApi } from '@/api/profile'
+import { roleLabel } from '@/constants/admin'
 import PageShell from '@/components/ui/PageShell.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import { toast } from '@/utils/toast'
@@ -115,13 +116,6 @@ const errorTip = computed(() => {
   if (!dirty.value) return '资料未发生变化'
   return ''
 })
-
-function roleName(code: string): string {
-  if (code === 'ADMIN') return '管理员'
-  if (code === 'TEACHER') return '教师'
-  if (code === 'STUDENT') return '学生'
-  return code
-}
 
 function maskPhone(phone: string | null | undefined): string {
   if (!phone || phone.length < 7) return '—'

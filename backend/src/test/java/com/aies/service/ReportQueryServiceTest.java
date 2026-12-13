@@ -1,5 +1,6 @@
 package com.aies.service;
 
+import com.aies.common.RedisKeys;
 import com.aies.common.ReportCacheEvictEvent;
 import com.aies.entity.EvaluationResult;
 import com.aies.entity.EvaluationHistory;
@@ -160,7 +161,7 @@ class ReportQueryServiceTest {
     @DisplayName("缓存命中：不触DB直接反序列化返回")
     void cacheHitSkipsDb() throws Exception {
         ReportOverviewDTO cached = ReportOverviewDTO.empty();
-        when(valueOps.get(ReportQueryService.CACHE_PREFIX + "teacher:2"))
+        when(valueOps.get(RedisKeys.reportOverview("teacher", 2L)))
                 .thenReturn(objectMapper.writeValueAsString(cached));
 
         ReportOverviewDTO dto = service.overviewForTeacher(2L);
@@ -200,15 +201,15 @@ class ReportQueryServiceTest {
 
         service.onCacheEvict(new ReportCacheEvictEvent(10L, 3L));
 
-        verify(redis).delete(ReportQueryService.CACHE_PREFIX + "me:3");
-        verify(redis).delete(ReportQueryService.CACHE_PREFIX + "teacher:2");
+        verify(redis).delete(RedisKeys.reportOverview("me", 3L));
+        verify(redis).delete(RedisKeys.reportOverview("teacher", 2L));
     }
 
     @Test
     @DisplayName("refresh：删除对应scope缓存键")
     void refreshDeletesKey() {
-        service.refresh("teacher", 2L);
-        verify(redis).delete(ReportQueryService.CACHE_PREFIX + "teacher:2");
+        service.refreshTeacher(2L);
+        verify(redis).delete(RedisKeys.reportOverview("teacher", 2L));
     }
 
     @Test

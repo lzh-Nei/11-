@@ -117,29 +117,6 @@ onMounted(load)
 </script>
 
 <style scoped>
-.analysis-page {
-  display: flex;
-  flex-direction: column;
-  gap: var(--aies-gap);
-}
-.page-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-.page-head h3 {
-  margin: 0;
-  font-size: 15px;
-  color: var(--aies-ink);
-}
-.page-head p {
-  margin: 4px 0 0;
-  font-size: 12.5px;
-  line-height: 1.7;
-  color: var(--aies-ink3);
-}
 .actions {
   display: flex;
   gap: 8px;
@@ -149,12 +126,6 @@ onMounted(load)
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
   gap: var(--aies-gap);
-}
-.bar-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 4px 0;
 }
 .bar-row {
   display: grid;
@@ -166,25 +137,11 @@ onMounted(load)
   font-size: 12.5px;
   color: var(--aies-ink3);
 }
-.bar-track {
-  height: 10px;
-  border-radius: 999px;
-  background: var(--aies-paper);
-  overflow: hidden;
-}
 .bar-track i {
   display: block;
   height: 100%;
   border-radius: 999px;
   background: var(--aies-brand);
   transition: width var(--aies-t);
-}
-.bar-count {
-  font: 600 12px var(--aies-mono, monospace);
-  color: var(--aies-ink2);
-  text-align: right;
-}
-.dim {
-  color: var(--aies-ink3);
 }
 </style>

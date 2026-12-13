@@ -1,5 +1,6 @@
 package com.aies.service;
 
+import com.aies.common.RedisKeys;
 import com.aies.common.ReportCacheEvictEvent;
 import com.aies.entity.EvaluationHistory;
 import com.aies.entity.EvaluationResult;
@@ -18,6 +19,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.redis.core.Cursor;
+import org.springframework.data.redis.core.ScanOptions;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.event.TransactionPhase;
@@ -32,7 +35,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.function.ToIntFunction;
 import java.util.stream.Collectors;
 
@@ -52,10 +54,14 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class ReportQueryService {
 
-    static final String CACHE_PREFIX = "report:overview:";
+    /** 缓存 scope：教师/本人（键名 report:overview:{scope}:{userId}） */
+    static final String SCOPE_TEACHER = "teacher";
+    static final String SCOPE_ME = "me";
     static final Duration DEFAULT_CACHE_TTL = Duration.ofMinutes(10);
     /** result 计入均分/分布的状态集（FAILED/PENDING 排除） */
     static final List<String> SCORED_STATUS = List.of("AI_DONE", "REVIEWED");
+    /** 全量失效时的 SCAN 单批条数（避免一次性拉全库键） */
+    private static final int SCAN_BATCH = 500;
 
     private final TaskMapper taskMapper;
     private final SubmissionMapper submissionMapper;
@@ -69,7 +75,7 @@ public class ReportQueryService {
 
     /** 教师四图聚合（任教任务范围）。 */
     public ReportOverviewDTO overviewForTeacher(long teacherId) {
-        return cached("teacher:" + teacherId, () -> {
+        return cached(SCOPE_TEACHER, teacherId, () -> {
             List<Task> tasks = taskMapper.selectList(
                     new LambdaQueryWrapper<Task>().eq(Task::getTeacherId, teacherId));
             if (tasks.isEmpty()) {
@@ -86,7 +92,7 @@ public class ReportQueryService {
 
     /** 学生个人四图聚合（仅本人提交，/me 端点设计层消除 studentId 暴露——D-36 双重点赞口径）。 */
     public ReportOverviewDTO overviewForMe(long studentId) {
-        return cached("me:" + studentId, () -> {
+        return cached(SCOPE_ME, studentId, () -> {
             List<Submission> subs = submissionMapper.selectList(
                     new LambdaQueryWrapper<Submission>().eq(Submission::getStudentId, studentId));
             if (subs.isEmpty()) {
@@ -99,19 +105,46 @@ public class ReportQueryService {
         });
     }
 
-    /** 强制刷新（UC-30 对标）：删除 scope 缓存，下次查询重建。 */
-    public void refresh(String scope, long userId) {
-        redis.delete(CACHE_PREFIX + scope + ":" + userId);
+    /** 教师 scope 强制刷新（UC-30 对标）：删除缓存，下次查询重建。 */
+    public void refreshTeacher(long teacherId) {
+        evict(SCOPE_TEACHER, teacherId);
+    }
+
+    /** 学生本人 scope 强制刷新（UC-30 对标）。 */
+    public void refreshMe(long studentId) {
+        evict(SCOPE_ME, studentId);
+    }
+
+    private void evict(String scope, long userId) {
+        redis.delete(RedisKeys.reportOverview(scope, userId));
         log.info("报表缓存已强制失效: scope={} userId={}", scope, userId);
     }
 
-    /** 清空全部报表缓存（系统参数变更后调用） */
+    /**
+     * 清空全部报表缓存（系统参数变更后调用）。
+     *
+     * <p>用 SCAN 游标分批删除：{@code KEYS} 是 O(N) 全库遍历且阻塞单线程 Redis，
+     * 报表缓存键随用户量线性增长时会把整实例卡住。</p>
+     */
     public void evictAll() {
-        Set<String> keys = redis.keys(CACHE_PREFIX + "*");
-        if (keys != null && !keys.isEmpty()) {
-            redis.delete(keys);
+        List<String> batch = new ArrayList<>(SCAN_BATCH);
+        long removed = 0;
+        try (Cursor<String> cursor = redis.scan(ScanOptions.scanOptions()
+                .match(RedisKeys.REPORT_OVERVIEW + "*").count(SCAN_BATCH).build())) {
+            while (cursor.hasNext()) {
+                batch.add(cursor.next());
+                if (batch.size() >= SCAN_BATCH) {
+                    redis.delete(batch);
+                    removed += batch.size();
+                    batch.clear();
+                }
+            }
         }
-        log.info("报表缓存已全量失效: keys={}", keys == null ? 0 : keys.size());
+        if (!batch.isEmpty()) {
+            redis.delete(batch);
+            removed += batch.size();
+        }
+        log.info("报表缓存已全量失效: keys={}", removed);
     }
 
     /**
@@ -123,10 +156,10 @@ public class ReportQueryService {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onCacheEvict(ReportCacheEvictEvent event) {
         try {
-            redis.delete(CACHE_PREFIX + "me:" + event.studentId());
+            redis.delete(RedisKeys.reportOverview(SCOPE_ME, event.studentId()));
             Task task = taskMapper.selectById(event.taskId());
             if (task != null && task.getTeacherId() != null) {
-                redis.delete(CACHE_PREFIX + "teacher:" + task.getTeacherId());
+                redis.delete(RedisKeys.reportOverview(SCOPE_TEACHER, task.getTeacherId()));
             }
             log.info("报表缓存事件失效完成: taskId={} studentId={}", event.taskId(), event.studentId());
         } catch (Exception e) {
@@ -139,8 +172,8 @@ public class ReportQueryService {
         ReportOverviewDTO build();
     }
 
-    private ReportOverviewDTO cached(String keySuffix, DtoBuilder builder) {
-        String key = CACHE_PREFIX + keySuffix;
+    private ReportOverviewDTO cached(String scope, long userId, DtoBuilder builder) {
+        String key = RedisKeys.reportOverview(scope, userId);
         String cached = redis.opsForValue().get(key);
         if (cached != null) {
             try {
@@ -185,24 +218,22 @@ public class ReportQueryService {
                                 .in(EvaluationResult::getSubmissionId, subIds))
                         .stream()
                         .collect(Collectors.toMap(EvaluationResult::getSubmissionId, r -> r, (a, b) -> a));
-        Map<Long, Task> taskMap = tasks.stream()
-                .collect(Collectors.toMap(Task::getId, t -> t));
+        Map<Long, List<Submission>> subsByTask = subs.stream()
+                .filter(s -> s.getTaskId() != null)
+                .collect(Collectors.groupingBy(Submission::getTaskId));
 
         // 图1 任务级统计：submitted=提交记录数；rate=去重提交学生数/应交学生数（无应交=0）
         List<ReportOverviewDTO.TaskStat> taskStats = tasks.stream().map(t -> {
-            List<Submission> taskSubs = subs.stream()
-                    .filter(s -> t.getId().equals(s.getTaskId())).toList();
-            long scored = taskSubs.stream()
-                    .filter(s -> resultMap.containsKey(s.getId())
-                            && SCORED_STATUS.contains(resultMap.get(s.getId()).getStatus()))
-                    .count();
-            BigDecimal avg = scored == 0 ? BigDecimal.ZERO
-                    : taskSubs.stream()
-                            .filter(s -> resultMap.containsKey(s.getId())
-                                    && SCORED_STATUS.contains(resultMap.get(s.getId()).getStatus()))
-                            .map(s -> resultMap.get(s.getId()).getTotalScore())
-                            .reduce(BigDecimal.ZERO, BigDecimal::add)
-                            .divide(BigDecimal.valueOf(scored), 1, RoundingMode.HALF_UP);
+            List<Submission> taskSubs = subsByTask.getOrDefault(t.getId(), List.of());
+            List<BigDecimal> taskScores = taskSubs.stream()
+                    .map(s -> resultMap.get(s.getId()))
+                    .filter(r -> r != null && SCORED_STATUS.contains(r.getStatus())
+                            && r.getTotalScore() != null)
+                    .map(EvaluationResult::getTotalScore)
+                    .toList();
+            BigDecimal avg = taskScores.isEmpty() ? BigDecimal.ZERO
+                    : taskScores.stream().reduce(BigDecimal.ZERO, BigDecimal::add)
+                            .divide(BigDecimal.valueOf(taskScores.size()), 1, RoundingMode.HALF_UP);
             long submittedStudents = taskSubs.stream().map(Submission::getStudentId)
                     .filter(Objects::nonNull).distinct().count();
             int expected = expectedResolver.applyAsInt(t);
@@ -212,7 +243,7 @@ public class ReportQueryService {
                             .divide(BigDecimal.valueOf(expected), 1, RoundingMode.HALF_UP)
                             .min(BigDecimal.valueOf(100));
             return new ReportOverviewDTO.TaskStat(t.getId(), t.getTitle(),
-                    taskSubs.size(), (int) scored, avg, rate);
+                    taskSubs.size(), taskScores.size(), avg, rate);
         }).toList();
 
         // 图2 均分分布（0-59/60-69/70-79/80-89/90-100）

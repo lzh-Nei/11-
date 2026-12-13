@@ -13,6 +13,9 @@
       />
     </div>
 
+    <!-- 规则推荐：本班已发布、本人未提交且临近截止的任务（无推荐时整块隐藏） -->
+    <RecommendList v-if="!embedded" scene="student_home" title="推荐待办" :limit="5" />
+
     <AppSkeleton v-if="loading" :rows="3" :row-height="110" class="mt" />
     <ErrorState v-else-if="error" :message="error" @retry="load" />
     <EmptyState v-else-if="!tasks.length" description="暂无任务——教师发布后这里会亮起来" />
@@ -52,6 +55,7 @@ import { taskApi, type TaskInfo } from '@/api/task'
 import { canSubmitTask, taskStateNote } from '@/utils/taskState'
 import { apiErrorMessage } from '@/utils/error'
 import { openWindow } from '@/utils/window'
+import { track } from '@/utils/track'
 import PageShell from '@/components/ui/PageShell.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import TaskCard from '@/components/ui/TaskCard.vue'
@@ -60,6 +64,7 @@ import AppSkeleton from '@/components/ui/AppSkeleton.vue'
 import ErrorState from '@/components/ui/ErrorState.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import ScrollArea from '@/components/ui/ScrollArea.vue'
+import RecommendList from '@/components/ui/RecommendList.vue'
 
 withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 
@@ -91,7 +96,9 @@ function openSubmissions(): void {
   openWindow('/submissions')
 }
 
+/** 任务卡点击：计入任务浏览行为（推荐与热度信号来源；推荐位自身的曝光/点击由 RecommendList 负责） */
 function openTask(task: TaskInfo): void {
+  track({ eventType: 'TASK_VIEW', scene: 'student_tasks', objectType: 'task', objectId: task.id })
   if (canSubmitTask(task)) {
     openSubmit(task.id)
   } else {
@@ -129,18 +136,8 @@ onMounted(load)
 .mt {
   margin-top: var(--aies-gap);
 }
-.card-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--aies-gap);
-}
 .task-note {
   font-size: 12.5px;
   color: var(--aies-ink3);
-}
-.pager {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: var(--aies-gap);
 }
 </style>

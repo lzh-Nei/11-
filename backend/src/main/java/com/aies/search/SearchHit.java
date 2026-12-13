@@ -6,13 +6,10 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
-import java.util.LinkedHashMap;
-import java.util.Map;
-
 /**
- * 检索命中项（对外契约：id/type/title/snippet/url/score/meta）。
+ * 检索命中项（对外契约：id/type/title/snippet/url/score）。
  *
- * <p>content/ownerId/classId/studentId/status/updatedAt 仅用于 ES 建索引与权限过滤，
+ * <p>content/ownerId/classId/studentId/status 仅供 ES 建索引与可见性过滤使用，
  * 通过 {@link JsonIgnore} 保证不进入 API 响应。</p>
  */
 @Data
@@ -29,17 +26,15 @@ public class SearchHit {
     /** 摘要原文（前端负责高亮） */
     private String snippet;
     private String url;
-    /** 相关性得分（MySQL MATCH 近似 BM25 / ES _score） */
+    /** 相关性得分（ES _score） */
     private double score;
-    /** 展示用元数据（className/taskTitle/studentName/status/totalScore） */
-    @Builder.Default
-    private Map<String, Object> meta = new LinkedHashMap<>();
 
     @JsonIgnore
     private String content;
-    /** 归属教师（教师可见性：本人创建/本人班级） */
+    /** 归属教师（教师可见性：本人创建的任务/其下提交与评价） */
     @JsonIgnore
     private Long ownerId;
+    /** 归属班级（学生可见性：本班已发布任务） */
     @JsonIgnore
     private Long classId;
     /** 归属学生（学生可见性：仅本人提交/评价） */
@@ -47,6 +42,4 @@ public class SearchHit {
     private Long studentId;
     @JsonIgnore
     private String status;
-    @JsonIgnore
-    private String updatedAt;
 }

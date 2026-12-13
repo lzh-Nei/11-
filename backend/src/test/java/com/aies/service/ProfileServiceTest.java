@@ -3,11 +3,9 @@ package com.aies.service;
 import com.aies.common.BusinessException;
 import com.aies.dto.UpdateProfileRequest;
 import com.aies.entity.User;
-import com.aies.mapper.AuditLogMapper;
 import com.aies.mapper.RbacMapper;
 import com.aies.mapper.UserMapper;
 import com.aies.security.LoginPrincipal;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -16,6 +14,7 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -28,7 +27,7 @@ class ProfileServiceTest {
 
     private UserMapper userMapper;
     private RbacMapper rbacMapper;
-    private AuditLogMapper auditLogMapper;
+    private AdminAuditService auditService;
     private ProfileService profileService;
 
     private final LoginPrincipal student = new LoginPrincipal(3L, "jti", "raw", "STUDENT", Long.MAX_VALUE);
@@ -37,8 +36,8 @@ class ProfileServiceTest {
     void setUp() {
         userMapper = mock(UserMapper.class);
         rbacMapper = mock(RbacMapper.class);
-        auditLogMapper = mock(AuditLogMapper.class);
-        profileService = new ProfileService(userMapper, rbacMapper, auditLogMapper, new ObjectMapper());
+        auditService = mock(AdminAuditService.class);
+        profileService = new ProfileService(userMapper, rbacMapper, auditService);
     }
 
     private User user(String realName, String phone) {
@@ -71,7 +70,8 @@ class ProfileServiceTest {
         assertThat(vo.phone()).isEqualTo("13900000003");
         assertThat(vo.permissions()).contains("user:me");
         verify(userMapper).update(any(), any());
-        verify(auditLogMapper).insert(any());
+        verify(auditService).record(eq(student), eq("user"), eq("UPDATE_PROFILE"),
+                eq("user:3"), any());
     }
 
     @Test
@@ -105,7 +105,8 @@ class ProfileServiceTest {
 
         assertThat(vo.phone()).isNull();
         verify(userMapper).update(any(), any());
-        verify(auditLogMapper).insert(any());
+        verify(auditService).record(eq(student), eq("user"), eq("UPDATE_PROFILE"),
+                eq("user:3"), any());
     }
 
     @Test

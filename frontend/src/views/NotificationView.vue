@@ -238,9 +238,4 @@ onMounted(load)
   font-size: 11px;
   color: var(--aies-ink3);
 }
-.pager {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: var(--aies-gap);
-}
 </style>

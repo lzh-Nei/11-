@@ -202,6 +202,12 @@ public class EvaluationService {
             evaluationResultMapper.insert(result);
         } else {
             evaluationResultMapper.updateById(result);
+            // updateById 默认忽略 null：失败后重放成功的旧 error_code 必须显式清掉
+            // 用字符串列名 UpdateWrapper（lambda 版在无表元数据的单测环境不可用）
+            evaluationResultMapper.update(null,
+                    new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<com.aies.entity.EvaluationResult>()
+                            .eq("id", result.getId())
+                            .set("error_code", null));
         }
         com.aies.entity.EvaluationHistory history = new com.aies.entity.EvaluationHistory();
         history.setEvaluationId(result.getId());

@@ -11,11 +11,13 @@ import org.springframework.stereotype.Service;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Set;
 
 /**
  * 截止前站内提醒：对已发布且即将截止的任务，向班级学生各发一条通知。
  *
- * <p>幂等口径：同一接收人 + 类型 DEADLINE + 链接 /tasks/{id}/submit 只提醒一次；
+ * <p>幂等口径：同一接收人 + 类型 DEADLINE + 链接 /tasks/{id}/submit 只提醒一次
+ * （每轮每任务一次批量取回已触达接收人，不按学生逐个查库）；
  * 通知属旁路能力，任何异常只记日志，不影响主业务。</p>
  */
 @Slf4j
@@ -50,9 +52,9 @@ public class DeadlineReminderService {
             String content = "《" + task.getTitle() + "》将于 "
                     + task.getDeadline().format(TIME_FORMAT) + " 截止，请及时提交作业";
             try {
-                List<Long> studentIds = userMapper.selectStudentIdsByClassId(task.getClassId());
-                for (Long studentId : studentIds) {
-                    if (notificationService.exists(studentId, TYPE_DEADLINE, link)) {
+                Set<Long> reminded = notificationService.receiversOf(TYPE_DEADLINE, link);
+                for (Long studentId : userMapper.selectStudentIdsByClassId(task.getClassId())) {
+                    if (reminded.contains(studentId)) {
                         continue;
                     }
                     notificationService.notify(

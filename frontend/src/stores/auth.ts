@@ -1,7 +1,6 @@
 import { defineStore } from 'pinia'
 import { authApi, type LoginResult, type MeInfo } from '@/api/auth'
 import {
-  clearLegacyTokens,
   clearSessionTokens,
   getSessionTokens,
   writeSessionTokens
@@ -54,8 +53,6 @@ export const useAuthStore = defineStore('auth', {
       this.me = null
       this.firstLogin = false
       clearSessionTokens()
-      // 兼容旧版本遗留的全局 token
-      clearLegacyTokens()
     }
   }
 })

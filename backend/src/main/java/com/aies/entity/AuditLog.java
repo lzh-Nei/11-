@@ -8,10 +8,11 @@ import lombok.Data;
 import java.time.LocalDateTime;
 
 /**
- * 审计日志（V4 §7 audit_log，仅追加——S-09不可篡改：应用仅INSERT+SELECT，
- * 无更新/删除方法调用；生产由DBA执行REVOKE UPDATE/DELETE）。
+ * 审计日志（V4 §7 audit_log，仅追加——S-09不可篡改：业务侧仅INSERT+SELECT，
+ * 不提供业务更新/删除；唯一的DELETE是按保留期清理的 AuditRetentionService，
+ * 生产由DBA对业务账号收回UPDATE权限）。
  *
- * <p>W8-M1首用：UC-23重评触发审计（module=evaluation，action=RE_EVALUATE）。</p>
+ * <p>写入统一走 AdminAuditService（JSON明细 + 脱敏 + 降级）。</p>
  */
 @Data
 @TableName("audit_log")

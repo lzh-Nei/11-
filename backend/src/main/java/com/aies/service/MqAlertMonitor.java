@@ -63,6 +63,12 @@ public class MqAlertMonitor {
         }
     }
 
+    /** broker 完全不可达时的告警快照（监控页复用，避免把断开误报成 OK） */
+    public AlertState brokerDown() {
+        List<String> messages = List.of("无法连接消息队列服务");
+        return new AlertState(true, "ERROR", String.join("|", messages), messages);
+    }
+
     /** 基于已获取的队列水位计算告警（管理端快照复用，避免重复查询 broker） */
     public AlertState evaluate(long parseReady, long evalReady, long parseDlq, long evalDlq) {
         List<String> messages = new ArrayList<>();

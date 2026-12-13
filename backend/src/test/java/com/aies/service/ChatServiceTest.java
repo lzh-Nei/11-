@@ -174,8 +174,7 @@ class ChatServiceTest {
         admin.setRealName("系统管理员");
         admin.setStatus(1);
         when(userMapper.selectById(1L)).thenReturn(admin);
-        when(userMapper.selectUserIdsByRoleCode("TEACHER")).thenReturn(List.of(2L));
-        when(userMapper.selectBatchIds(List.of(2L))).thenReturn(List.of(teacher));
+        when(userMapper.selectUsersByRoleCode("TEACHER", 1L)).thenReturn(List.of(teacher));
         when(chatMessageMapper.selectLatestPerPeer(1L)).thenReturn(List.of());
         when(chatMessageMapper.selectUnreadBySender(1L)).thenReturn(List.of());
 
@@ -184,6 +183,32 @@ class ChatServiceTest {
         assertThat(contacts).hasSize(1);
         assertThat(contacts.get(0).userId()).isEqualTo(2L);
         assertThat(contacts.get(0).role()).isEqualTo("TEACHER");
+    }
+
+    /** 教师视角：角色标签来自可达性规则本身，班级学生标 STUDENT、管理员标 ADMIN */
+    @Test
+    void teacherContactsShouldLabelStudentsAndAdmins() {
+        LoginPrincipal teacherPrincipal =
+                new LoginPrincipal(2L, "jti", "raw", "TEACHER", Long.MAX_VALUE);
+        User admin = new User();
+        admin.setId(1L);
+        admin.setRealName("系统管理员");
+        admin.setStatus(1);
+        when(userMapper.selectById(2L)).thenReturn(teacher);
+        when(classMapper.selectList(any(Wrapper.class))).thenReturn(List.of(clazz));
+        when(userMapper.selectList(any(Wrapper.class))).thenReturn(List.of(student));
+        when(userMapper.selectUsersByRoleCode("ADMIN", 2L)).thenReturn(List.of(admin));
+        when(chatMessageMapper.selectLatestPerPeer(2L)).thenReturn(List.of(
+                message(21L, 2L, 3L, "收到", 1, LocalDateTime.now())));
+        when(chatMessageMapper.selectUnreadBySender(2L)).thenReturn(List.of());
+
+        List<ContactVO> contacts = chatService.contacts(teacherPrincipal);
+
+        assertThat(contacts).hasSize(2);
+        assertThat(contacts).filteredOn(item -> item.userId() == 3L)
+                .extracting(ContactVO::role).containsExactly("STUDENT");
+        assertThat(contacts).filteredOn(item -> item.userId() == 1L)
+                .extracting(ContactVO::role).containsExactly("ADMIN");
     }
 
     /** V21：管理员可向任意启用教师发送消息 */
@@ -196,8 +221,7 @@ class ChatServiceTest {
         admin.setRealName("系统管理员");
         admin.setStatus(1);
         when(userMapper.selectById(1L)).thenReturn(admin);
-        when(userMapper.selectUserIdsByRoleCode("TEACHER")).thenReturn(List.of(2L));
-        when(userMapper.selectBatchIds(List.of(2L))).thenReturn(List.of(teacher));
+        when(userMapper.selectUsersByRoleCode("TEACHER", 1L)).thenReturn(List.of(teacher));
         doAnswer(invocation -> {
             ChatMessage inserted = invocation.getArgument(0);
             inserted.setId(101L);

@@ -4,6 +4,7 @@ import com.aies.common.BusinessException;
 import com.aies.common.EmailScene;
 import com.aies.common.ErrorCode;
 import com.aies.common.RateLimiter;
+import com.aies.common.RedisKeys;
 import com.aies.config.AuthProperties;
 import com.aies.dto.EmailCodeSendRequest;
 import com.aies.dto.EmailCodeSendResponse;
@@ -20,6 +21,8 @@ import com.aies.mapper.TaskMapper;
 import com.aies.mapper.UserMapper;
 import com.aies.security.JwtService;
 import com.aies.security.LoginPrincipal;
+import com.aies.security.PermissionCache;
+import com.aies.security.PrincipalUtils;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -44,11 +47,6 @@ public class AuthService {
     /** S-13 找回统一文案（A-09 无论命中与否同形返回） */
     public static final String FORGOT_UNIFORM_MSG = "如该账号存在，重置邮件已发送";
 
-    private static final String LOGIN_FAIL_KEY = "auth:login:fail:";
-    private static final String LOGIN_LOCK_KEY = "auth:login:lock:";
-    private static final String LOGIN_LIMIT_KEY = "auth:limit:login:";
-    private static final String EMAIL_CODE_LIMIT_KEY = "auth:limit:emailcode:";
-    private static final String REGISTER_LIMIT_KEY = "auth:limit:register:";
     private static final int FAIL_LIMIT = 5;
     private static final int LOCK_SECONDS = 900;
     private static final int STATUS_ENABLED = 1;
@@ -63,6 +61,7 @@ public class AuthService {
     private final CaptchaService captchaService;
     private final EmailCodeService emailCodeService;
     private final JwtService jwtService;
+    private final PermissionCache permissionCache;
     private final RateLimiter rateLimiter;
     private final AuthProperties authProperties;
 
@@ -70,7 +69,7 @@ public class AuthService {
      * A-01 账号密码登录：锁定检查 → 限流(10/min/IP) → 图形码(一次性) → BCrypt比对 → 签发AT/RT。
      */
     public LoginResponse login(LoginRequest request, String clientIp) {
-        if (!rateLimiter.tryAcquire(LOGIN_LIMIT_KEY + clientIp, 10, 60)) {
+        if (!rateLimiter.tryAcquire(RedisKeys.loginLimit(clientIp), 10, 60)) {
             throw new BusinessException(ErrorCode.CODE_SEND_TOO_FREQUENT);
         }
         checkNotLocked(request.getUsername());
@@ -94,17 +93,17 @@ public class AuthService {
      * SMTP投递（失败→40004降级）由 EmailCodeService 执行。</p>
      */
     public EmailCodeSendResponse sendEmailCode(EmailCodeSendRequest request, String clientIp) {
-        if (!rateLimiter.tryAcquire(EMAIL_CODE_LIMIT_KEY + clientIp, 5, 60)) {
+        if (!rateLimiter.tryAcquire(RedisKeys.emailCodeLimit(clientIp), 5, 60)) {
             throw new BusinessException(ErrorCode.CODE_SEND_TOO_FREQUENT);
         }
         captchaService.verify(request.getCaptchaId(), request.getCaptchaCode());
 
-        EmailScene scene;
-        try {
-            scene = EmailScene.valueOf(request.getScene().trim().toUpperCase());
-        } catch (IllegalArgumentException | NullPointerException e) {
-            throw new BusinessException(ErrorCode.PARAM_ERROR.getCode(), "scene取值非法");
-        }
+        // 同时接受协议值（login/register/reset）与枚举名（RESET_PASSWORD）：前端历史用枚举名
+        String sceneKey = request.getScene() == null ? "" : request.getScene().trim();
+        EmailScene scene = java.util.Arrays.stream(EmailScene.values())
+                .filter(s -> s.getKey().equalsIgnoreCase(sceneKey) || s.name().equalsIgnoreCase(sceneKey))
+                .findFirst()
+                .orElseThrow(() -> new BusinessException(ErrorCode.PARAM_ERROR.getCode(), "scene取值非法"));
         String username = request.getUsername().trim();
         String email = request.getEmail().trim();
         ensureEmailValid(email);
@@ -129,7 +128,7 @@ public class AuthService {
      * A-07 邮箱验证码登录（UC-42）：限流(10/min/IP) → 锁定检查 → 邮箱码(一次性) → 签发AT/RT。
      */
     public LoginResponse loginByEmail(EmailLoginRequest request, String clientIp) {
-        if (!rateLimiter.tryAcquire(LOGIN_LIMIT_KEY + clientIp, 10, 60)) {
+        if (!rateLimiter.tryAcquire(RedisKeys.loginLimit(clientIp), 10, 60)) {
             throw new BusinessException(ErrorCode.CODE_SEND_TOO_FREQUENT);
         }
         String username = request.getUsername().trim();
@@ -153,7 +152,7 @@ public class AuthService {
      * 低级失败白白消耗用户的一次发送冷却。</p>
      */
     public UserVO register(RegisterRequest request, String clientIp) {
-        if (!rateLimiter.tryAcquire(REGISTER_LIMIT_KEY + clientIp, 10, 60)) {
+        if (!rateLimiter.tryAcquire(RedisKeys.registerLimit(clientIp), 10, 60)) {
             throw new BusinessException(ErrorCode.CODE_SEND_TOO_FREQUENT);
         }
         captchaService.verify(request.getCaptchaId(), request.getCaptchaCode());
@@ -200,7 +199,7 @@ public class AuthService {
      * 无论命中与否由 Controller 以统一文案返回 code=0；重置码不回显（含dev模拟模式）。
      */
     public void forgotPassword(ForgotPasswordRequest request, String clientIp) {
-        if (!rateLimiter.tryAcquire(EMAIL_CODE_LIMIT_KEY + clientIp, 5, 60)) {
+        if (!rateLimiter.tryAcquire(RedisKeys.emailCodeLimit(clientIp), 5, 60)) {
             throw new BusinessException(ErrorCode.CODE_SEND_TOO_FREQUENT);
         }
         captchaService.verify(request.getCaptchaId(), request.getCaptchaCode());
@@ -237,13 +236,13 @@ public class AuthService {
      * 当前登录用户信息（principal 由 JWT 过滤器装配）。
      */
     public UserVO currentUser() {
-        long userId = currentPrincipal().userId();
+        long userId = PrincipalUtils.current().userId();
         User user = userMapper.selectById(userId);
         if (user == null) {
             throw new BusinessException(ErrorCode.UNAUTHORIZED);
         }
         return UserVO.from(user, rbacMapper.selectRoleCodes(userId),
-                rbacMapper.selectPermCodes(userId));
+                permissionCache.load(userId));
     }
 
     /**
@@ -258,8 +257,8 @@ public class AuthService {
      */
     public LoginResponse refresh(String refreshToken) {
         JwtService.TokenPair pair = jwtService.rotateRefreshToken(refreshToken);
-        return new LoginResponse(pair.accessToken(), pair.refreshToken(),
-                jwtService.primaryRole(pair.userId()), isFirstLogin(pair.userId()));
+        return new LoginResponse(pair.accessToken(), pair.refreshToken(), pair.role(),
+                isFirstLogin(pair.userId()));
     }
 
     private LoginResponse doLogin(User user) {
@@ -267,9 +266,9 @@ public class AuthService {
             // UC-01 E1：账号禁用 → 40103
             throw new BusinessException(ErrorCode.ACCOUNT_LOCKED);
         }
-        String role = jwtService.primaryRole(user.getId());
-        JwtService.TokenPair pair = jwtService.issueTokens(user.getId(), role);
-        return new LoginResponse(pair.accessToken(), pair.refreshToken(), role,
+        JwtService.TokenPair pair =
+                jwtService.issueTokens(user.getId(), jwtService.primaryRole(user.getId()));
+        return new LoginResponse(pair.accessToken(), pair.refreshToken(), pair.role(),
                 user.getFirstLogin() != null && user.getFirstLogin() == 1);
     }
 
@@ -290,21 +289,17 @@ public class AuthService {
     /* ===== S-04 登录失败锁定 ===== */
 
     private void checkNotLocked(String username) {
-        if (Boolean.TRUE.equals(redisHasLock(username))) {
+        if (rateLimiter.exists(RedisKeys.loginLock(username))) {
             throw new BusinessException(ErrorCode.ACCOUNT_LOCKED);
         }
     }
 
-    private Boolean redisHasLock(String username) {
-        return rateLimiter.exists(LOGIN_LOCK_KEY + username);
-    }
-
     private void recordLoginFailure(String username) {
-        String failKey = LOGIN_FAIL_KEY + username;
+        String failKey = RedisKeys.loginFail(username);
         Long fails = rateLimiter.increment(failKey, LOCK_SECONDS);
         if (fails != null && fails >= FAIL_LIMIT) {
             // 达5次 → 锁定15分钟（计数键与锁键同步15分钟自然过期）
-            rateLimiter.putWithTtl(LOGIN_LOCK_KEY + username, "1", LOCK_SECONDS);
+            rateLimiter.putWithTtl(RedisKeys.loginLock(username), "1", LOCK_SECONDS);
             rateLimiter.delete(failKey);
         }
     }
@@ -312,14 +307,5 @@ public class AuthService {
     private boolean isFirstLogin(long userId) {
         User user = userMapper.selectById(userId);
         return user != null && user.getFirstLogin() != null && user.getFirstLogin() == 1;
-    }
-
-    private LoginPrincipal currentPrincipal() {
-        var auth = org.springframework.security.core.context.SecurityContextHolder
-                .getContext().getAuthentication();
-        if (auth == null || !(auth.getPrincipal() instanceof LoginPrincipal principal)) {
-            throw new BusinessException(ErrorCode.UNAUTHORIZED);
-        }
-        return principal;
     }
 }

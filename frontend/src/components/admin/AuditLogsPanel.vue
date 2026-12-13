@@ -199,10 +199,7 @@ const ACTION_LABELS: Record<string, string> = {
   HIDE_FILE: '从文件中心移除',
   RE_EVALUATE: '重新评价',
   REPLAY_PARSE: '重放解析',
-  REPLAY_EVALUATION: '重放评价',
-  REPLAY_PARSE_BATCH: '批量重放解析',
-  REPLAY_EVALUATION_BATCH: '批量重放评价',
-  REPLAY_DLQ: '死信队列重放'
+  REPLAY_EVALUATION: '重放评价'
 }
 
 const actionOptions = Object.entries(ACTION_LABELS).map(([value, label]) => ({ value, label }))
@@ -225,10 +222,7 @@ function targetLabel(target: string | null): string {
   if (kind === 'file') return '文件'
   if (kind === 'runtime_log') return '运行日志缓冲'
   if (kind === 'sys_config') return '系统参数'
-  if (kind === 'submission') {
-    return value === 'batch' ? '提交批处理' : `提交 #${value}`
-  }
-  if (kind === 'dlq') return `${value === 'parse' ? '解析' : '评价'}死信队列`
+  if (kind === 'submission') return `提交 #${value}`
   return target
 }
 
@@ -253,7 +247,8 @@ function onSortChange({ prop, order }: { prop: string; order: 'ascending' | 'des
   load()
 }
 
-async function load() {  if (startFilter.value && endFilter.value && startFilter.value > endFilter.value) {
+async function load() {
+  if (startFilter.value && endFilter.value && startFilter.value > endFilter.value) {
     toast.warning('开始时间不能晚于结束时间')
     return
   }

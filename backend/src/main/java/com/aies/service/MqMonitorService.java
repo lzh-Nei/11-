@@ -46,6 +46,9 @@ public class MqMonitorService {
 
     private static final int RECENT_LIMIT = 12;
 
+    /** 评价失败告警窗口（分钟） */
+    private static final int FAIL_ALERT_WINDOW_MIN = 30;
+
     private final RabbitAdmin rabbitAdmin;
     private final SubmissionMapper submissionMapper;
     private final EvaluationResultMapper evaluationResultMapper;
@@ -71,12 +74,32 @@ public class MqMonitorService {
         queues.add(queueInfo("evalDlq", "评价死信队列", RabbitConfig.EVAL_DLQ,
                 RabbitConfig.DLX_EXCHANGE, RabbitConfig.EVAL_DEAD_ROUTING_KEY));
         boolean connected = queues.stream().anyMatch(MqQueueVO::available);
-        MqAlertMonitor.AlertState alert = alertMonitor.evaluate(
-                readyCount(queues, "parse"), readyCount(queues, "eval"),
-                readyCount(queues, "parseDlq"), readyCount(queues, "evalDlq"));
+        // broker 断开时不能被当成「无积压 → OK」：直接升级为 ERROR 告警
+        MqAlertMonitor.AlertState alert = connected
+                ? alertMonitor.evaluate(
+                        readyCount(queues, "parse"), readyCount(queues, "eval"),
+                        readyCount(queues, "parseDlq"), readyCount(queues, "evalDlq"))
+                : alertMonitor.brokerDown();
+        // 队列无积压但评价持续失败（LLM不可达/指标缺失等）时，监控页必须给出告警
+        long recentFailed = recentEvaluationFailures();
+        if (recentFailed > 0) {
+            List<String> messages = new ArrayList<>(alert.messages());
+            messages.add("近" + FAIL_ALERT_WINDOW_MIN + "分钟评价失败 " + recentFailed + " 条");
+            alert = new MqAlertMonitor.AlertState(true,
+                    "ERROR".equals(alert.level()) ? "ERROR" : "WARN",
+                    String.join("|", messages), List.copyOf(messages));
+        }
         return new MqMonitorVO(connected, rabbitHost + ":" + rabbitPort, LocalDateTime.now(),
                 queues, new MqAlertVO(alert.alert(), alert.level(), alert.messages()),
                 stats(), recentEvents());
+    }
+
+    /** 近期评价失败条数：队列侧看不出问题（快速失败消息不进死信），只能从结果表观测 */
+    private long recentEvaluationFailures() {
+        return evaluationResultMapper.selectCount(new LambdaQueryWrapper<EvaluationResult>()
+                .eq(EvaluationResult::getStatus, "FAILED")
+                .ge(EvaluationResult::getUpdateTime,
+                        LocalDateTime.now().minusMinutes(FAIL_ALERT_WINDOW_MIN)));
     }
 
     /** 从已抓取的队列快照取 ready 数，避免为告警重复查询 broker */

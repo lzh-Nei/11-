@@ -48,6 +48,7 @@ class AuthServiceTest {
     private CaptchaService captchaService;
     private EmailCodeService emailCodeService;
     private JwtService jwtService;
+    private com.aies.security.PermissionCache permissionCache;
     private com.aies.common.RateLimiter rateLimiter;
     private AuthService authService;
 
@@ -60,9 +61,11 @@ class AuthServiceTest {
         captchaService = mock(CaptchaService.class);
         emailCodeService = mock(EmailCodeService.class);
         jwtService = mock(JwtService.class);
+        permissionCache = mock(com.aies.security.PermissionCache.class);
         rateLimiter = mock(com.aies.common.RateLimiter.class);
         authService = new AuthService(userMapper, rbacMapper, taskMapper, passwordEncoder,
-                captchaService, emailCodeService, jwtService, rateLimiter, new AuthProperties());
+                captchaService, emailCodeService, jwtService, permissionCache, rateLimiter,
+                new AuthProperties());
         when(rateLimiter.tryAcquire(anyString(), anyInt(), anyInt())).thenReturn(true);
         when(rateLimiter.exists(anyString())).thenReturn(false);
     }
@@ -91,7 +94,7 @@ class AuthServiceTest {
     private void stubTokens() {
         when(jwtService.primaryRole(1L)).thenReturn("STUDENT");
         when(jwtService.issueTokens(1L, "STUDENT"))
-                .thenReturn(new JwtService.TokenPair(1L, "at-token", "rt-token", 7200));
+                .thenReturn(new JwtService.TokenPair(1L, "STUDENT", "at-token", "rt-token"));
     }
 
     /* ==================== A-01 账号密码登录 ==================== */
@@ -442,8 +445,7 @@ class AuthServiceTest {
     @Test
     void refreshRotatesTokenPair() {
         when(jwtService.rotateRefreshToken("rt-old"))
-                .thenReturn(new JwtService.TokenPair(1L, "at-new", "rt-new", 7200));
-        when(jwtService.primaryRole(1L)).thenReturn("TEACHER");
+                .thenReturn(new JwtService.TokenPair(1L, "TEACHER", "at-new", "rt-new"));
         when(userMapper.selectById(1L)).thenReturn(enabledUser());
 
         LoginResponse response = authService.refresh("rt-old");

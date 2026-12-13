@@ -533,10 +533,6 @@ onBeforeUnmount(() => {
   color: var(--aies-danger);
   background: var(--aies-danger-soft);
 }
-.mono {
-  font-family: var(--aies-mono, monospace);
-  font-size: 12.5px;
-}
 .dim {
   font-size: 12px;
   color: var(--aies-ink3);

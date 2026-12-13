@@ -1,35 +1,65 @@
 package com.aies.service;
 
+import com.aies.common.RoleCodes;
 import com.aies.common.BusinessException;
+import com.aies.common.RoleCodes;
 import com.aies.common.ErrorCode;
+import com.aies.common.RoleCodes;
 import com.aies.dto.EvaluationHistoryPageVO;
+import com.aies.common.RoleCodes;
 import com.aies.dto.EvaluationHistoryVO;
+import com.aies.common.RoleCodes;
 import com.aies.dto.EvaluationVO;
+import com.aies.common.RoleCodes;
 import com.aies.entity.EvaluationHistory;
+import com.aies.common.RoleCodes;
 import com.aies.entity.EvaluationResult;
+import com.aies.common.RoleCodes;
 import com.aies.entity.Submission;
+import com.aies.common.RoleCodes;
 import com.aies.entity.Task;
+import com.aies.common.RoleCodes;
 import com.aies.entity.User;
+import com.aies.common.RoleCodes;
 import com.aies.entity.EvaluationAppeal;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.EvaluationAppealMapper;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.EvaluationHistoryMapper;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.EvaluationResultMapper;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.SubmissionMapper;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.TaskMapper;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.UserMapper;
+import com.aies.common.RoleCodes;
 import com.aies.security.LoginPrincipal;
+import com.aies.common.RoleCodes;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.aies.common.RoleCodes;
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.aies.common.RoleCodes;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.aies.common.RoleCodes;
 import lombok.RequiredArgsConstructor;
+import com.aies.common.RoleCodes;
 import lombok.extern.slf4j.Slf4j;
+import com.aies.common.RoleCodes;
 import org.springframework.stereotype.Service;
 
+import com.aies.common.RoleCodes;
 import java.math.BigDecimal;
+import com.aies.common.RoleCodes;
 import java.nio.charset.StandardCharsets;
+import com.aies.common.RoleCodes;
 import java.util.ArrayList;
+import com.aies.common.RoleCodes;
 import java.util.Base64;
+import com.aies.common.RoleCodes;
 import java.util.List;
+import com.aies.common.RoleCodes;
 import java.util.Map;
 
 /**
@@ -45,8 +75,6 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class EvaluationQueryService {
 
-    private static final String ROLE_STUDENT = "STUDENT";
-    private static final String ROLE_TEACHER = "TEACHER";
 
     /** E-04 limit 默认值与边界（UC-25：默认20，1~50越界→30000） */
     static final int DEFAULT_LIMIT = 20;
@@ -68,7 +96,7 @@ public class EvaluationQueryService {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
         Submission submission = submissionMapper.selectById(result.getSubmissionId());
-        if (ROLE_STUDENT.equals(principal.role())
+        if (RoleCodes.STUDENT.equals(principal.role())
                 && (submission == null || submission.getStudentId() == null
                 || principal.userId() != submission.getStudentId())) {
             // IDOR：非本人提交的评价一律40400同形（不区分"不存在/无权"防探测）
@@ -99,7 +127,7 @@ public class EvaluationQueryService {
         vo.setErrorCode(result.getErrorCode());
         vo.setUpdateTime(result.getUpdateTime());
         // 教师视角另含trace_id（E-01响应要点）
-        if (!ROLE_STUDENT.equals(principal.role())) {
+        if (!RoleCodes.STUDENT.equals(principal.role())) {
             vo.setTraceId(result.getTraceId());
         }
         return vo;
@@ -155,7 +183,7 @@ public class EvaluationQueryService {
         vo.setAiComment(row.getAiComment());
         vo.setTeacherComment(row.getTeacherComment());
         // traceId仅教师/管理员视角（学生裁剪，UC-25 A2；教师可跳留痕回放抽屉）
-        if (!ROLE_STUDENT.equals(principal.role())) {
+        if (!RoleCodes.STUDENT.equals(principal.role())) {
             vo.setTraceId(row.getTraceId());
         }
         return vo;
@@ -174,12 +202,12 @@ public class EvaluationQueryService {
         if (submission == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
-        if (ROLE_STUDENT.equals(principal.role())
+        if (RoleCodes.STUDENT.equals(principal.role())
                 && (submission.getStudentId() == null
                 || principal.userId() != submission.getStudentId())) {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
-        if (ROLE_TEACHER.equals(principal.role())) {
+        if (RoleCodes.TEACHER.equals(principal.role())) {
             Task task = taskMapper.selectById(submission.getTaskId());
             boolean owner = task != null && task.getTeacherId() != null
                     && task.getTeacherId() == principal.userId();

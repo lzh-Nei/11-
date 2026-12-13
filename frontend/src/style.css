@@ -12,6 +12,8 @@
   --aies-ink: #1c1917;
   --aies-ink2: #44403c;
   --aies-ink3: #78716c;
+  /* 第四档中性色：hover/分隔等弱强调边界（SearchView / TaskFilterBar 已按此取值） */
+  --aies-ink4: #a8a29e;
   --aies-brand: #b45309;
   --aies-brand-hover: #9a4207;
   --aies-brand-soft: #f7ede6;
@@ -81,4 +83,71 @@ body {
   line-height: 1.6;
   font-family: -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
     'Microsoft YaHei', sans-serif;
+}
+
+/* ══════════ 模块面板共用骨架（WP8：20 个分析/教学/学生面板同构）
+   这些取值原本在 20+ 个 SFC 的 scoped 块里逐份复制且完全一致，集中到全局一份：
+   .analysis-page / .page-head(+h3/p) / .kpi-grid / .bar-list / .bar-track / .bar-count
+   / .pager / .card-list / .dim / .mono。个别面板需要不同取值时仍可在自身 scoped 内覆盖
+   （scoped 选择器带属性后缀，特异性天然高于此处）。 */
+.analysis-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--aies-gap);
+}
+.page-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.page-head h3 {
+  margin: 0;
+  font-size: 15px;
+  color: var(--aies-ink);
+}
+.page-head p {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--aies-ink3);
+}
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--aies-gap);
+}
+.bar-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 4px 0;
+}
+.bar-track {
+  height: 10px;
+  border-radius: 999px;
+  background: var(--aies-paper);
+  overflow: hidden;
+}
+.bar-count {
+  font: 600 12px var(--aies-mono, monospace);
+  color: var(--aies-ink2);
+  text-align: right;
+}
+.pager {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--aies-gap);
+}
+.card-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--aies-gap);
+}
+.dim {
+  color: var(--aies-ink3);
+}
+.mono {
+  font-family: var(--aies-mono, monospace);
 }

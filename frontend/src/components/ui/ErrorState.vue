@@ -36,7 +36,9 @@ const emit = defineEmits<{ retry: [] }>()
   border-radius: 999px;
   background: #dc2626;
   color: #fff;
-  font: 700 15px/28px var(--aies-sans, sans-serif);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 28px;
   text-align: center;
 }
 .err-body {

@@ -1,42 +1,75 @@
 package com.aies.service;
 
+import com.aies.common.RoleCodes;
 import com.aies.common.BusinessException;
+import com.aies.common.RoleCodes;
 import com.aies.common.ErrorCode;
+import com.aies.common.RoleCodes;
 import com.aies.config.RabbitConfig;
+import com.aies.common.RoleCodes;
 import com.aies.dto.EvaluationVO;
+import com.aies.common.RoleCodes;
 import com.aies.dto.ReviewEvaluationRequest;
-import com.aies.entity.AuditLog;
+import com.aies.common.RoleCodes;
 import com.aies.entity.EvaluationAppeal;
+import com.aies.common.RoleCodes;
 import com.aies.entity.EvaluationHistory;
+import com.aies.common.RoleCodes;
 import com.aies.entity.EvaluationResult;
+import com.aies.common.RoleCodes;
 import com.aies.entity.Submission;
+import com.aies.common.RoleCodes;
 import com.aies.entity.Task;
+import com.aies.common.RoleCodes;
 import com.aies.entity.TaskMetric;
-import com.aies.mapper.AuditLogMapper;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.EvaluationAppealMapper;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.EvaluationHistoryMapper;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.EvaluationResultMapper;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.SubmissionMapper;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.TaskMapper;
+import com.aies.common.RoleCodes;
+import com.aies.mapper.UserMapper;
+import com.aies.common.RoleCodes;
 import com.aies.model.EvalMessage;
+import com.aies.common.RoleCodes;
 import com.aies.realtime.RealtimeNotifier;
+import com.aies.common.RoleCodes;
 import com.aies.security.LoginPrincipal;
+import com.aies.common.RoleCodes;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.aies.common.RoleCodes;
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.aies.common.RoleCodes;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.aies.common.RoleCodes;
 import lombok.RequiredArgsConstructor;
+import com.aies.common.RoleCodes;
 import lombok.extern.slf4j.Slf4j;
+import com.aies.common.RoleCodes;
 import org.springframework.amqp.rabbit.connection.CorrelationData;
+import com.aies.common.RoleCodes;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import com.aies.common.RoleCodes;
 import org.springframework.stereotype.Service;
+import com.aies.common.RoleCodes;
 import org.springframework.transaction.annotation.Transactional;
+import com.aies.common.RoleCodes;
 import org.springframework.transaction.support.TransactionSynchronization;
+import com.aies.common.RoleCodes;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import com.aies.common.RoleCodes;
 import java.math.BigDecimal;
+import com.aies.common.RoleCodes;
 import java.time.LocalDateTime;
+import com.aies.common.RoleCodes;
 import java.util.LinkedHashMap;
+import com.aies.common.RoleCodes;
 import java.util.Map;
 
 /**
@@ -63,8 +96,6 @@ public class EvaluationCommandService {
     /** 总分上限（SchemaValidator同口径0~100） */
     static final BigDecimal SCORE_MAX = new BigDecimal("100");
 
-    private static final String ROLE_STUDENT = "STUDENT";
-    private static final String ROLE_TEACHER = "TEACHER";
 
     private final EvaluationResultMapper evaluationResultMapper;
     private final EvaluationHistoryMapper evaluationHistoryMapper;
@@ -72,7 +103,8 @@ public class EvaluationCommandService {
     private final SubmissionMapper submissionMapper;
     private final TaskMapper taskMapper;
     private final TaskService taskService;
-    private final AuditLogMapper auditLogMapper;
+    private final UserMapper userMapper;
+    private final AdminAuditService auditService;
     private final RabbitTemplate rabbitTemplate;
     private final ObjectMapper objectMapper;
     private final org.springframework.context.ApplicationEventPublisher eventPublisher;
@@ -101,10 +133,10 @@ public class EvaluationCommandService {
         if (task == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
-        if (ROLE_TEACHER.equals(principal.role()) && task.getTeacherId() != principal.userId()) {
+        if (RoleCodes.TEACHER.equals(principal.role()) && task.getTeacherId() != principal.userId()) {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
-        if (ROLE_STUDENT.equals(principal.role())) {
+        if (RoleCodes.STUDENT.equals(principal.role())) {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
         if (!"SUCCESS".equals(submission.getParseStatus()) || submission.getParsedTextKey() == null) {
@@ -315,18 +347,10 @@ public class EvaluationCommandService {
 
     /* ==================== 私有：重评支撑 ==================== */
 
-    /** UC-23重评次数审计（audit_log首用，S-09仅追加） */
+    /** UC-23 重评审计（S-09 仅追加）：操作人写 operator_id 列，明细只补提交 id */
     private void auditReEvaluate(long evaluationId, long submissionId, LoginPrincipal principal) {
-        AuditLog audit = new AuditLog();
-        audit.setOperatorId(principal.userId());
-        audit.setModule("evaluation");
-        audit.setAction("RE_EVALUATE");
-        audit.setTarget("evaluation:" + evaluationId);
-        ObjectNode detail = objectMapper.createObjectNode();
-        detail.put("submissionId", submissionId);
-        detail.put("operatorId", principal.userId());
-        audit.setDetail(detail.toString());
-        auditLogMapper.insert(audit);
+        auditService.record(principal, "evaluation", "RE_EVALUATE",
+                "evaluation:" + evaluationId, Map.of("submissionId", submissionId));
     }
 
     /** 事务提交后投递重评消息（与SubmissionService解析链同口径；发送失败留PENDING登记恢复） */
@@ -368,10 +392,10 @@ public class EvaluationCommandService {
         if (submission == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
-        if (ROLE_STUDENT.equals(principal.role())) {
+        if (RoleCodes.STUDENT.equals(principal.role())) {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
-        if (ROLE_TEACHER.equals(principal.role())) {
+        if (RoleCodes.TEACHER.equals(principal.role())) {
             Task task = taskMapper.selectById(submission.getTaskId());
             boolean owner = task != null && task.getTeacherId() != null
                     && task.getTeacherId() == principal.userId();
@@ -412,10 +436,21 @@ public class EvaluationCommandService {
         vo.setMetricScores(metricScores);
         vo.setAiComment(result.getAiComment());
         vo.setAiModel(result.getAiModel());
+        // 复核刚写入 reviewer_id，返回体必须带上审核人姓名，否则前端要等下次查询才有值
+        vo.setReviewerName(reviewerName(result.getReviewerId()));
         vo.setErrorCode(result.getErrorCode());
         vo.setUpdateTime(result.getUpdateTime());
         vo.setTraceId(result.getTraceId());
         return vo;
+    }
+
+    /** AI 阶段无审核人（reviewerId 为空）→ null，不做无谓查库 */
+    private String reviewerName(Long reviewerId) {
+        if (reviewerId == null) {
+            return null;
+        }
+        com.aies.entity.User reviewer = userMapper.selectById(reviewerId);
+        return reviewer == null ? null : reviewer.getRealName();
     }
 
     /** 归属校验产物（result+submission一次装载，避免二次查询） */

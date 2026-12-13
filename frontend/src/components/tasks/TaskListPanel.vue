@@ -180,18 +180,8 @@ onMounted(load)
 .filter {
   margin-bottom: var(--aies-gap);
 }
-.card-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--aies-gap);
-}
 .lock-note {
   font-size: 12.5px;
   color: var(--aies-ink3);
-}
-.pager {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: var(--aies-gap);
 }
 </style>

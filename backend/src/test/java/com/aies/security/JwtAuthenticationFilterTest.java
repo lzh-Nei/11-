@@ -45,6 +45,7 @@ class JwtAuthenticationFilterTest {
     private JwtService jwtService;
     private StringRedisTemplate redis;
     private SetOperations<String, String> setOps;
+    private RbacMapper rbacMapper;
     private JwtAuthenticationFilter filter;
     private MockHttpServletRequest request;
     private MockHttpServletResponse response;
@@ -56,8 +57,9 @@ class JwtAuthenticationFilterTest {
         jwtService = mock(JwtService.class);
         redis = mock(StringRedisTemplate.class);
         setOps = mock(SetOperations.class);
+        rbacMapper = mock(RbacMapper.class);
         lenient().when(redis.opsForSet()).thenReturn(setOps);
-        filter = new JwtAuthenticationFilter(jwtService, redis);
+        filter = new JwtAuthenticationFilter(jwtService, new PermissionCache(rbacMapper, redis));
         request = new MockHttpServletRequest();
         response = new MockHttpServletResponse();
         chain = mock(FilterChain.class);
@@ -97,7 +99,7 @@ class JwtAuthenticationFilterTest {
         when(jwtService.parseAccessToken("raw-token")).thenReturn(principal);
         when(jwtService.isAccessTokenBlacklisted("jti-1")).thenReturn(false);
         when(setOps.members(PERM_KEY)).thenReturn(Set.of());
-        when(jwtService.permissionsOf(3L)).thenReturn(List.of("task:create", "task:submit"));
+        when(rbacMapper.selectPermCodes(3L)).thenReturn(List.of("task:create", "task:submit"));
         request.addHeader("Authorization", "Bearer raw-token");
 
         filter.doFilter(request, response, chain);
@@ -119,7 +121,7 @@ class JwtAuthenticationFilterTest {
         when(jwtService.parseAccessToken("raw-token")).thenReturn(principal);
         when(jwtService.isAccessTokenBlacklisted("jti-1")).thenReturn(false);
         when(setOps.members(PERM_KEY)).thenReturn(Set.of());
-        when(jwtService.permissionsOf(3L)).thenReturn(List.of());
+        when(rbacMapper.selectPermCodes(3L)).thenReturn(List.of());
         request.addHeader("Authorization", "Bearer raw-token");
 
         filter.doFilter(request, response, chain);
@@ -144,7 +146,7 @@ class JwtAuthenticationFilterTest {
 
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
         assertThat(response.getContentAsString()).isEmpty();
-        verify(jwtService, never()).permissionsOf(anyLong());
+        verify(rbacMapper, never()).selectPermCodes(anyLong());
         verify(chain).doFilter(request, response);
     }
 
@@ -170,7 +172,8 @@ class JwtAuthenticationFilterTest {
         String expiredToken = real.issueTokens(3L, "STUDENT").accessToken();
         request.addHeader("Authorization", "Bearer " + expiredToken);
 
-        new JwtAuthenticationFilter(real, mock(StringRedisTemplate.class))
+        new JwtAuthenticationFilter(real,
+                new PermissionCache(mock(RbacMapper.class), mock(StringRedisTemplate.class)))
                 .doFilter(request, response, chain);
 
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
@@ -186,7 +189,8 @@ class JwtAuthenticationFilterTest {
         String forged = token.substring(0, token.length() - 2) + "xx";
         request.addHeader("Authorization", "Bearer " + forged);
 
-        new JwtAuthenticationFilter(real, mock(StringRedisTemplate.class))
+        new JwtAuthenticationFilter(real,
+                new PermissionCache(mock(RbacMapper.class), mock(StringRedisTemplate.class)))
                 .doFilter(request, response, chain);
 
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();

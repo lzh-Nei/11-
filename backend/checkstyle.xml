@@ -11,6 +11,13 @@
         <property name="eachLine" value="true"/>
     </module>
     <module name="NewlineAtEndOfFile"/>
+    <module name="LineLength">
+        <property name="max" value="120"/>
+    </module>
+    <module name="SuppressionSingleFilter">
+        <property name="files" value=".*[\\/]dto[\\/].*"/>
+        <property name="checks" value="JavadocType"/>
+    </module>
 
     <module name="TreeWalker">
         <module name="OuterTypeFilename"/>
@@ -25,6 +32,13 @@
         <module name="ArrayTypeStyle"/>
         <module name="MethodName">
             <property name="format" value="^[a-z][a-zA-Z0-9]*$"/>
+        </module>
+        <module name="JavadocType"/>
+        <module name="MethodLength">
+            <property name="max" value="60"/>
+        </module>
+        <module name="ParameterNumber">
+            <property name="max" value="8"/>
         </module>
     </module>
 </module>

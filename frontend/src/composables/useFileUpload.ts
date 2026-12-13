@@ -3,11 +3,11 @@ import { submissionApi, type SubmissionVO } from '@/api/submission'
 import { toast } from '@/utils/toast'
 
 /** 作业上传白名单与上限（后端 S-07 二次校验兜底） */
-export const ALLOWED_EXT = ['docx', 'pdf'] as const
-export const MAX_BYTES = 20 * 1024 * 1024
+const ALLOWED_EXT = ['docx', 'pdf'] as const
+const MAX_BYTES = 20 * 1024 * 1024
 
 /** 前端预校验：返回错误文案，合法返回 null */
-export function validateFile(raw: File): string | null {
+function validateFile(raw: File): string | null {
   const ext = raw.name.split('.').pop()?.toLowerCase() ?? ''
   if (!(ALLOWED_EXT as readonly string[]).includes(ext)) {
     return '格式不支持（仅 docx/pdf），请转标准格式后重试'

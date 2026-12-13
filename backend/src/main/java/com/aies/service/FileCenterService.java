@@ -1,29 +1,53 @@
 package com.aies.service;
 
+import com.aies.common.RoleCodes;
 import com.aies.common.BusinessException;
+import com.aies.common.RoleCodes;
 import com.aies.common.ErrorCode;
+import com.aies.common.RoleCodes;
 import com.aies.entity.Submission;
+import com.aies.common.RoleCodes;
 import com.aies.entity.SysClass;
+import com.aies.common.RoleCodes;
 import com.aies.entity.User;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.SubmissionMapper;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.SysClassMapper;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.UserMapper;
+import com.aies.common.RoleCodes;
 import com.aies.model.FileMeta;
+import com.aies.common.RoleCodes;
 import com.aies.model.FileMetaVO;
+import com.aies.common.RoleCodes;
 import com.aies.security.LoginPrincipal;
+import com.aies.common.RoleCodes;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.aies.common.RoleCodes;
 import lombok.RequiredArgsConstructor;
+import com.aies.common.RoleCodes;
 import org.springframework.stereotype.Service;
 
+import com.aies.common.RoleCodes;
 import java.io.IOException;
+import com.aies.common.RoleCodes;
 import java.util.ArrayList;
+import com.aies.common.RoleCodes;
 import java.util.HashMap;
+import com.aies.common.RoleCodes;
 import java.util.LinkedHashSet;
+import com.aies.common.RoleCodes;
 import java.util.List;
+import com.aies.common.RoleCodes;
 import java.util.Map;
+import com.aies.common.RoleCodes;
 import java.util.Objects;
+import com.aies.common.RoleCodes;
 import java.util.Set;
+import com.aies.common.RoleCodes;
 import java.util.function.Function;
+import com.aies.common.RoleCodes;
 import java.util.stream.Collectors;
 
 /**
@@ -33,7 +57,6 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class FileCenterService {
 
-    private static final String ROLE_ADMIN = "ADMIN";
 
     private final FileStoreService store;
     private final SubmissionMapper submissionMapper;
@@ -97,7 +120,7 @@ public class FileCenterService {
 
     /** 管理员删除/移除文件：被提交引用的文件软删除，保留原件避免下载链接失效。 */
     public void delete(String id, LoginPrincipal principal) throws IOException {
-        if (!ROLE_ADMIN.equals(principal.role())) {
+        if (!RoleCodes.ADMIN.equals(principal.role())) {
             throw new BusinessException(ErrorCode.FORBIDDEN);
         }
         FileMeta meta = store.getMeta(id);
@@ -116,7 +139,7 @@ public class FileCenterService {
     }
 
     private void requireAdmin(LoginPrincipal principal) {
-        if (!ROLE_ADMIN.equals(principal.role())) {
+        if (!RoleCodes.ADMIN.equals(principal.role())) {
             throw new BusinessException(ErrorCode.FORBIDDEN);
         }
     }

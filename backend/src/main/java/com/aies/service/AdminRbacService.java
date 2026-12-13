@@ -1,65 +1,97 @@
 package com.aies.service;
 
+import com.aies.common.RoleCodes;
 import com.aies.common.BusinessException;
+import com.aies.common.RoleCodes;
 import com.aies.common.ErrorCode;
+import com.aies.common.RoleCodes;
 import com.aies.dto.admin.AdminDtos.AdminPermissionVO;
+import com.aies.common.RoleCodes;
 import com.aies.dto.admin.AdminDtos.AdminRoleVO;
+import com.aies.common.RoleCodes;
 import com.aies.entity.SysPermission;
+import com.aies.common.RoleCodes;
 import com.aies.entity.SysRole;
+import com.aies.common.RoleCodes;
 import com.aies.entity.SysRolePermission;
+import com.aies.common.RoleCodes;
 import com.aies.entity.SysUserRole;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.SysPermissionMapper;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.SysRoleMapper;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.SysRolePermissionMapper;
+import com.aies.common.RoleCodes;
 import com.aies.mapper.SysUserRoleMapper;
+import com.aies.common.RoleCodes;
 import com.aies.security.LoginPrincipal;
+import com.aies.common.RoleCodes;
+import com.aies.security.PermissionCache;
+import com.aies.common.RoleCodes;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.aies.common.RoleCodes;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.redis.core.StringRedisTemplate;
+import com.aies.common.RoleCodes;
 import org.springframework.stereotype.Service;
+import com.aies.common.RoleCodes;
 import org.springframework.transaction.annotation.Transactional;
+import com.aies.common.RoleCodes;
 import org.springframework.util.StringUtils;
 
+import com.aies.common.RoleCodes;
+import java.util.ArrayList;
+import com.aies.common.RoleCodes;
+import java.util.HashMap;
+import com.aies.common.RoleCodes;
 import java.util.LinkedHashMap;
+import com.aies.common.RoleCodes;
 import java.util.List;
+import com.aies.common.RoleCodes;
 import java.util.Map;
+import com.aies.common.RoleCodes;
 import java.util.Set;
+import com.aies.common.RoleCodes;
 import java.util.stream.Collectors;
 
 /**
  * M3 管理端角色权限模块（UC-31/32）：角色矩阵读取与维护。
  *
  * <p>ADMIN 内置角色权限只读（防锁死）；STUDENT/TEACHER 可调整。
- * 变更后删除该角色全部用户的 auth:perm 缓存，实现 UC-32 即时生效（30min TTL 兜底）。</p>
+ * 变更后通过 {@link PermissionCache} 删除该角色全部用户的 auth:perm 缓存，实现 UC-32 即时生效。</p>
  */
 @Service
 @RequiredArgsConstructor
 public class AdminRbacService {
 
-    private static final String AUTH_PERM_PREFIX = "auth:perm:";
-    private static final String ROLE_ADMIN = "ADMIN";
 
     private final SysRoleMapper roleMapper;
     private final SysPermissionMapper permissionMapper;
     private final SysRolePermissionMapper rolePermMapper;
     private final SysUserRoleMapper userRoleMapper;
-    private final StringRedisTemplate redis;
+    private final PermissionCache permissionCache;
     private final AdminAuditService auditService;
 
-    /** 角色列表（含权限矩阵与用户数） */
+    /** 角色列表（含权限矩阵与用户数）：三次批量查询后在内存装配，避免按角色逐条回表 */
     public List<AdminRoleVO> roles() {
-        List<SysPermission> permissions = permissionMapper.selectList(null);
-        Map<Long, String> codeById = permissions.stream()
-                .collect(Collectors.toMap(SysPermission::getId, SysPermission::getPermCode));
-        return roleMapper.selectList(new LambdaQueryWrapper<SysRole>().orderByAsc(SysRole::getId)).stream()
-                .map(role -> {
-                    List<String> permCodes = permIdsOf(role.getId()).stream()
-                            .map(codeById::get).filter(java.util.Objects::nonNull).sorted().toList();
-                    long userCount = userRoleMapper.selectCount(new LambdaQueryWrapper<SysUserRole>()
-                            .eq(SysUserRole::getRoleId, role.getId()));
-                    return new AdminRoleVO(role.getId(), role.getRoleCode(), role.getRoleName(),
-                            role.getBuiltIn(), userCount, permCodes);
-                })
+        List<SysRole> roles = roleMapper.selectList(
+                new LambdaQueryWrapper<SysRole>().orderByAsc(SysRole::getId));
+        Map<Long, String> codeById = permCodeById();
+        Map<Long, List<String>> permCodesByRole = new HashMap<>();
+        for (SysRolePermission relation : rolePermMapper.selectList(null)) {
+            String code = codeById.get(relation.getPermId());
+            if (code != null) {
+                permCodesByRole.computeIfAbsent(relation.getRoleId(), key -> new ArrayList<>()).add(code);
+            }
+        }
+        Map<Long, Long> userCountByRole = new HashMap<>();
+        for (SysUserRole relation : userRoleMapper.selectList(null)) {
+            userCountByRole.merge(relation.getRoleId(), 1L, Long::sum);
+        }
+        return roles.stream()
+                .map(role -> new AdminRoleVO(role.getId(), role.getRoleCode(), role.getRoleName(),
+                        role.getBuiltIn(), userCountByRole.getOrDefault(role.getId(), 0L),
+                        permCodesByRole.getOrDefault(role.getId(), List.of()).stream().sorted().toList()))
                 .toList();
     }
 
@@ -79,23 +111,24 @@ public class AdminRbacService {
         if (role == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "角色不存在");
         }
-        if (ROLE_ADMIN.equals(role.getRoleCode())) {
+        if (RoleCodes.ADMIN.equals(role.getRoleCode())) {
             throw new BusinessException(ErrorCode.PARAM_ERROR, "内置管理员角色权限受保护（防锁死）");
         }
         List<String> codes = permCodes.stream().filter(StringUtils::hasText)
                 .map(String::trim).distinct().toList();
-        List<SysPermission> permissions = permissionMapper.selectList(new LambdaQueryWrapper<SysPermission>()
-                .in(SysPermission::getPermCode, codes));
+        List<SysPermission> permissions = codes.isEmpty() ? List.of()
+                : permissionMapper.selectList(new LambdaQueryWrapper<SysPermission>()
+                        .in(SysPermission::getPermCode, codes));
         Set<String> found = permissions.stream().map(SysPermission::getPermCode).collect(Collectors.toSet());
         List<String> missing = codes.stream().filter(code -> !found.contains(code)).toList();
         if (!missing.isEmpty()) {
             throw new BusinessException(ErrorCode.PARAM_ERROR,
                     "权限点不存在：" + String.join(",", missing));
         }
+        Map<Long, String> codeById = permCodeById();
         List<String> before = permIdsOf(roleId).stream()
-                .map(id -> permissionMapper.selectById(id))
+                .map(codeById::get)
                 .filter(java.util.Objects::nonNull)
-                .map(SysPermission::getPermCode)
                 .sorted().toList();
 
         rolePermMapper.delete(new LambdaQueryWrapper<SysRolePermission>()
@@ -106,7 +139,7 @@ public class AdminRbacService {
             relation.setPermId(permission.getId());
             rolePermMapper.insert(relation);
         }
-        evictRoleUserPermissions(roleId);
+        permissionCache.evict(userIdsOf(roleId));
 
         Map<String, Object> detail = new LinkedHashMap<>();
         detail.put("roleCode", role.getRoleCode());
@@ -116,18 +149,20 @@ public class AdminRbacService {
                 "role:" + role.getRoleCode(), detail);
     }
 
+    private Map<Long, String> permCodeById() {
+        return permissionMapper.selectList(null).stream()
+                .collect(Collectors.toMap(SysPermission::getId, SysPermission::getPermCode));
+    }
+
     private List<Long> permIdsOf(long roleId) {
         return rolePermMapper.selectList(new LambdaQueryWrapper<SysRolePermission>()
                         .eq(SysRolePermission::getRoleId, roleId))
                 .stream().map(SysRolePermission::getPermId).toList();
     }
 
-    private void evictRoleUserPermissions(long roleId) {
-        List<Long> userIds = userRoleMapper.selectList(new LambdaQueryWrapper<SysUserRole>()
+    private List<Long> userIdsOf(long roleId) {
+        return userRoleMapper.selectList(new LambdaQueryWrapper<SysUserRole>()
                         .eq(SysUserRole::getRoleId, roleId))
                 .stream().map(SysUserRole::getUserId).toList();
-        if (!userIds.isEmpty()) {
-            redis.delete(userIds.stream().map(id -> AUTH_PERM_PREFIX + id).toList());
-        }
     }
 }

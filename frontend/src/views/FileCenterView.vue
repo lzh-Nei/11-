@@ -90,7 +90,6 @@
                 下载
               </el-button>
               <el-button
-                v-if="isAdmin"
                 size="small"
                 type="danger"
                 plain
@@ -117,7 +116,6 @@ import { useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import { fileApi, type FileMeta } from '@/api/file'
 import { downloadApi } from '@/api/download'
-import { useAuthStore } from '@/stores/auth'
 import { formatBytes, formatDateTime, formatRelative } from '@/utils/format'
 import { saveBlob } from '@/utils/file'
 import { toast } from '@/utils/toast'
@@ -126,8 +124,6 @@ import PageHeader from '@/components/ui/PageHeader.vue'
 import DataTableShell from '@/components/ui/DataTableShell.vue'
 
 const router = useRouter()
-const auth = useAuthStore()
-const isAdmin = computed(() => auth.role === 'ADMIN')
 
 const loading = ref(false)
 const error = ref<string | null>(null)
@@ -303,23 +299,10 @@ onMounted(load)
   color: var(--aies-ink);
   font-weight: 500;
 }
-.mono {
-  font-family: var(--aies-mono, monospace);
-}
-.dim {
-  color: var(--aies-ink3);
-}
 .foot-note {
   margin-top: var(--aies-gap);
   font-size: 12px;
   color: var(--aies-ink3);
   line-height: 1.7;
-}
-.foot-note code {
-  font-family: var(--aies-mono, monospace);
-  background: var(--aies-paper);
-  border: 1px solid var(--aies-border);
-  border-radius: 4px;
-  padding: 1px 5px;
 }
 </style>

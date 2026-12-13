@@ -1,5 +1,6 @@
 package com.aies.service;
 
+import com.aies.common.RedisKeys;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -22,7 +23,6 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class MqProcessingGuard {
 
-    private static final String PREFIX = "aies:mq:lock:";
     private static final DefaultRedisScript<Long> UNLOCK_SCRIPT = new DefaultRedisScript<>(
             "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",
             Long.class);
@@ -33,7 +33,8 @@ public class MqProcessingGuard {
     public String tryLock(String key, Duration ttl) {
         String token = UUID.randomUUID().toString();
         try {
-            Boolean acquired = redisTemplate.opsForValue().setIfAbsent(PREFIX + key, token, ttl);
+            Boolean acquired = redisTemplate.opsForValue()
+                    .setIfAbsent(RedisKeys.mqLock(key), token, ttl);
             return Boolean.TRUE.equals(acquired) ? token : null;
         } catch (RuntimeException e) {
             // Redis 故障不阻断消费：降级无锁执行，保证可用性优先
@@ -48,7 +49,7 @@ public class MqProcessingGuard {
             return;
         }
         try {
-            redisTemplate.execute(UNLOCK_SCRIPT, List.of(PREFIX + key), token);
+            redisTemplate.execute(UNLOCK_SCRIPT, List.of(RedisKeys.mqLock(key)), token);
         } catch (RuntimeException e) {
             log.warn("MQ处理锁释放失败(TTL将自动过期): key={} err={}", key, e.getMessage());
         }

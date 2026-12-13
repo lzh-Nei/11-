@@ -32,16 +32,6 @@ export function clearSessionTokens(): void {
   sessionStorage.removeItem(RT_KEY)
 }
 
-/** 清理旧版本 localStorage 中的全局 token，避免遗留登录态被新标签页复用 */
-export function clearLegacyTokens(): void {
-  try {
-    localStorage.removeItem(AT_KEY)
-    localStorage.removeItem(RT_KEY)
-  } catch {
-    // 隐私模式/禁用 localStorage 时忽略
-  }
-}
-
 function newNonce(): string {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
     return crypto.randomUUID()

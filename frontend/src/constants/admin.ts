@@ -30,17 +30,8 @@ export const PERM_MODULE_LABEL: Record<string, string> = {
   mq: '消息队列'
 }
 
-export const AUDIT_MODULES = [
-  'auth',
-  'user',
-  'task',
-  'submission',
-  'evaluation',
-  'report',
-  'chat',
-  'system',
-  'mq'
-]
+/** 审计日志实际写入的模块（与后端 AdminAuditService.record 的调用方一一对应） */
+export const AUDIT_MODULES = ['user', 'evaluation', 'system', 'mq']
 
 export function roleLabel(code: string | null | undefined): string {
   if (!code) return '—'

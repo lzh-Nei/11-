@@ -8,7 +8,6 @@ import com.aies.entity.EvaluationResult;
 import com.aies.entity.Submission;
 import com.aies.entity.Task;
 import com.aies.entity.TaskMetric;
-import com.aies.mapper.AuditLogMapper;
 import com.aies.mapper.EvaluationAppealMapper;
 import com.aies.mapper.EvaluationHistoryMapper;
 import com.aies.mapper.EvaluationResultMapper;
@@ -49,7 +48,7 @@ class EvaluationCommandServiceTest {
     private SubmissionMapper submissionMapper;
     private TaskMapper taskMapper;
     private TaskService taskService;
-    private AuditLogMapper auditLogMapper;
+    private AdminAuditService auditService;
     private RabbitTemplate rabbitTemplate;
     private EvaluationCommandService service;
 
@@ -61,11 +60,12 @@ class EvaluationCommandServiceTest {
         submissionMapper = mock(SubmissionMapper.class);
         taskMapper = mock(TaskMapper.class);
         taskService = mock(TaskService.class);
-        auditLogMapper = mock(AuditLogMapper.class);
+        auditService = mock(AdminAuditService.class);
         rabbitTemplate = mock(RabbitTemplate.class);
         service = new EvaluationCommandService(evaluationResultMapper, evaluationHistoryMapper,
                 mock(EvaluationAppealMapper.class), submissionMapper, taskMapper, taskService,
-                auditLogMapper, rabbitTemplate, new ObjectMapper(),
+                mock(com.aies.mapper.UserMapper.class),
+                auditService, rabbitTemplate, new ObjectMapper(),
                 mock(org.springframework.context.ApplicationEventPublisher.class),
                 mock(com.aies.realtime.RealtimeNotifier.class));
     }
@@ -338,7 +338,8 @@ class EvaluationCommandServiceTest {
         assertThat(captor.getValue().getCurrentVersionNo()).isEqualTo(3);
         verify(rabbitTemplate).convertAndSend(eq("aies.eval.exchange"), eq("eval.submit"),
                 any(EvalMessage.class), any(CorrelationData.class));
-        verify(auditLogMapper).insert(any(com.aies.entity.AuditLog.class));
+        verify(auditService).record(any(LoginPrincipal.class), eq("evaluation"),
+                eq("RE_EVALUATE"), eq("evaluation:7"), any());
     }
 
     /** 重评FAILED：版本原样保留（无history行，重评成功写v1）+ PENDING + MQ */
@@ -399,19 +400,18 @@ class EvaluationCommandServiceTest {
 
     /** 审计行内容：module=evaluation/action=RE_EVALUATE/target=evaluation:{id}（spec决策8） */
     @Test
+    @SuppressWarnings("unchecked")
     void reEvaluateAuditRowCarriesTargetAndOperator() {
         stubReviewChain("REVIEWED", 2, 2L);
 
         service.reEvaluate(7L, principal(2L, "TEACHER"));
 
-        ArgumentCaptor<com.aies.entity.AuditLog> captor = ArgumentCaptor.forClass(com.aies.entity.AuditLog.class);
-        verify(auditLogMapper).insert(captor.capture());
-        com.aies.entity.AuditLog audit = captor.getValue();
-        assertThat(audit.getModule()).isEqualTo("evaluation");
-        assertThat(audit.getAction()).isEqualTo("RE_EVALUATE");
-        assertThat(audit.getTarget()).isEqualTo("evaluation:7");
-        assertThat(audit.getOperatorId()).isEqualTo(2L);
-        assertThat(audit.getDetail()).contains("\"submissionId\":5");
+        ArgumentCaptor<LoginPrincipal> operatorCaptor = ArgumentCaptor.forClass(LoginPrincipal.class);
+        ArgumentCaptor<Map<String, Object>> detailCaptor = ArgumentCaptor.forClass(Map.class);
+        verify(auditService).record(operatorCaptor.capture(), eq("evaluation"),
+                eq("RE_EVALUATE"), eq("evaluation:7"), detailCaptor.capture());
+        assertThat(operatorCaptor.getValue().userId()).isEqualTo(2L);
+        assertThat(detailCaptor.getValue()).containsEntry("submissionId", 5L);
     }
 
     /** 不存在的评价→40400（review入口同形） */

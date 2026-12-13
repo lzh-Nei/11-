@@ -7,7 +7,7 @@
         <div class="logo">AI</div>
         <div>
           <h1>教学 AI 评价数据大屏</h1>
-          <p>{{ roleLabel }} · {{ auth.me?.realName || auth.me?.username }} · 实时总览</p>
+          <p>{{ roleLabel(auth.role) }} · {{ auth.me?.realName || auth.me?.username }} · 实时总览</p>
         </div>
       </div>
       <div class="head-right">
@@ -21,6 +21,7 @@
     </header>
 
     <div v-if="error" class="error-bar">{{ error }}</div>
+    <div v-else-if="loading && !lastUpdated" class="loading-bar">数据加载中…</div>
 
     <section class="kpis">
       <div v-for="item in kpis" :key="item.label" class="kpi">
@@ -111,7 +112,7 @@
             <div class="row-right">
               <em>{{ row.totalScore ?? '—' }}</em>
               <span :class="['tag', row.status === 'REVIEWED' ? 'ok' : 'info']">
-                {{ evalStatusLabel[row.status] ?? row.status }}
+                {{ statusMeta(row.status).label }}
               </span>
             </div>
           </li>
@@ -158,11 +159,12 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
-import { adminApi, type AdminEvaluation } from '@/api/admin'
+import { adminApi, type AdminEvaluation, type AdminSystemConfig } from '@/api/admin'
 import { reportApi, type ReportOverview } from '@/api/report'
 import { taskApi, type TaskInfo } from '@/api/task'
 import { onRealtimeEvent, realtimeConnected, type RealtimeEvent } from '@/utils/realtime'
 import { statusMeta } from '@/constants/status'
+import { roleLabel } from '@/constants/admin'
 import { apiErrorMessage } from '@/utils/error'
 import DimensionRadar from '@/components/ui/DimensionRadar.vue'
 
@@ -173,19 +175,15 @@ const auth = useAuthStore()
 const router = useRouter()
 
 const error = ref<string | null>(null)
+const loading = ref(true)
 const lastUpdated = ref('')
 const clock = ref('')
 const overview = ref<ReportOverview | null>(null)
 const tasks = ref<TaskInfo[]>([])
-const adminCounts = ref<{ users: number; classes: number; submissions: number; evaluations: number } | null>(null)
+const adminCounts = ref<AdminSystemConfig['counts'] | null>(null)
 const adminEvaluations = ref<AdminEvaluation[]>([])
 
 const isAdmin = computed(() => auth.role === 'ADMIN')
-const roleLabel = computed(() => {
-  if (auth.role === 'ADMIN') return '系统管理员'
-  if (auth.role === 'TEACHER') return '教师'
-  return '学生'
-})
 
 /* ---------- KPI ---------- */
 const kpis = computed(() => {
@@ -256,19 +254,12 @@ const scoreBars = computed<BarItem[]>(() => {
   )
 })
 
-const evalStatusLabel: Record<string, string> = {
-  AI_DONE: 'AI已出分',
-  REVIEWED: '已复核',
-  PENDING: '评价中',
-  FAILED: '评价失败'
-}
-
 const statusBars = computed<BarItem[]>(() => {
   const map = new Map<string, number>()
   adminEvaluations.value.forEach((row) => map.set(row.status, (map.get(row.status) ?? 0) + 1))
   return withPercent(
     [...map.entries()].map(([key, count]) => ({
-      label: evalStatusLabel[key] ?? statusMeta(key).label,
+      label: statusMeta(key).label,
       count
     }))
   )
@@ -381,6 +372,7 @@ let unsubscribe: (() => void) | undefined
 
 async function load() {
   error.value = null
+  loading.value = true
   try {
     if (isAdmin.value) {
       const [config, evaluations] = await Promise.all([
@@ -400,6 +392,8 @@ async function load() {
     lastUpdated.value = new Date().toLocaleString('zh-CN', { hour12: false })
   } catch (e) {
     error.value = apiErrorMessage(e, '大屏数据加载失败，请稍后重试')
+  } finally {
+    loading.value = false
   }
 }
 
@@ -526,6 +520,14 @@ h1 {
   color: #fecaca;
   background: rgba(185, 28, 28, 0.22);
   border: 1px solid rgba(248, 113, 113, 0.35);
+}
+.loading-bar {
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  color: #7dd3fc;
+  background: rgba(14, 165, 233, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.28);
 }
 .kpis {
   display: grid;

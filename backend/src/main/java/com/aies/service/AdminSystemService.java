@@ -11,14 +11,12 @@ import com.aies.entity.LlmConfig;
 import com.aies.entity.PromptTemplate;
 import com.aies.entity.User;
 import com.aies.mapper.AuditLogMapper;
-import com.aies.mapper.EvaluationResultMapper;
 import com.aies.mapper.GoldenDatasetMapper;
 import com.aies.mapper.LlmConfigMapper;
 import com.aies.mapper.PromptTemplateMapper;
-import com.aies.mapper.SubmissionMapper;
-import com.aies.mapper.SysClassMapper;
-import com.aies.mapper.TaskMapper;
+import com.aies.mapper.StatsMapper;
 import com.aies.mapper.UserMapper;
+import com.aies.model.CountsRow;
 import com.aies.security.LoginPrincipal;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -45,10 +43,7 @@ public class AdminSystemService {
 
     private final AuthProperties authProperties;
     private final UserMapper userMapper;
-    private final SysClassMapper classMapper;
-    private final TaskMapper taskMapper;
-    private final SubmissionMapper submissionMapper;
-    private final EvaluationResultMapper evaluationResultMapper;
+    private final StatsMapper statsMapper;
     private final LlmConfigMapper llmConfigMapper;
     private final PromptTemplateMapper promptTemplateMapper;
     private final GoldenDatasetMapper goldenDatasetMapper;
@@ -61,12 +56,9 @@ public class AdminSystemService {
     private String smtpHost;
 
     public SystemConfigVO config() {
-        CountsVO counts = new CountsVO(
-                userMapper.selectCount(null),
-                classMapper.selectCount(null),
-                taskMapper.selectCount(null),
-                submissionMapper.selectCount(null),
-                evaluationResultMapper.selectCount(null));
+        CountsRow c = statsMapper.selectSystemCounts();
+        CountsVO counts = new CountsVO(c.getUsers(), c.getClasses(), c.getTasks(),
+                c.getSubmissions(), c.getEvaluations());
 
         AuthProperties.Captcha captcha = authProperties.getCaptcha();
         AuthProperties.Email email = authProperties.getEmail();
@@ -101,12 +93,11 @@ public class AdminSystemService {
                 new java.util.LinkedHashMap<>(values));
     }
 
-    /** 审计日志分页（模块/动作/关键字/操作人/时间窗筛选；operator 名称回填） */
-    public Page<AuditLogVO> auditLogs(long page, long size, AuditLogFilter filter) {
-        return auditLogs(page, size, filter, null, null);
-    }
-
-    /** 列表排序：sortBy 仅接受白名单字段，非法值退回默认（ID 倒序） */
+    /**
+     * 审计日志分页（模块/动作/关键字/操作人/时间窗筛选；operator 名称回填）。
+     *
+     * <p>排序：sortBy 仅接受白名单字段，非法值退回默认（ID 倒序）。</p>
+     */
     public Page<AuditLogVO> auditLogs(long page, long size, AuditLogFilter filter,
                                       String sortBy, String sortOrder) {
         LambdaQueryWrapper<AuditLog> wrapper = new LambdaQueryWrapper<>();
