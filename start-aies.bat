@@ -2,8 +2,6 @@
 chcp 65001 >nul
 echo === AIES local dev environment ===
 set REDIS_HOME=C:\aies-runtime\redis
-set ERLANG_HOME=C:\aies-runtime\erlang
-set RABBIT_HOME=C:\aies-runtime\rabbitmq\rabbitmq_server-3.13.7
 
 "%REDIS_HOME%\redis-cli.exe" -h 127.0.0.1 -p 6379 ping >nul 2>&1
 if errorlevel 1 (
@@ -13,12 +11,12 @@ if errorlevel 1 (
   echo Redis is already running.
 )
 
-netstat -ano | findstr ":5672" | findstr "LISTENING" >nul 2>&1
+netstat -ano | findstr ":9092" | findstr "LISTENING" >nul 2>&1
 if errorlevel 1 (
-  echo Starting RabbitMQ ...
-  start "AIES-RabbitMQ" /min cmd /c ""%RABBIT_HOME%\sbin\rabbitmq-server.bat""
+  echo Starting Kafka ...
+  start "AIES-Kafka" /min cmd /c ""%~dp0start-kafka.bat""
 ) else (
-  echo RabbitMQ is already running.
+  echo Kafka is already running.
 )
 
 cd /d "%~dp0frontend"
