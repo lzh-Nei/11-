@@ -5,7 +5,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.support.Acknowledgment;
 import org.springframework.stereotype.Component;
@@ -17,17 +16,16 @@ import java.time.Duration;
  *
  * <p><b>Redis × Kafka 联动（答辩重点）：</b>Kafka 只保证"至少一次投递"，重复消费由
  * {@link MqProcessingGuard}（setIfAbsent 单飞锁 + Lua 比对 token 解锁）在 Redis 侧兜底；
- * 消费明细再写回 Redis 账本供接口查询。这复用了项目里 RabbitMQ 消费链的同一套幂等组件，
+ * 消费明细再写回 Redis 账本供接口查询。这复用了命令 Worker 的同一套幂等组件，
  * 说明 Redis 不只是缓存，还是分布式协调部件。</p>
  *
  * <p>失败不 ack → DefaultErrorHandler 固定退避重试 2 次 → 仍失败进死信主题
- * aies.submission.events.dlt，与 RabbitMQ 的 DLQ 思路一致但机制不同（Kafka 无原生 DLQ，
+ * aies.submission.events.dlt，与命令链的死信主题机制一致（Kafka 无原生 DLQ，
  * 由 DeadLetterPublishingRecoverer 实现）。</p>
  */
 @Slf4j
 @Component
 @RequiredArgsConstructor
-@ConditionalOnProperty(prefix = "aies.kafka", name = "enabled", havingValue = "true")
 public class KafkaEventConsumer {
 
     private final MqProcessingGuard processingGuard;
