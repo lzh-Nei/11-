@@ -44,34 +44,54 @@ public class SchemaValidator {
     }
 
     public ValidationResult validate(String rawResponse, Map<String, BigDecimal> weightCaps) {
+        try {
+            JsonNode root = parseRoot(rawResponse);
+            BigDecimal total = parseTotal(root);
+            Map<String, BigDecimal> metricScores = parseMetrics(root, weightCaps, total);
+            String comment = parseComment(root);
+            return ValidationResult.ok(total, metricScores, comment);
+        } catch (IllegalArgumentException e) {
+            return ValidationResult.fail(e.getMessage());
+        }
+    }
+
+    /** 提取并解析 JSON 根对象；格式问题以 IllegalArgumentException 携带原因。 */
+    private JsonNode parseRoot(String rawResponse) {
         String json = extractJson(rawResponse);
         if (json == null) {
-            return ValidationResult.fail("未找到JSON对象（可能被markdown包裹或输出截断）");
+            throw new IllegalArgumentException("未找到JSON对象（可能被markdown包裹或输出截断）");
         }
         JsonNode root;
         try {
             root = lenientMapper.readTree(json);
         } catch (JsonProcessingException e) {
-            return ValidationResult.fail("JSON解析失败: " + e.getMessage());
+            throw new IllegalArgumentException("JSON解析失败: " + e.getMessage());
         }
         if (root == null || !root.isObject()) {
-            return ValidationResult.fail("根节点不是JSON对象");
+            throw new IllegalArgumentException("根节点不是JSON对象");
         }
+        return root;
+    }
 
-        // 总分：存在/数值/0~100
+    /** 总分：存在/数值/0~100。 */
+    private BigDecimal parseTotal(JsonNode root) {
         JsonNode totalNode = root.get("total_score");
         if (totalNode == null || !totalNode.isNumber()) {
-            return ValidationResult.fail("total_score缺失或非数值");
+            throw new IllegalArgumentException("total_score缺失或非数值");
         }
         BigDecimal total = totalNode.decimalValue();
         if (total.compareTo(BigDecimal.ZERO) < 0 || total.compareTo(new BigDecimal("100")) > 0) {
-            return ValidationResult.fail("total_score超出0~100: " + total);
+            throw new IllegalArgumentException("total_score超出0~100: " + total);
         }
+        return total;
+    }
 
-        // 指标分：对象/齐备/不超权重上限
+    /** 指标分：对象/齐备/不超权重上限，且 Σ 与总分差在容差内。 */
+    private Map<String, BigDecimal> parseMetrics(JsonNode root, Map<String, BigDecimal> weightCaps,
+                                                 BigDecimal total) {
         JsonNode metricNode = root.get("metric_scores");
         if (metricNode == null || !metricNode.isObject() || metricNode.isEmpty()) {
-            return ValidationResult.fail("metric_scores缺失或非对象");
+            throw new IllegalArgumentException("metric_scores缺失或非对象");
         }
         Map<String, BigDecimal> metricScores = new LinkedHashMap<>();
         BigDecimal sum = BigDecimal.ZERO;
@@ -79,41 +99,44 @@ public class SchemaValidator {
             String name = it.next();
             JsonNode value = metricNode.get(name);
             if (value == null || !value.isNumber()) {
-                return ValidationResult.fail("指标分非数值: " + name);
+                throw new IllegalArgumentException("指标分非数值: " + name);
             }
             BigDecimal score = value.decimalValue();
             if (score.compareTo(BigDecimal.ZERO) < 0) {
-                return ValidationResult.fail("指标分为负: " + name);
+                throw new IllegalArgumentException("指标分为负: " + name);
             }
             BigDecimal cap = weightCaps.get(name);
             if (cap == null) {
-                return ValidationResult.fail("指标不在任务指标集内: " + name);
+                throw new IllegalArgumentException("指标不在任务指标集内: " + name);
             }
             if (score.compareTo(cap) > 0) {
-                return ValidationResult.fail("指标分超权重上限(" + name + "): " + score + ">" + cap);
+                throw new IllegalArgumentException("指标分超权重上限(" + name + "): " + score + ">" + cap);
             }
             metricScores.put(name, score);
             sum = sum.add(score);
         }
         if (!metricScores.keySet().equals(weightCaps.keySet())) {
-            return ValidationResult.fail("指标不齐备: 缺" + diff(weightCaps.keySet(), metricScores.keySet()));
+            throw new IllegalArgumentException("指标不齐备: 缺"
+                    + diff(weightCaps.keySet(), metricScores.keySet()));
         }
-
         // Σ指标分 = 总分 ± 0.5
         if (sum.subtract(total).abs().compareTo(SUM_TOLERANCE) > 0) {
-            return ValidationResult.fail("指标分之和与总分差超容差: Σ" + sum + " vs " + total);
+            throw new IllegalArgumentException("指标分之和与总分差超容差: Σ" + sum + " vs " + total);
         }
+        return metricScores;
+    }
 
-        // 评语：非空≤2000字
+    /** 评语：非空且不超长。 */
+    private String parseComment(JsonNode root) {
         JsonNode commentNode = root.get("ai_comment");
         if (commentNode == null || !commentNode.isTextual() || commentNode.asText().isBlank()) {
-            return ValidationResult.fail("ai_comment缺失或为空");
+            throw new IllegalArgumentException("ai_comment缺失或为空");
         }
         String comment = commentNode.asText();
         if (comment.length() > COMMENT_MAX_LEN) {
-            return ValidationResult.fail("ai_comment超长(>" + COMMENT_MAX_LEN + "字)");
+            throw new IllegalArgumentException("ai_comment超长(>" + COMMENT_MAX_LEN + "字)");
         }
-        return ValidationResult.ok(total, metricScores, comment);
+        return comment;
     }
 
     /**

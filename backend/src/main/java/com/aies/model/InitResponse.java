@@ -6,6 +6,12 @@ import java.util.List;
  * 初始化分片上传的响应。
  * uploadedChunks 是服务端已落盘的分片序号 —— 断点续传的核心：
  * 客户端刷新页面 / 暂停后恢复时，根据它跳过已传分片，只传缺的部分。
+ *
+ * @param uploadId 上传 ID
+ * @param fileName 文件名
+ * @param fileSize 文件大小
+ * @param totalChunks 分块总数
+ * @param uploadedChunks 已上传分块
  */
 public record InitResponse(
         String uploadId,

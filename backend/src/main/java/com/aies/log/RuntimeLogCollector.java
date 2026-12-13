@@ -195,16 +195,41 @@ public class RuntimeLogCollector {
         return text.length() <= limit ? text : text.substring(0, limit) + "…";
     }
 
-    /** 内存日志条目 */
+    /**
+     * 内存日志条目
+     *
+     * @param seq 序号
+     * @param time 时间
+     * @param level 级别
+     * @param logger 日志器名称
+     * @param thread 线程名
+     * @param message 消息内容
+     * @param detail 详情
+     */
     public record LogEntry(long seq, LocalDateTime time, String level, String logger,
                            String thread, String message, String detail) {
     }
 
-    /** 过滤后的单页日志 */
+    /**
+     * 过滤后的单页日志
+     *
+     * @param records 记录列表
+     * @param total 总数
+     */
     public record LogPage(List<LogEntry> records, long total) {
     }
 
-    /** 采集器运行指标 */
+    /**
+     * 采集器运行指标
+     *
+     * @param capacity 容量
+     * @param captured 已采集条数
+     * @param total 总数
+     * @param errorCount 错误条数
+     * @param warnCount 告警条数
+     * @param startedAt 启动时间
+     * @param capturing 是否采集中
+     */
     public record LogStats(int capacity, int captured, long total, long errorCount, long warnCount,
                            LocalDateTime startedAt, boolean capturing) {
     }

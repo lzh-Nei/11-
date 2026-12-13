@@ -2,38 +2,22 @@ package com.aies.search;
 
 import com.aies.common.RoleCodes;
 import com.aies.security.LoginPrincipal;
-import com.aies.common.RoleCodes;
 import com.aies.security.PrincipalUtils;
-import com.aies.common.RoleCodes;
 import com.fasterxml.jackson.core.JsonProcessingException;
-import com.aies.common.RoleCodes;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.aies.common.RoleCodes;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.aies.common.RoleCodes;
 import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.aies.common.RoleCodes;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.aies.common.RoleCodes;
 import lombok.RequiredArgsConstructor;
-import com.aies.common.RoleCodes;
 import lombok.extern.slf4j.Slf4j;
-import com.aies.common.RoleCodes;
 import org.springframework.dao.DataAccessException;
-import com.aies.common.RoleCodes;
 import org.springframework.jdbc.core.JdbcTemplate;
-import com.aies.common.RoleCodes;
 import org.springframework.stereotype.Service;
 
-import com.aies.common.RoleCodes;
 import java.nio.charset.StandardCharsets;
-import com.aies.common.RoleCodes;
 import java.util.ArrayList;
-import com.aies.common.RoleCodes;
 import java.util.Base64;
-import com.aies.common.RoleCodes;
 import java.util.List;
-import com.aies.common.RoleCodes;
 import java.util.Locale;
 
 /**

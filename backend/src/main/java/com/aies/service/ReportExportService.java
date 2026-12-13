@@ -116,7 +116,12 @@ public class ReportExportService {
         return new ExportFile(task.getFileName(), fileStorage.openStream(task.getFileKey()));
     }
 
-    /** 下载流元信息（调用方负责关闭 stream） */
+    /**
+     * 下载流元信息（调用方负责关闭 stream）
+     *
+     * @param fileName 文件名
+     * @param stream 输出流
+     */
     public record ExportFile(String fileName, InputStream stream) {
     }
 

@@ -67,51 +67,63 @@ public class ParseWorker {
         }
         try {
             Submission submission = submissionMapper.selectById(id);
-            if (submission == null) {
-                // 事务提交早于消息可见的极小窗口/脏消息：留 PENDING 可重放，跳过不 ack 失败
-                log.warn("解析消息对应提交不存在，跳过: submissionId={}", id);
+            if (skipIfSettled(submission, id)) {
                 return;
             }
-            if (STATUS_SUCCESS.equals(submission.getParseStatus())) {
-                log.info("重复投递跳过（已SUCCESS）: submissionId={}", id);
-                return;
-            }
-            if (STATUS_FAILED.equals(submission.getParseStatus())
-                    && Integer.valueOf(1).equals(submission.getCanceled())) {
-                log.info("重复投递跳过（已失败并取消）: submissionId={}", id);
-                return;
-            }
-
             submission.setParseStatus(STATUS_QUEUED);
             submissionMapper.updateById(submission);
             log.info("解析开始(QUEUED): submissionId={} file={}", id, submission.getFileName());
-
-            try {
-                String text = extractText(submission);
-                String textKey = PARSED_PREFIX + UUID.randomUUID().toString().replace("-", "") + ".txt";
-                byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
-                fileStorage.store(textKey, new ByteArrayInputStream(bytes), bytes.length);
-
-                submission.setParsedTextKey(textKey);
-                submission.setParseStatus(STATUS_SUCCESS);
-                submissionMapper.updateById(submission);
-                log.info("解析SUCCESS: submissionId={} textKey={} chars={}", id, textKey, text.length());
-                // UC-20（W7-C2）：解析完成→评价链触发（MQ内部链路）；失败留SUCCESS可恢复
-                dispatchEvalMessage(id);
-            } catch (Exception e) {
-                submission.setParsedTextKey(null);
-                submission.setParseStatus(STATUS_FAILED);
-                // 文件无法解析视为本次提交无效：软取消并退出所有列表，保留原件用于审计
-                submission.setCanceled(1);
-                submission.setCancelTime(LocalDateTime.now());
-                submissionMapper.updateById(submission);
-                notifyStudent(submission, e);
-                // 前端 UC-16 E4 口径：30002 提示转标准 PDF 重传（评价队列不进入）
-                log.warn("解析FAILED并已取消提交(UC-16 E4→30002): submissionId={} type={} err={}",
-                        id, submission.getFileType(), e.getMessage());
-            }
+            parse(submission);
         } finally {
             processingGuard.unlock(lockKey, token);
+        }
+    }
+
+    /** 提交不存在/已成功/已失败并取消时跳过，保证重复投递幂等。 */
+    private boolean skipIfSettled(Submission submission, long id) {
+        if (submission == null) {
+            // 事务提交早于消息可见的极小窗口/脏消息：留 PENDING 可重放，跳过不 ack 失败
+            log.warn("解析消息对应提交不存在，跳过: submissionId={}", id);
+            return true;
+        }
+        if (STATUS_SUCCESS.equals(submission.getParseStatus())) {
+            log.info("重复投递跳过（已SUCCESS）: submissionId={}", id);
+            return true;
+        }
+        if (STATUS_FAILED.equals(submission.getParseStatus())
+                && Integer.valueOf(1).equals(submission.getCanceled())) {
+            log.info("重复投递跳过（已失败并取消）: submissionId={}", id);
+            return true;
+        }
+        return false;
+    }
+
+    /** 提取文本落对象存储并推进到 SUCCESS；失败则软取消提交并通知学生。 */
+    private void parse(Submission submission) {
+        long id = submission.getId();
+        try {
+            String text = extractText(submission);
+            String textKey = PARSED_PREFIX + UUID.randomUUID().toString().replace("-", "") + ".txt";
+            byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+            fileStorage.store(textKey, new ByteArrayInputStream(bytes), bytes.length);
+
+            submission.setParsedTextKey(textKey);
+            submission.setParseStatus(STATUS_SUCCESS);
+            submissionMapper.updateById(submission);
+            log.info("解析SUCCESS: submissionId={} textKey={} chars={}", id, textKey, text.length());
+            // UC-20（W7-C2）：解析完成→评价链触发（MQ内部链路）；失败留SUCCESS可恢复
+            dispatchEvalMessage(id);
+        } catch (Exception e) {
+            submission.setParsedTextKey(null);
+            submission.setParseStatus(STATUS_FAILED);
+            // 文件无法解析视为本次提交无效：软取消并退出所有列表，保留原件用于审计
+            submission.setCanceled(1);
+            submission.setCancelTime(LocalDateTime.now());
+            submissionMapper.updateById(submission);
+            notifyStudent(submission, e);
+            // 前端 UC-16 E4 口径：30002 提示转标准 PDF 重传（评价队列不进入）
+            log.warn("解析FAILED并已取消提交(UC-16 E4→30002): submissionId={} type={} err={}",
+                    id, submission.getFileType(), e.getMessage());
         }
     }
 

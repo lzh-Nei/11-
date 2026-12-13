@@ -1,6 +1,5 @@
 package com.aies.service;
 
-import com.aies.config.RabbitConfig;
 import com.aies.dto.admin.AdminDtos.MqMonitorVO;
 import com.aies.mapper.EvaluationResultMapper;
 import com.aies.mapper.SubmissionMapper;
