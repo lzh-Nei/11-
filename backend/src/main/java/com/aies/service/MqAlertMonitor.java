@@ -1,9 +1,7 @@
 package com.aies.service;
 
-import com.aies.config.RabbitConfig;
+import com.aies.config.KafkaTopicConfig;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.amqp.core.QueueInformation;
-import org.springframework.amqp.rabbit.core.RabbitAdmin;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -13,25 +11,25 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * MQ 积压告警巡检：定时读取主队列与死信队列水位。
+ * MQ 积压告警巡检：定时读取主主题与死信主题水位（Kafka consumer lag）。
  *
- * <p>死信达到阈值或主队列积压超过阈值时输出 WARN；告警内容变化才重复输出，
- * 恢复后输出一次 INFO，避免每轮巡检刷屏。RabbitMQ 不可用时降级为一条读取失败告警，
- * 不影响业务线程。管理端监控页也会基于同一批队列水位展示页面告警。</p>
+ * <p>死信达到阈值或主主题积压超过阈值时输出 WARN；告警内容变化才重复输出，
+ * 恢复后输出一次 INFO，避免每轮巡检刷屏。Kafka 不可用时降级为一条读取失败告警，
+ * 不影响业务线程。管理端监控页也会基于同一批水位展示页面告警。</p>
  */
 @Slf4j
 @Service
 public class MqAlertMonitor {
 
-    private final RabbitAdmin rabbitAdmin;
+    private final KafkaQueueMetrics queueMetrics;
     private final long dlqWarnThreshold;
     private final long backlogWarnThreshold;
     private final AtomicReference<String> lastAlert = new AtomicReference<>("");
 
-    public MqAlertMonitor(RabbitAdmin rabbitAdmin,
+    public MqAlertMonitor(KafkaQueueMetrics queueMetrics,
                           @Value("${mq.alert.dlq-warn-threshold:1}") long dlqWarnThreshold,
                           @Value("${mq.alert.backlog-warn-threshold:100}") long backlogWarnThreshold) {
-        this.rabbitAdmin = rabbitAdmin;
+        this.queueMetrics = queueMetrics;
         this.dlqWarnThreshold = dlqWarnThreshold;
         this.backlogWarnThreshold = backlogWarnThreshold;
     }
@@ -55,8 +53,10 @@ public class MqAlertMonitor {
     /** 读取 broker 水位并计算告警；broker 不可用时降级为一条 ERROR 告警 */
     public AlertState evaluate() {
         try {
-            return evaluate(messageCount(RabbitConfig.PARSE_QUEUE), messageCount(RabbitConfig.EVAL_QUEUE),
-                    messageCount(RabbitConfig.PARSE_DLQ), messageCount(RabbitConfig.EVAL_DLQ));
+            return evaluate(pending(KafkaTopicConfig.PARSE_TOPIC, KafkaTopicConfig.PARSE_GROUP, false),
+                    pending(KafkaTopicConfig.EVAL_TOPIC, KafkaTopicConfig.EVAL_GROUP, false),
+                    pending(KafkaTopicConfig.PARSE_DLT_TOPIC, KafkaTopicConfig.PARSE_GROUP, true),
+                    pending(KafkaTopicConfig.EVAL_DLT_TOPIC, KafkaTopicConfig.EVAL_GROUP, true));
         } catch (RuntimeException e) {
             List<String> messages = List.of("队列水位读取失败: " + e.getMessage());
             return new AlertState(true, "ERROR", String.join("|", messages), messages);
@@ -69,7 +69,7 @@ public class MqAlertMonitor {
         return new AlertState(true, "ERROR", String.join("|", messages), messages);
     }
 
-    /** 基于已获取的队列水位计算告警（管理端快照复用，避免重复查询 broker） */
+    /** 基于已获取的主题水位计算告警（管理端快照复用，避免重复查询 broker） */
     public AlertState evaluate(long parseReady, long evalReady, long parseDlq, long evalDlq) {
         List<String> messages = new ArrayList<>();
         boolean deadLetter = false;
@@ -92,9 +92,14 @@ public class MqAlertMonitor {
                 List.copyOf(messages));
     }
 
-    private long messageCount(String queueName) {
-        QueueInformation info = rabbitAdmin.getQueueInfo(queueName);
-        return info == null ? 0L : info.getMessageCount();
+    /** broker 不可用即视为读取失败，交给上层降级成一条告警 */
+    private long pending(String topic, String groupId, boolean deadLetter) {
+        KafkaQueueMetrics.Snapshot snapshot = queueMetrics.snapshot(topic, groupId, deadLetter);
+        if (!snapshot.available()) {
+            String reason = snapshot.error() == null ? "broker 不可用" : snapshot.error();
+            throw new IllegalStateException(reason);
+        }
+        return snapshot.pending() == null ? 0L : snapshot.pending().longValue();
     }
 
     /** 告警快照：signature 用于状态变化去重 */
