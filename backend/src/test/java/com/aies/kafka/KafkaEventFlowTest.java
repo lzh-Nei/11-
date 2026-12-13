@@ -30,7 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
  * Kafka 事件总线契约验证（课程答辩 Kafka 部分）：用 EmbeddedKafka 起真实 broker，
  * 验证 SubmissionEvent 的 JSON 序列化契约、key 分区语义与"生产→消费"闭环。
  *
- * <p>不加载 Spring Boot 应用上下文，因此不需要 MySQL / Redis / RabbitMQ 就绪，
+ * <p>不加载 Spring Boot 应用上下文，因此不需要 MySQL / Redis / Kafka 就绪，
  * 可在 CI 中独立运行：mvn -Dtest=KafkaEventFlowTest test。</p>
  */
 @SpringJUnitConfig
