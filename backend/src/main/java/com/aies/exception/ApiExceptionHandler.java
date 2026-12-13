@@ -80,13 +80,20 @@ public class ApiExceptionHandler {
                 ErrorCode.PARAM_ERROR.getCode(), message));
     }
 
-    @ExceptionHandler({HttpMessageNotReadableException.class,
-            MissingServletRequestParameterException.class})
-    public ResponseEntity<Result<Void>> handleBadRequest(Exception e) {
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<Result<Void>> handleNotReadable(HttpMessageNotReadableException e) {
         // 打印具体解析原因（例如 JSON 字段类型不匹配、请求体编码不是 UTF-8），便于排查
-        log.warn("请求参数解析失败: {} - {}", e.getClass().getSimpleName(), e.getMessage());
+        log.warn("请求体解析失败: {}", e.getMessage());
         return build(HttpStatus.BAD_REQUEST, Result.error(
                 ErrorCode.PARAM_ERROR.getCode(), "请求体格式错误：请确认是 UTF-8 编码的合法 JSON"));
+    }
+
+    /** 缺少必填查询参数：直接提示缺哪个参数，不再误报为「请求体格式错误」 */
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ResponseEntity<Result<Void>> handleMissingParam(MissingServletRequestParameterException e) {
+        log.warn("缺少必填请求参数: {}（期望类型 {}）", e.getParameterName(), e.getParameterType());
+        return build(HttpStatus.BAD_REQUEST, Result.error(
+                ErrorCode.PARAM_ERROR.getCode(), "缺少必填参数：" + e.getParameterName()));
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

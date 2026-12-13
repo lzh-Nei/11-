@@ -146,11 +146,22 @@ sudo bash deploy.sh
 - [需求分析](docs/需求分析.md)
 - [开发规范](docs/开发规范.md)
 - [认证授权接口文档](docs/认证授权接口文档.md)
+- [接口测试说明](docs/接口测试说明.md)
+
+## 测试
+
+| 层次 | 内容 | 命令 |
+| --- | --- | --- |
+| 单元测试 | JUnit 5 + Mockito + AssertJ，共 406 条：service 逻辑分支、controller 契约形状、全局异常映射 | `cd backend && mvn test` |
+| 静态检查 | Checkstyle（error 阻塞）、SpotBugs（High 阻塞） | `mvn checkstyle:check` |
+| 接口黑盒测试 | 57 条 HTTP 用例：认证、RBAC 越权、聊天、搜索、推荐、日志、报表、任务提交 | 见 [接口测试说明](docs/接口测试说明.md) |
+
+控制器单测用 `MockMvcBuilders.standaloneSetup` 挂载 `ApiExceptionHandler`，不启动 Spring 容器，单类耗时约 5 秒；方法级参数校验（`@Min` / `@Max` / `@Positive`）通过 Bean Validation 的 `forExecutables().validateParameters` 直接断言，参数提示文案可回归。
 
 ## 持续集成
 
 - GitHub Actions（`.github/workflows/ci.yml`）：checkstyle（error 阻塞）、spotbugs（High 阻塞）、单元测试 + JaCoCo 报告、敏感词/密钥扫描、前端 `npm run build`。
-- 当前单测规模 393 条，`mvn test` 全绿。
+- 当前单测规模 406 条，`mvn test` 全绿。
 
 ## 小组成员
 

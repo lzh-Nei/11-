@@ -36,15 +36,20 @@ public class NotificationController {
 
     @GetMapping
     public Result<List<NotificationVO>> list(
-            @RequestParam(value = "size", defaultValue = "30") @Min(1) @Max(100) int size) {
+            @RequestParam(value = "size", defaultValue = "30")
+            @Min(value = 1, message = "每页条数不能小于1")
+            @Max(value = 100, message = "每页条数不能超过100") int size) {
         return Result.success(notificationService.list(PrincipalUtils.current().userId(), size));
     }
 
     /** 通知中心分页（类型/未读筛选；铃铛下拉继续使用上面的 list） */
     @GetMapping("/page")
     public Result<Page<NotificationVO>> page(
-            @RequestParam(value = "page", defaultValue = "1") @Min(1) long page,
-            @RequestParam(value = "size", defaultValue = "20") @Min(1) @Max(100) int size,
+            @RequestParam(value = "page", defaultValue = "1")
+            @Min(value = 1, message = "页码不能小于1") long page,
+            @RequestParam(value = "size", defaultValue = "20")
+            @Min(value = 1, message = "每页条数不能小于1")
+            @Max(value = 100, message = "每页条数不能超过100") int size,
             @RequestParam(value = "type", required = false) String type,
             @RequestParam(value = "unread", required = false) Boolean unread) {
         return Result.success(notificationService.page(

@@ -132,20 +132,28 @@ class ApiExceptionHandlerTest {
         assertThat(response.getBody().getMessage()).isEqualTo(ErrorCode.PARAM_ERROR.getMessage());
     }
 
-    /** 例8 请求体不可读与缺参 → HTTP 400 + 30000统一JSON文案 */
+    /** 例8 请求体不可读 → HTTP 400 + 30000统一JSON文案 */
     @Test
-    void unreadableBodyAndMissingParamReturnJsonFormatMessage() {
-        ResponseEntity<Result<Void>> unreadable = handler.handleBadRequest(
+    void unreadableBodyReturnsJsonFormatMessage() {
+        ResponseEntity<Result<Void>> unreadable = handler.handleNotReadable(
                 new HttpMessageNotReadableException("bad json"));
-        ResponseEntity<Result<Void>> missing = handler.handleBadRequest(
-                new MissingServletRequestParameterException("page", "long"));
 
         assertThat(unreadable.getStatusCode().value()).isEqualTo(400);
         assertThat(unreadable.getBody()).isNotNull();
+        assertThat(unreadable.getBody().getCode()).isEqualTo(ErrorCode.PARAM_ERROR.getCode());
         assertThat(unreadable.getBody().getMessage()).isEqualTo("请求体格式错误：请确认是 UTF-8 编码的合法 JSON");
+    }
+
+    /** 例8b 缺少必填查询参数 → HTTP 400 + 30000 + 指名缺参（不再误报JSON格式） */
+    @Test
+    void missingRequestParameterNamesTheParameter() {
+        ResponseEntity<Result<Void>> missing = handler.handleMissingParam(
+                new MissingServletRequestParameterException("scene", "String"));
+
         assertThat(missing.getStatusCode().value()).isEqualTo(400);
         assertThat(missing.getBody()).isNotNull();
         assertThat(missing.getBody().getCode()).isEqualTo(ErrorCode.PARAM_ERROR.getCode());
+        assertThat(missing.getBody().getMessage()).isEqualTo("缺少必填参数：scene");
     }
 
     /** 例9 IllegalArgumentException → HTTP 400 + 30000 + 原始消息透传 */
