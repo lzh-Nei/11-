@@ -1,8 +1,9 @@
 package com.aies.service;
 
+import com.aies.common.RoleCodes;
 import com.aies.common.BusinessException;
 import com.aies.common.ErrorCode;
-import com.aies.config.RabbitConfig;
+import com.aies.common.RecommendCacheEvictEvent;
 import com.aies.dto.SubmissionDetailVO;
 import com.aies.dto.SubmissionMineVO;
 import com.aies.dto.SubmissionVO;
@@ -20,10 +21,9 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.amqp.rabbit.connection.CorrelationData;
-import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -58,9 +58,6 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class SubmissionService {
 
-    private static final String ROLE_STUDENT = "STUDENT";
-    private static final String ROLE_TEACHER = "TEACHER";
-    private static final String ROLE_ADMIN = "ADMIN";
     private static final String STATUS_PUBLISHED = "PUBLISHED";
     private static final String STATUS_CLOSED = "CLOSED";
 
@@ -91,10 +88,11 @@ public class SubmissionService {
     private final TaskService taskService;
     private final FileStorage fileStorage;
     private final VirusScanHook virusScanHook;
-    private final RabbitTemplate rabbitTemplate;
+    private final MqCommandPublisher commandPublisher;
     private final EvaluationResultMapper evaluationResultMapper;
     private final EvaluationAppealMapper evaluationAppealMapper;
     private final SysConfigService sysConfigService;
+    private final ApplicationEventPublisher eventPublisher;
 
     /**
      * Kafka 事件总线为可选旁路能力：aies.kafka.enabled=false 时容器中没有该 Bean，
@@ -112,7 +110,7 @@ public class SubmissionService {
     @Transactional
     public SubmissionVO submit(long taskId, MultipartFile file, LoginPrincipal principal) {
         // 权限点 submission:upload 仅学生组（@PreAuthorize 已拦教师/管理员），防御兜底
-        if (!ROLE_STUDENT.equals(principal.role())) {
+        if (!RoleCodes.STUDENT.equals(principal.role())) {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
         // S-05 IDOR：任务可见性复用 task 域同形规则（学生=本班+PUBLISHED，否则40400防探测）
@@ -173,6 +171,8 @@ public class SubmissionService {
             // 并发撞唯一键：全局处理器把 DuplicateKey 映射为 30004（学号语义），此处就地纠正
             throw new BusinessException(ErrorCode.PARAM_ERROR.getCode(), "提交冲突，请重试");
         }
+        // 推荐缓存失效（事务内发布，AFTER_COMMIT 才真正清理；失败由 TTL 兜底）
+        eventPublisher.publishEvent(new RecommendCacheEvictEvent(principal.userId()));
         // UC-16 基本流第5步：事务提交后再发解析消息（避免 worker 先于提交可见读到空）
         sendParseMessageAfterCommit(submission.getId(), principal.userId(), taskId);
         return SubmissionVO.from(submission);
@@ -223,6 +223,8 @@ public class SubmissionService {
         submission.setCanceled(1);
         submission.setCancelTime(LocalDateTime.now());
         submissionMapper.updateById(submission);
+        // 取消后该任务重新变为"未提交"，推荐缓存同步失效
+        eventPublisher.publishEvent(new RecommendCacheEvictEvent(principal.userId()));
     }
 
     /** S-03 提交详情（UC-18）：归属校验(40400同形) + 签名URL(5min) + 提取文本预览 + 评价状态 */
@@ -297,10 +299,10 @@ public class SubmissionService {
         if (submission.getStudentId().equals(principal.userId())) {
             return submission;
         }
-        if (ROLE_ADMIN.equals(principal.role())) {
+        if (RoleCodes.ADMIN.equals(principal.role())) {
             return submission;
         }
-        if (ROLE_TEACHER.equals(principal.role()) && teacherCanAccess(submission, principal.userId())) {
+        if (RoleCodes.TEACHER.equals(principal.role()) && teacherCanAccess(submission, principal.userId())) {
             return submission;
         }
         throw new BusinessException(ErrorCode.NOT_FOUND);
@@ -349,7 +351,7 @@ public class SubmissionService {
 
     /**
      * 事务提交后发布 SUBMITTED 领域事件到 Kafka 事件总线（旁路能力，非阻断）。
-     * 与 RabbitMQ 解析命令消息并行：一个负责"驱动异步任务"，一个负责"广播已发生的事实"。
+     * 与 Kafka 解析命令消息并行：前者"驱动异步任务"，本事件"广播已发生的事实"。
      */
     private void publishKafkaEvent(long submissionId, long studentId, long taskId) {
         if (kafkaEventProducerProvider == null) {
@@ -368,9 +370,7 @@ public class SubmissionService {
 
     private void dispatchParseMessage(long submissionId) {
         try {
-            rabbitTemplate.convertAndSend(RabbitConfig.PARSE_EXCHANGE,
-                    RabbitConfig.PARSE_ROUTING_KEY, new ParseMessage(submissionId),
-                    new CorrelationData("parse-" + submissionId));
+            commandPublisher.sendParse(new ParseMessage(submissionId));
             log.info("解析消息已投递: submissionId={}", submissionId);
         } catch (Exception e) {
             // 提交已成功，解析链可重放（PENDING 留存），不让消息故障反噬提交接口
