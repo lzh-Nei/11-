@@ -168,9 +168,9 @@ export interface AdminSystemConfig {
 export interface AdminMqQueue {
   key: 'parse' | 'eval' | 'parseDlq' | 'evalDlq'
   label: string
-  queueName: string
-  exchange: string
-  routingKey: string
+  topic: string
+  groupId: string
+  partitionKey: string
   available: boolean
   readyMessages: number | null
   consumers: number | null
@@ -206,7 +206,7 @@ export interface AdminMqAlert {
 }
 
 export interface AdminMqMonitor {
-  rabbitConnected: boolean
+  brokerConnected: boolean
   broker: string
   sampledAt: string
   queues: AdminMqQueue[]
