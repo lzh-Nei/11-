@@ -2,74 +2,39 @@ package com.aies.service;
 
 import com.aies.common.RoleCodes;
 import com.aies.common.BusinessException;
-import com.aies.common.RoleCodes;
 import com.aies.common.ErrorCode;
-import com.aies.common.RoleCodes;
-import com.aies.config.RabbitConfig;
-import com.aies.common.RoleCodes;
+
 import com.aies.dto.EvaluationVO;
-import com.aies.common.RoleCodes;
 import com.aies.dto.ReviewEvaluationRequest;
-import com.aies.common.RoleCodes;
 import com.aies.entity.EvaluationAppeal;
-import com.aies.common.RoleCodes;
 import com.aies.entity.EvaluationHistory;
-import com.aies.common.RoleCodes;
 import com.aies.entity.EvaluationResult;
-import com.aies.common.RoleCodes;
 import com.aies.entity.Submission;
-import com.aies.common.RoleCodes;
 import com.aies.entity.Task;
-import com.aies.common.RoleCodes;
 import com.aies.entity.TaskMetric;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.EvaluationAppealMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.EvaluationHistoryMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.EvaluationResultMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.SubmissionMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.TaskMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.UserMapper;
-import com.aies.common.RoleCodes;
 import com.aies.model.EvalMessage;
-import com.aies.common.RoleCodes;
 import com.aies.realtime.RealtimeNotifier;
-import com.aies.common.RoleCodes;
 import com.aies.security.LoginPrincipal;
-import com.aies.common.RoleCodes;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.aies.common.RoleCodes;
 import com.fasterxml.jackson.core.type.TypeReference;
-import com.aies.common.RoleCodes;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.aies.common.RoleCodes;
 import lombok.RequiredArgsConstructor;
-import com.aies.common.RoleCodes;
 import lombok.extern.slf4j.Slf4j;
-import com.aies.common.RoleCodes;
-import org.springframework.amqp.rabbit.connection.CorrelationData;
-import com.aies.common.RoleCodes;
-import org.springframework.amqp.rabbit.core.RabbitTemplate;
-import com.aies.common.RoleCodes;
+
 import org.springframework.stereotype.Service;
-import com.aies.common.RoleCodes;
 import org.springframework.transaction.annotation.Transactional;
-import com.aies.common.RoleCodes;
 import org.springframework.transaction.support.TransactionSynchronization;
-import com.aies.common.RoleCodes;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-import com.aies.common.RoleCodes;
 import java.math.BigDecimal;
-import com.aies.common.RoleCodes;
 import java.time.LocalDateTime;
-import com.aies.common.RoleCodes;
 import java.util.LinkedHashMap;
-import com.aies.common.RoleCodes;
 import java.util.Map;
 
 /**
@@ -105,7 +70,7 @@ public class EvaluationCommandService {
     private final TaskService taskService;
     private final UserMapper userMapper;
     private final AdminAuditService auditService;
-    private final RabbitTemplate rabbitTemplate;
+    private final MqCommandPublisher commandPublisher;
     private final ObjectMapper objectMapper;
     private final org.springframework.context.ApplicationEventPublisher eventPublisher;
     private final RealtimeNotifier realtimeNotifier;
@@ -369,9 +334,7 @@ public class EvaluationCommandService {
 
     private void dispatchEvalMessage(long submissionId) {
         try {
-            rabbitTemplate.convertAndSend(RabbitConfig.EVAL_EXCHANGE,
-                    RabbitConfig.EVAL_ROUTING_KEY, new EvalMessage(submissionId),
-                    new CorrelationData("eval-" + submissionId));
+            commandPublisher.sendEval(new EvalMessage(submissionId));
             log.info("重评消息已投递: submissionId={}", submissionId);
         } catch (Exception e) {
             // 与解析链同口径：不让消息故障反噬接口；PENDING留存，恢复路径登记偏差（人工/重放）
