@@ -4,6 +4,7 @@
     <PageHeader title="通知中心" subtitle="评价结果、教师复核、申诉受理、截止提醒与聊天消息">
       <el-button size="small" :loading="loading" @click="load">刷新</el-button>
       <el-button size="small" plain :disabled="!store.unread" @click="readAll">全部已读</el-button>
+      <el-button size="small" plain :disabled="loading" @click="clearRead">清空已读</el-button>
     </PageHeader>
 
     <div class="filter-row">
@@ -56,10 +57,12 @@
 
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import { ElMessageBox } from 'element-plus'
 import { useRouter } from 'vue-router'
 import { notificationApi, type AppNotification } from '@/api/notification'
 import { useNotificationStore } from '@/stores/notification'
 import { apiErrorMessage } from '@/utils/error'
+import { toast } from '@/utils/toast'
 import { formatDateTime } from '@/utils/format'
 import PageShell from '@/components/ui/PageShell.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
@@ -148,6 +151,27 @@ async function readAll(): Promise<void> {
       item.read = true
     })
     store.setUnread(0)
+  } catch {
+    // 全局拦截器已提示
+  }
+}
+
+/** 清空已读：二次确认后删除全部已读通知并回到第一页 */
+async function clearRead(): Promise<void> {
+  try {
+    await ElMessageBox.confirm('将删除全部已读通知，未读通知会保留。是否继续？', '清空已读', {
+      type: 'warning',
+      confirmButtonText: '清空',
+      cancelButtonText: '取消'
+    })
+  } catch {
+    return
+  }
+  try {
+    const removed = await notificationApi.clearRead()
+    toast.success(`已清理 ${removed} 条已读通知`)
+    page.value = 1
+    await load()
   } catch {
     // 全局拦截器已提示
   }
