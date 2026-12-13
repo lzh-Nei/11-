@@ -35,7 +35,7 @@
 
 ## 五、异步导出链（对齐 LLD，不自创）
 
-- report_export_task 落库（PENDING）→ MQ（复用现有交换机新增 report.export 路由，对标 eval.submit 模式）→ ExportWorker 虚拟线程生成 PDF（report 数据快照+图表渲染）→ MinIO 热桶 export/{taskId}.pdf → 状态 DONE+签名 URL
+- report_export_task 落库（PENDING）→ Kafka（新增 report.export 命令主题，对标 aies.eval.commands 模式）→ ExportWorker 虚拟线程生成 PDF（report 数据快照+图表渲染）→ MinIO 热桶 export/{taskId}.pdf → 状态 DONE+签名 URL
 - 幂等键：同一 scope+同一数据版本号重复发起→返回既有 taskId（防重）
 - 失败：FAILED+errorCode，不阻塞主链
 
