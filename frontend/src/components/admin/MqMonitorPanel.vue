@@ -27,10 +27,10 @@
         :title="`队列告警：${alertMessages.join('；')}。请检查消费者与死信，并在下方按提交重放或排查。`"
       />
 
-      <div class="hero" :class="data.rabbitConnected ? 'ok' : 'bad'">
+      <div class="hero" :class="data.brokerConnected ? 'ok' : 'bad'">
         <span class="pulse" aria-hidden="true"></span>
         <div class="hero-main">
-          <b>{{ data.rabbitConnected ? '消息服务运行中' : '消息服务不可用' }}</b>
+          <b>{{ data.brokerConnected ? 'Kafka broker 运行中' : 'Kafka broker 不可用' }}</b>
           <span class="hero-sub">
             {{ data.broker }} · 采样于 {{ formatDateTime(data.sampledAt) }}
           </span>
@@ -72,11 +72,11 @@
               <span>消费者</span>
             </div>
           </div>
-          <p class="mono queue-name">{{ q.queueName }}</p>
+          <p class="mono queue-name">{{ q.topic }}</p>
           <p class="route">
-            <span class="mono">{{ q.exchange }}</span>
+            <span class="mono">{{ q.groupId }}</span>
             <span class="arrow">→</span>
-            <span class="mono">{{ q.routingKey }}</span>
+            <span class="mono">{{ q.partitionKey }}</span>
           </p>
           <p v-if="!q.available" class="queue-error">{{ q.error || '队列不可用' }}</p>
           <p v-else-if="isDlq(q) && (q.readyMessages ?? 0) > 0" class="queue-error">
