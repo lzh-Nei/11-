@@ -5,7 +5,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Component;
 
@@ -20,12 +19,11 @@ import java.util.UUID;
  * 异步回调记录 partition/offset 并把发布数写 Redis 账本。</p>
  *
  * <p>业务接入点：SubmissionService#dispatchParseMessage 事务提交后"顺带"发布领域事件，
- * 与 RabbitMQ 解析命令消息解耦——Kafka 发送失败只记日志，绝不反噬提交接口。</p>
+ * 与 Kafka 解析命令主题解耦——Kafka 发送失败只记日志，绝不反噬提交接口。</p>
  */
 @Slf4j
 @Component
 @RequiredArgsConstructor
-@ConditionalOnProperty(prefix = "aies.kafka", name = "enabled", havingValue = "true")
 public class KafkaEventProducer {
 
     private final KafkaTemplate<String, Object> kafkaTemplate;
