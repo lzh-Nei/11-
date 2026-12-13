@@ -1,8 +1,5 @@
 package com.aies.search;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.ApplicationArguments;
@@ -83,7 +80,6 @@ public class SearchIndexSyncService implements ApplicationRunner {
     private final SearchProperties properties;
     private final EsSearchGateway gateway;
     private final JdbcTemplate jdbc;
-    private final ObjectMapper objectMapper;
 
     /** 索引已知文档 uid（type:id），用于增量轮询时移除库内已删除的行 */
     private final Set<String> knownIds = ConcurrentHashMap.newKeySet();
@@ -133,14 +129,14 @@ public class SearchIndexSyncService implements ApplicationRunner {
         long start = System.nanoTime();
         Instant startedAt = Instant.now();
         try {
-            List<JsonNode> documents = loadAllDocuments();
+            List<SearchDocument> documents = loadAllDocuments();
             gateway.deleteAll();
             for (int i = 0; i < documents.size(); i += BULK_BATCH) {
                 gateway.bulk(documents.subList(i, Math.min(i + BULK_BATCH, documents.size())));
             }
             knownIds.clear();
-            for (JsonNode document : documents) {
-                knownIds.add(document.path("uid").asText());
+            for (SearchDocument document : documents) {
+                knownIds.add(document.getUid());
             }
             watermark = startedAt;
             log.info("ES 全量重建索引完成 docs={} tookMs={}", documents.size(),
@@ -154,16 +150,14 @@ public class SearchIndexSyncService implements ApplicationRunner {
 
     // ------------------------------------------------------------------ 增量同步
 
-    private void syncChanged(String sql, Instant since, RowMapper<SearchHit> mapper)
+    private void syncChanged(String sql, Instant since, RowMapper<SearchDocument> mapper)
             throws IOException {
-        List<SearchHit> hits = jdbc.query(sql, mapper, Timestamp.from(since));
-        if (hits.isEmpty()) {
+        List<SearchDocument> documents = jdbc.query(sql, mapper, Timestamp.from(since));
+        if (documents.isEmpty()) {
             return;
         }
-        List<JsonNode> documents = new ArrayList<>(hits.size());
-        for (SearchHit hit : hits) {
-            documents.add(toDocument(hit));
-            knownIds.add(hit.getId());
+        for (SearchDocument document : documents) {
+            knownIds.add(document.getUid());
         }
         for (int i = 0; i < documents.size(); i += BULK_BATCH) {
             gateway.bulk(documents.subList(i, Math.min(i + BULK_BATCH, documents.size())));
@@ -188,47 +182,21 @@ public class SearchIndexSyncService implements ApplicationRunner {
 
     // ------------------------------------------------------------------ 文档装配
 
-    private JsonNode toDocument(SearchHit hit) {
-        ObjectNode document = objectMapper.createObjectNode();
-        document.put("uid", hit.getId());
-        document.put("entityType", hit.getType());
-        document.put("entityId", hit.getId().substring(hit.getId().indexOf(':') + 1));
-        document.put("title", nvl(hit.getTitle()));
-        document.put("content", nvl(hit.getContent()));
-        document.put("url", nvl(hit.getUrl()));
-        if (hit.getOwnerId() != null) {
-            document.put("ownerId", hit.getOwnerId());
-        }
-        if (hit.getClassId() != null) {
-            document.put("classId", hit.getClassId());
-        }
-        if (hit.getStudentId() != null) {
-            document.put("studentId", hit.getStudentId());
-        }
-        if (hit.getStatus() != null) {
-            document.put("status", hit.getStatus());
-        }
-        return document;
-    }
-
-    private List<JsonNode> loadAllDocuments() {
-        List<SearchHit> hits = new ArrayList<>();
-        hits.addAll(jdbc.query(TASK_SQL, (rs, rowNum) -> mapTask(rs)));
-        hits.addAll(jdbc.query(SUBMISSION_SQL, (rs, rowNum) -> mapSubmission(rs)));
-        hits.addAll(jdbc.query(EVALUATION_SQL, (rs, rowNum) -> mapEvaluation(rs)));
-        hits.addAll(jdbc.query(USER_SQL, (rs, rowNum) -> mapUser(rs)));
-        List<JsonNode> documents = new ArrayList<>(hits.size());
-        for (SearchHit hit : hits) {
-            documents.add(toDocument(hit));
-        }
+    private List<SearchDocument> loadAllDocuments() {
+        List<SearchDocument> documents = new ArrayList<>();
+        documents.addAll(jdbc.query(TASK_SQL, (rs, rowNum) -> mapTask(rs)));
+        documents.addAll(jdbc.query(SUBMISSION_SQL, (rs, rowNum) -> mapSubmission(rs)));
+        documents.addAll(jdbc.query(EVALUATION_SQL, (rs, rowNum) -> mapEvaluation(rs)));
+        documents.addAll(jdbc.query(USER_SQL, (rs, rowNum) -> mapUser(rs)));
         return documents;
     }
 
-    private SearchHit mapTask(ResultSet rs) throws SQLException {
+    private SearchDocument mapTask(ResultSet rs) throws SQLException {
         long id = rs.getLong("id");
-        return SearchHit.builder()
-                .id("task:" + id)
-                .type("task")
+        return SearchDocument.builder()
+                .uid("task:" + id)
+                .entityType("task")
+                .entityId(String.valueOf(id))
                 .title(nvl(rs.getString("title")))
                 .content(nvl(rs.getString("content")))
                 .url("/tasks?focus=" + id)
@@ -238,12 +206,13 @@ public class SearchIndexSyncService implements ApplicationRunner {
                 .build();
     }
 
-    private SearchHit mapSubmission(ResultSet rs) throws SQLException {
+    private SearchDocument mapSubmission(ResultSet rs) throws SQLException {
         long id = rs.getLong("id");
         String fileName = nvl(rs.getString("file_name"));
-        return SearchHit.builder()
-                .id("submission:" + id)
-                .type("submission")
+        return SearchDocument.builder()
+                .uid("submission:" + id)
+                .entityType("submission")
+                .entityId(String.valueOf(id))
                 .title(fileName)
                 .content(fileName)
                 .url("/submissions?focus=" + id)
@@ -253,13 +222,14 @@ public class SearchIndexSyncService implements ApplicationRunner {
                 .build();
     }
 
-    private SearchHit mapEvaluation(ResultSet rs) throws SQLException {
+    private SearchDocument mapEvaluation(ResultSet rs) throws SQLException {
         long id = rs.getLong("id");
         String taskTitle = nvl(rs.getString("task_title"));
         String studentName = nvl(rs.getString("student_name"));
-        return SearchHit.builder()
-                .id("evaluation:" + id)
-                .type("evaluation")
+        return SearchDocument.builder()
+                .uid("evaluation:" + id)
+                .entityType("evaluation")
+                .entityId(String.valueOf(id))
                 .title(studentName.isEmpty() ? taskTitle : taskTitle + " - " + studentName)
                 .content(nvl(rs.getString("content")))
                 .url("/evaluations/" + id)
@@ -269,12 +239,13 @@ public class SearchIndexSyncService implements ApplicationRunner {
                 .build();
     }
 
-    private SearchHit mapUser(ResultSet rs) throws SQLException {
+    private SearchDocument mapUser(ResultSet rs) throws SQLException {
         long id = rs.getLong("id");
         String username = nvl(rs.getString("username"));
-        return SearchHit.builder()
-                .id("user:" + id)
-                .type("user")
+        return SearchDocument.builder()
+                .uid("user:" + id)
+                .entityType("user")
+                .entityId(String.valueOf(id))
                 .title(nvl(rs.getString("real_name")))
                 .content(username + " " + nvl(rs.getString("real_name")))
                 .url("/modules?group=admin&child=users&focus=" + id)

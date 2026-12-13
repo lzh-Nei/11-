@@ -1,7 +1,5 @@
 package com.aies.search;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -25,6 +23,8 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -49,10 +49,9 @@ class SearchIndexSyncServiceTest {
     private JdbcTemplate jdbc;
 
     private final SearchProperties properties = new SearchProperties();
-    private final ObjectMapper objectMapper = new ObjectMapper();
 
     private SearchIndexSyncService service() {
-        return new SearchIndexSyncService(properties, gateway, jdbc, objectMapper);
+        return new SearchIndexSyncService(properties, gateway, jdbc);
     }
 
     @Test
@@ -110,29 +109,27 @@ class SearchIndexSyncServiceTest {
     }
 
     @Test
-    @DisplayName("索引文档只保留检索与可见性字段（无 meta/updatedAt）")
+    @DisplayName("索引文档只保留检索与可见性字段（user 无 status）")
     void documentsCarryOnlySearchAndFilterFields() throws Exception {
         when(jdbc.query(anyString(), any(RowMapper.class))).thenAnswer(invocation -> {
             String sql = invocation.getArgument(0);
             @SuppressWarnings("unchecked")
-            RowMapper<SearchHit> mapper = invocation.getArgument(1);
+            RowMapper<SearchDocument> mapper = invocation.getArgument(1);
             return List.of(mapper.mapRow(rowOf(sql), 0));
         });
 
         service().incrementalSync();
 
         @SuppressWarnings("unchecked")
-        ArgumentCaptor<List<JsonNode>> captor = ArgumentCaptor.forClass(List.class);
+        ArgumentCaptor<List<SearchDocument>> captor = ArgumentCaptor.forClass(List.class);
         verify(gateway).bulk(captor.capture());
-        List<JsonNode> documents = captor.getValue();
+        List<SearchDocument> documents = captor.getValue();
         assertEquals(4, documents.size());
-        for (JsonNode document : documents) {
-            assertFalse(document.has("meta"));
-            assertFalse(document.has("updatedAt"));
-            assertTrue(document.has("uid"));
-            assertTrue(document.has("entityType"));
+        for (SearchDocument document : documents) {
+            assertNotNull(document.getUid());
+            assertNotNull(document.getEntityType());
         }
-        assertFalse(documents.get(3).has("status"));
+        assertNull(documents.get(3).getStatus());
     }
 
     private static ResultSet rowOf(String sql) throws Exception {

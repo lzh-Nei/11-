@@ -1,72 +1,76 @@
 package com.aies.search;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import co.elastic.clients.elasticsearch.ElasticsearchClient;
+import co.elastic.clients.elasticsearch._types.FieldValue;
+import co.elastic.clients.elasticsearch._types.SortOrder;
+import co.elastic.clients.elasticsearch._types.query_dsl.Query;
+import co.elastic.clients.elasticsearch.core.BulkRequest;
+import co.elastic.clients.elasticsearch.core.SearchResponse;
 import lombok.RequiredArgsConstructor;
-import okhttp3.MediaType;
-import okhttp3.OkHttpClient;
-import okhttp3.Request;
-import okhttp3.RequestBody;
-import okhttp3.Response;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
-import java.time.Duration;
 import java.util.List;
 
 /**
- * Elasticsearch REST 网关（OkHttp 直连，不引入 elasticsearch-java 依赖）。
+ * Elasticsearch 网关（官方 elasticsearch-java 客户端，取代原 OkHttp 直连）。
  *
  * <p>索引 mapping 在首次访问时懒创建：title/content 使用自定义 ngram（2-3）分析器，
  * 兼顾中文子串命中；entityType/entityId/url/status 用 keyword，ownerId/classId/studentId
- * 用 long 支撑权限过滤。任何调用方异常都在上层捕获并降级为空结果，不向前端抛 500。</p>
+ * 用 long 支撑权限过滤。调用方异常在上层捕获并降级为空结果，不向前端抛 500。</p>
  */
 @Component
 @RequiredArgsConstructor
 public class EsSearchGateway {
 
-    private static final MediaType JSON = MediaType.parse("application/json; charset=utf-8");
-
-    private static final String MAPPING = """
-            {
-              "settings": {
-                "analysis": {
-                  "tokenizer": {
-                    "ngram_tokenizer": {"type": "ngram", "min_gram": 2, "max_gram": 3}
-                  },
-                  "analyzer": {
-                    "ngram_analyzer": {"type": "custom", "tokenizer": "ngram_tokenizer"}
-                  }
-                }
-              },
-              "mappings": {
-                "properties": {
-                  "entityType": {"type": "keyword"},
-                  "entityId": {"type": "keyword"},
-                  "title": {"type": "text", "analyzer": "ngram_analyzer"},
-                  "content": {"type": "text", "analyzer": "ngram_analyzer"},
-                  "url": {"type": "keyword"},
-                  "ownerId": {"type": "long"},
-                  "classId": {"type": "long"},
-                  "studentId": {"type": "long"},
-                  "status": {"type": "keyword"}
-                }
-              }
-            }
-            """;
-
+    private final ElasticsearchClient client;
     private final SearchProperties properties;
-    private final ObjectMapper objectMapper;
-
-    private final OkHttpClient httpClient = new OkHttpClient.Builder()
-            .connectTimeout(Duration.ofSeconds(3))
-            .readTimeout(Duration.ofSeconds(5))
-            .writeTimeout(Duration.ofSeconds(5))
-            .build();
 
     private volatile boolean indexReady;
 
-    /** 懒建索引：已存在（400 resource_already_exists）同样视为就绪 */
+    /** 全文检索：score 降序 + entityId 降序作为稳定 tiebreaker，search_after 游标分页 */
+    public SearchResponse<SearchDocument> search(Query query, int size, List<FieldValue> searchAfter)
+            throws IOException {
+        ensureIndex();
+        return client.search(s -> s
+                        .index(indexName())
+                        .query(query)
+                        .size(size)
+                        .trackTotalHits(t -> t.enabled(true))
+                        .sort(so -> so.field(f -> f.field("_score").order(SortOrder.Desc)))
+                        .sort(so -> so.field(f -> f.field("entityId").order(SortOrder.Desc)))
+                        .searchAfter(searchAfter),
+                SearchDocument.class);
+    }
+
+    public void delete(String uid) throws IOException {
+        ensureIndex();
+        client.delete(d -> d.index(indexName()).id(uid));
+    }
+
+    public void bulk(List<SearchDocument> documents) throws IOException {
+        if (documents.isEmpty()) {
+            return;
+        }
+        ensureIndex();
+        BulkRequest.Builder bulk = new BulkRequest.Builder();
+        for (SearchDocument document : documents) {
+            bulk.operations(op -> op.index(idx -> idx
+                    .index(indexName())
+                    .id(document.getUid())
+                    .document(document)));
+        }
+        client.bulk(bulk.build());
+    }
+
+    /** 全量重建前清空索引文档（保留 mapping） */
+    public void deleteAll() throws IOException {
+        ensureIndex();
+        client.deleteByQuery(d -> d.index(indexName())
+                .query(q -> q.matchAll(m -> m)));
+    }
+
+    /** 懒建索引：已存在同样视为就绪 */
     private void ensureIndex() throws IOException {
         if (indexReady) {
             return;
@@ -75,84 +79,31 @@ public class EsSearchGateway {
             if (indexReady) {
                 return;
             }
-            Request request = new Request.Builder()
-                    .url(baseUrl() + "/" + indexName())
-                    .put(RequestBody.create(MAPPING, JSON))
-                    .build();
-            try (Response response = httpClient.newCall(request).execute()) {
-                if (response.isSuccessful() || response.code() == 400) {
-                    indexReady = true;
-                } else {
-                    throw new IOException("ES 建索引失败 HTTP " + response.code());
-                }
+            boolean exists = client.indices().exists(e -> e.index(indexName())).value();
+            if (!exists) {
+                client.indices().create(c -> c
+                        .index(indexName())
+                        .settings(s -> s.analysis(a -> a
+                                .tokenizer("ngram_tokenizer",
+                                        t -> t.definition(d -> d.ngram(n -> n.minGram(2).maxGram(3))))
+                                .analyzer("ngram_analyzer",
+                                        an -> an.custom(cu -> cu.tokenizer("ngram_tokenizer")))))
+                        .mappings(m -> m
+                                .properties("entityType", p -> p.keyword(k -> k))
+                                .properties("entityId", p -> p.keyword(k -> k))
+                                .properties("title", p -> p.text(t -> t.analyzer("ngram_analyzer")))
+                                .properties("content", p -> p.text(t -> t.analyzer("ngram_analyzer")))
+                                .properties("url", p -> p.keyword(k -> k))
+                                .properties("ownerId", p -> p.long_(l -> l))
+                                .properties("classId", p -> p.long_(l -> l))
+                                .properties("studentId", p -> p.long_(l -> l))
+                                .properties("status", p -> p.keyword(k -> k))));
             }
-        }
-    }
-
-    public JsonNode search(JsonNode body) throws IOException {
-        ensureIndex();
-        return post("/" + indexName() + "/_search", body.toString());
-    }
-
-    public void delete(String uid) throws IOException {
-        ensureIndex();
-        Request request = new Request.Builder()
-                .url(baseUrl() + "/" + indexName() + "/_doc/" + uid)
-                .delete()
-                .build();
-        try (Response response = httpClient.newCall(request).execute()) {
-            if (!response.isSuccessful() && response.code() != 404) {
-                throw new IOException("ES 删除文档失败 HTTP " + response.code());
-            }
-        }
-    }
-
-    public void bulk(List<JsonNode> documents) throws IOException {
-        if (documents.isEmpty()) {
-            return;
-        }
-        ensureIndex();
-        StringBuilder ndjson = new StringBuilder();
-        for (JsonNode document : documents) {
-            ndjson.append("{\"index\":{\"_id\":\"")
-                    .append(document.path("uid").asText())
-                    .append("\"}}\n")
-                    .append(document)
-                    .append('\n');
-        }
-        post("/" + indexName() + "/_bulk", ndjson.toString());
-    }
-
-    /** 全量重建前清空索引文档（保留 mapping） */
-    public void deleteAll() throws IOException {
-        ensureIndex();
-        post("/" + indexName() + "/_delete_by_query?refresh=true",
-                "{\"query\":{\"match_all\":{}}}");
-    }
-
-    private JsonNode post(String path, String body) throws IOException {
-        Request request = new Request.Builder()
-                .url(baseUrl() + path)
-                .post(RequestBody.create(body, JSON))
-                .build();
-        try (Response response = httpClient.newCall(request).execute()) {
-            String payload = response.body() == null ? "" : response.body().string();
-            if (!response.isSuccessful()) {
-                throw new IOException("ES 请求失败 HTTP " + response.code() + ": " + payload);
-            }
-            return payload.isEmpty() ? objectMapper.createObjectNode() : objectMapper.readTree(payload);
+            indexReady = true;
         }
     }
 
     private String indexName() {
         return properties.getEs().getIndex();
-    }
-
-    private String baseUrl() {
-        String uris = properties.getEs().getUris();
-        if (uris == null || uris.isBlank()) {
-            return "http://127.0.0.1:9200";
-        }
-        return uris.split(",")[0].trim();
     }
 }
