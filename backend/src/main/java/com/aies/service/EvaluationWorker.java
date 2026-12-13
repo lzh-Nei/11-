@@ -65,39 +65,82 @@ public class EvaluationWorker {
     }
 
     private void evaluate(long submissionId) {
+        Submission submission = loadParsedSubmission(submissionId);
+        if (submission == null || alreadyEvaluated(submissionId)) {
+            return;
+        }
+        PipelineRun run = runPipeline(submissionId, submission);
+        // 事务提交后的旁路副作用：失败仅告警，不重投已成功的评价消息
+        try {
+            realtimeNotifier.notifyEvaluation(submission, run.saved(),
+                    EvaluationService.SOURCE_AI_INITIAL);
+        } catch (RuntimeException e) {
+            log.warn("评价结果推送失败(已落库，不重投): submissionId={} err={}",
+                    submissionId, e.getMessage());
+        }
+        // 步骤6：留痕写冷桶（独立于事务——persistEvaluation 事务已提交，R2红线达成）
+        try {
+            traceRecorder.record(run.traceId(), run.template(), run.outcome(), run.promptDigest());
+        } catch (RuntimeException e) {
+            log.error("评价留痕失败(已落库，不重投): submissionId={} err={}",
+                    submissionId, e.getMessage());
+        }
+    }
+
+    /**
+     * 单次评价管道的产物（落库后用于留痕）。
+     *
+     * @param traceId 本次评价链路追踪号
+     * @param outcome 管道执行结果
+     * @param template 使用的提示词模板
+     * @param promptDigest 送入模型的提示词摘要
+     * @param saved 落库后的评价结果
+     */
+    private record PipelineRun(String traceId, EvaluationOutcome outcome, PromptTemplate template,
+                               String promptDigest, EvaluationResult saved) {
+    }
+
+    /** 读取提交并校验解析已 SUCCESS；不满足时记录原因并返回 null。 */
+    private Submission loadParsedSubmission(long submissionId) {
         Submission submission = submissionMapper.selectById(submissionId);
         if (submission == null) {
             log.warn("评价消息对应提交不存在，跳过: submissionId={}", submissionId);
-            return;
+            return null;
         }
         // 解析未SUCCESS（含消息早于解析可见的极小窗口）：跳过，解析链补发可恢复
         if (!"SUCCESS".equals(submission.getParseStatus())
                 || submission.getParsedTextKey() == null) {
             log.warn("评价消息对应提交解析未SUCCESS，跳过: submissionId={} parseStatus={}",
                     submissionId, submission.getParseStatus());
-            return;
+            return null;
         }
-        // 幂等：仅 PENDING（首次/前次崩溃残留）可进入管道，其余状态跳过重复投递
+        return submission;
+    }
+
+    /** 幂等：仅 PENDING（首次/前次崩溃残留）可进入管道，其余状态跳过重复投递。 */
+    private boolean alreadyEvaluated(long submissionId) {
         EvaluationResult existing = evaluationResultMapper.selectOne(
                 new LambdaQueryWrapper<EvaluationResult>()
                         .eq(EvaluationResult::getSubmissionId, submissionId));
         if (existing != null && !"PENDING".equals(existing.getStatus())) {
             log.info("重复投递跳过（result已{}）: submissionId={}", existing.getStatus(), submissionId);
-            return;
+            return true;
         }
+        return false;
+    }
 
+    /** 模板装配→LLM→校验→落库；前置失败收敛为 FAILED 落库，避免毒消息死循环。 */
+    private PipelineRun runPipeline(long submissionId, Submission submission) {
         String traceId;
+        String digest;
         EvaluationOutcome outcome;
         PromptTemplate template;
-        String digest;
-        EvaluationResult saved;
         try {
             template = evaluationService.loadTemplate();
             if (template == null) {
                 // LLD §4.3步骤1失败处理：模板缺失→告警+FAILED（无LLM调用，traceId即时生成留痕）
                 log.error("启用版prompt_template缺失(→FAILED 40003): submissionId={}", submissionId);
                 outcome = EvaluationOutcome.failed("prompt_template缺失（enabled=1无行）");
-                template = null;
                 traceId = java.util.UUID.randomUUID().toString().replace("-", "");
                 digest = "";
             } else {
@@ -110,31 +153,17 @@ public class EvaluationWorker {
                 outcome = evaluationService.runPipeline(prep);
             }
             // 事务双写（外部调用经代理保事务）；异常外抛→不requeue，留PENDING可恢复
-            saved = evaluationService.persistEvaluation(submissionId, traceId, outcome,
-                    EvaluationService.SOURCE_AI_INITIAL);
+            EvaluationResult saved = evaluationService.persistEvaluation(submissionId, traceId,
+                    outcome, EvaluationService.SOURCE_AI_INITIAL);
+            return new PipelineRun(traceId, outcome, template, digest, saved);
         } catch (RuntimeException e) {
             // 前置失败（llm_config缺失/文本读取失败等）：收敛FAILED落库（40003），不让毒消息死循环
             log.error("评价前置失败(→FAILED 40003): submissionId={} err={}", submissionId, e.getMessage());
             outcome = EvaluationOutcome.failed("前置失败: " + e.getMessage());
             traceId = java.util.UUID.randomUUID().toString().replace("-", "");
-            template = null;
-            digest = "";
-            saved = evaluationService.persistEvaluation(submissionId, traceId, outcome,
-                    EvaluationService.SOURCE_AI_INITIAL);
-        }
-        // 事务提交后的旁路副作用：失败仅告警，不重投已成功的评价消息
-        try {
-            realtimeNotifier.notifyEvaluation(submission, saved, EvaluationService.SOURCE_AI_INITIAL);
-        } catch (RuntimeException e) {
-            log.warn("评价结果推送失败(已落库，不重投): submissionId={} err={}",
-                    submissionId, e.getMessage());
-        }
-        // 步骤6：留痕写冷桶（独立于事务——persistEvaluation 事务已提交，R2红线达成）
-        try {
-            traceRecorder.record(traceId, template, outcome, digest);
-        } catch (RuntimeException e) {
-            log.error("评价留痕失败(已落库，不重投): submissionId={} err={}",
-                    submissionId, e.getMessage());
+            EvaluationResult saved = evaluationService.persistEvaluation(submissionId, traceId,
+                    outcome, EvaluationService.SOURCE_AI_INITIAL);
+            return new PipelineRun(traceId, outcome, null, "", saved);
         }
     }
 }

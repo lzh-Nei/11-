@@ -2,86 +2,46 @@ package com.aies.service;
 
 import com.aies.common.RoleCodes;
 import com.aies.common.BusinessException;
-import com.aies.common.RoleCodes;
 import com.aies.common.ErrorCode;
-import com.aies.common.RoleCodes;
 import com.aies.common.RecommendCacheEvictEvent;
-import com.aies.common.RoleCodes;
 import com.aies.config.RabbitConfig;
-import com.aies.common.RoleCodes;
 import com.aies.dto.SubmissionDetailVO;
-import com.aies.common.RoleCodes;
 import com.aies.dto.SubmissionMineVO;
-import com.aies.common.RoleCodes;
 import com.aies.dto.SubmissionVO;
-import com.aies.common.RoleCodes;
 import com.aies.entity.EvaluationAppeal;
-import com.aies.common.RoleCodes;
 import com.aies.entity.EvaluationResult;
-import com.aies.common.RoleCodes;
 import com.aies.entity.Submission;
-import com.aies.common.RoleCodes;
 import com.aies.entity.Task;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.EvaluationAppealMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.EvaluationResultMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.SubmissionMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.TaskMapper;
-import com.aies.common.RoleCodes;
 import com.aies.model.ParseMessage;
-import com.aies.common.RoleCodes;
 import com.aies.security.LoginPrincipal;
-import com.aies.common.RoleCodes;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.aies.common.RoleCodes;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.aies.common.RoleCodes;
 import lombok.RequiredArgsConstructor;
-import com.aies.common.RoleCodes;
 import lombok.extern.slf4j.Slf4j;
-import com.aies.common.RoleCodes;
 import org.springframework.amqp.rabbit.connection.CorrelationData;
-import com.aies.common.RoleCodes;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
-import com.aies.common.RoleCodes;
 import org.springframework.context.ApplicationEventPublisher;
-import com.aies.common.RoleCodes;
 import org.springframework.dao.DuplicateKeyException;
-import com.aies.common.RoleCodes;
 import org.springframework.stereotype.Service;
-import com.aies.common.RoleCodes;
 import org.springframework.transaction.annotation.Transactional;
-import com.aies.common.RoleCodes;
 import org.springframework.transaction.support.TransactionSynchronization;
-import com.aies.common.RoleCodes;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
-import com.aies.common.RoleCodes;
 import org.springframework.web.multipart.MultipartFile;
 
-import com.aies.common.RoleCodes;
 import java.io.IOException;
-import com.aies.common.RoleCodes;
 import java.io.InputStream;
-import com.aies.common.RoleCodes;
 import java.nio.charset.StandardCharsets;
-import com.aies.common.RoleCodes;
 import java.nio.file.Paths;
-import com.aies.common.RoleCodes;
 import java.time.LocalDateTime;
-import com.aies.common.RoleCodes;
 import java.util.List;
-import com.aies.common.RoleCodes;
 import java.util.Map;
-import com.aies.common.RoleCodes;
 import java.util.Objects;
-import com.aies.common.RoleCodes;
 import java.util.Set;
-import com.aies.common.RoleCodes;
 import java.util.UUID;
-import com.aies.common.RoleCodes;
 import java.util.stream.Collectors;
 
 /**
@@ -143,18 +103,37 @@ public class SubmissionService {
      */
     @Transactional
     public SubmissionVO submit(long taskId, MultipartFile file, LoginPrincipal principal) {
+        requireOpenTask(taskId, principal);
+        String originalName = validateFile(taskId, file, principal);
+        // 版本号自增（uk_task_student_version 唯一键兜底并发重复提交）
+        int version = submissionMapper.selectMaxVersion(taskId, principal.userId()) + 1;
+        String fileKey = storeFile(file);
+        Submission submission = saveSubmission(taskId, principal, file, originalName,
+                extensionOf(originalName), version, fileKey);
+        // 推荐缓存失效（事务内发布，AFTER_COMMIT 才真正清理；失败由 TTL 兜底）
+        eventPublisher.publishEvent(new RecommendCacheEvictEvent(principal.userId()));
+        // UC-16 基本流第5步：事务提交后再发解析消息（避免 worker 先于提交可见读到空）
+        sendParseMessageAfterCommit(submission.getId());
+        return SubmissionVO.from(submission);
+    }
+
+    /** 角色、任务可见性与截止校验（S-05 IDOR / UC-16 E3）。 */
+    private void requireOpenTask(long taskId, LoginPrincipal principal) {
         // 权限点 submission:upload 仅学生组（@PreAuthorize 已拦教师/管理员），防御兜底
         if (!RoleCodes.STUDENT.equals(principal.role())) {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
         // S-05 IDOR：任务可见性复用 task 域同形规则（学生=本班+PUBLISHED，否则40400防探测）
         Task task = taskService.requireVisible(taskId, principal);
-
         // UC-16 E3：已截止（或已关闭）→40002；以应用服务器当前时间为基准（DB create_time 为落库时刻）
         if (STATUS_CLOSED.equals(task.getStatus())
                 || task.getDeadline().isBefore(LocalDateTime.now())) {
             throw new BusinessException(ErrorCode.TASK_NOT_OPEN);
         }
+    }
+
+    /** 大小/扩展名/MIME/安全扫描四道校验，返回原始文件名（UC-16 E1/E2 + R-02）。 */
+    private String validateFile(long taskId, MultipartFile file, LoginPrincipal principal) {
         if (file == null || file.isEmpty()) {
             throw new BusinessException(ErrorCode.PARAM_ERROR.getCode(), "文件为空");
         }
@@ -179,17 +158,25 @@ public class SubmissionService {
                     taskId, principal.userId(), originalName);
             throw new BusinessException(ErrorCode.FILE_TYPE_UNSUPPORTED.getCode(), "文件未通过安全扫描");
         }
+        return originalName;
+    }
 
-        // 版本号自增（uk_task_student_version 唯一键兜底并发重复提交）
-        int version = submissionMapper.selectMaxVersion(taskId, principal.userId()) + 1;
-        // key=UUID32（S-07 用户输入禁入 key），与 MinIO 对象 key 同形（D-23 桶化零迁移）
+    /** 落对象存储，返回文件 key（UUID32 与 MinIO 对象 key 同形，D-23 桶化零迁移）。 */
+    private String storeFile(MultipartFile file) {
+        // key=UUID32（S-07 用户输入禁入 key）
         String fileKey = UUID.randomUUID().toString().replace("-", "");
         try (InputStream in = file.getInputStream()) {
             fileStorage.store(fileKey, in, file.getSize());
         } catch (IOException e) {
             throw new BusinessException(ErrorCode.SYSTEM_ERROR.getCode(), "文件落盘失败，请重试");
         }
+        return fileKey;
+    }
 
+    /** 组装并写入提交记录（PENDING），唯一键冲突就地转 30004。 */
+    private Submission saveSubmission(long taskId, LoginPrincipal principal, MultipartFile file,
+                                      String originalName, String ext, int version,
+                                      String fileKey) {
         Submission submission = new Submission();
         submission.setTaskId(taskId);
         submission.setStudentId(principal.userId());
@@ -205,11 +192,7 @@ public class SubmissionService {
             // 并发撞唯一键：全局处理器把 DuplicateKey 映射为 30004（学号语义），此处就地纠正
             throw new BusinessException(ErrorCode.PARAM_ERROR.getCode(), "提交冲突，请重试");
         }
-        // 推荐缓存失效（事务内发布，AFTER_COMMIT 才真正清理；失败由 TTL 兜底）
-        eventPublisher.publishEvent(new RecommendCacheEvictEvent(principal.userId()));
-        // UC-16 基本流第5步：事务提交后再发解析消息（避免 worker 先于提交可见读到空）
-        sendParseMessageAfterCommit(submission.getId());
-        return SubmissionVO.from(submission);
+        return submission;
     }
 
     /** S-02 我的提交列表（UC-17）：仅本人服务端过滤，task_id 可选筛选，按任务分组+版本倒序 */
@@ -308,7 +291,13 @@ public class SubmissionService {
                 fileStorage.openStream(submission.getFileKey()));
     }
 
-    /** 下载流元信息（调用方负责关闭 stream） */
+    /**
+     * 下载流元信息（调用方负责关闭 stream）
+     *
+     * @param fileName 文件名
+     * @param size 大小
+     * @param stream 输出流
+     */
     public record SubmissionFile(String fileName, long size, InputStream stream) {
     }
 

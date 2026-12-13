@@ -212,18 +212,38 @@ public class ReportQueryService {
     private ReportOverviewDTO aggregate(List<Task> tasks, List<Submission> subs,
                                         ToIntFunction<Task> expectedResolver) {
         List<Long> subIds = subs.stream().map(Submission::getId).toList();
-        Map<Long, EvaluationResult> resultMap = subIds.isEmpty() ? Map.of()
-                : evaluationResultMapper.selectList(
-                        new LambdaQueryWrapper<EvaluationResult>()
-                                .in(EvaluationResult::getSubmissionId, subIds))
-                        .stream()
-                        .collect(Collectors.toMap(EvaluationResult::getSubmissionId, r -> r, (a, b) -> a));
+        Map<Long, EvaluationResult> resultMap = loadResults(subIds);
         Map<Long, List<Submission>> subsByTask = subs.stream()
                 .filter(s -> s.getTaskId() != null)
                 .collect(Collectors.groupingBy(Submission::getTaskId));
 
-        // 图1 任务级统计：submitted=提交记录数；rate=去重提交学生数/应交学生数（无应交=0）
-        List<ReportOverviewDTO.TaskStat> taskStats = tasks.stream().map(t -> {
+        List<ReportOverviewDTO.TaskStat> taskStats = buildTaskStats(tasks, subsByTask, resultMap,
+                expectedResolver);
+        List<BigDecimal> scores = resultMap.values().stream()
+                .filter(r -> SCORED_STATUS.contains(r.getStatus()) && r.getTotalScore() != null)
+                .map(EvaluationResult::getTotalScore).toList();
+        return new ReportOverviewDTO(taskStats, buildScoreDist(scores), buildRadar(resultMap),
+                buildGapDist(subIds));
+    }
+
+    /** 批量取提交对应的评价当前值（无提交时返回空表）。 */
+    private Map<Long, EvaluationResult> loadResults(List<Long> subIds) {
+        if (subIds.isEmpty()) {
+            return Map.of();
+        }
+        return evaluationResultMapper.selectList(
+                        new LambdaQueryWrapper<EvaluationResult>()
+                                .in(EvaluationResult::getSubmissionId, subIds))
+                .stream()
+                .collect(Collectors.toMap(EvaluationResult::getSubmissionId, r -> r, (a, b) -> a));
+    }
+
+    /** 图1 任务级统计：submitted=提交记录数；rate=去重提交学生数/应交学生数（无应交=0）。 */
+    private List<ReportOverviewDTO.TaskStat> buildTaskStats(List<Task> tasks,
+                                                            Map<Long, List<Submission>> subsByTask,
+                                                            Map<Long, EvaluationResult> resultMap,
+                                                            ToIntFunction<Task> expectedResolver) {
+        return tasks.stream().map(t -> {
             List<Submission> taskSubs = subsByTask.getOrDefault(t.getId(), List.of());
             List<BigDecimal> taskScores = taskSubs.stream()
                     .map(s -> resultMap.get(s.getId()))
@@ -245,19 +265,31 @@ public class ReportQueryService {
             return new ReportOverviewDTO.TaskStat(t.getId(), t.getTitle(),
                     taskSubs.size(), taskScores.size(), avg, rate);
         }).toList();
+    }
 
-        // 图2 均分分布（0-59/60-69/70-79/80-89/90-100）
-        List<BigDecimal> scores = resultMap.values().stream()
-                .filter(r -> SCORED_STATUS.contains(r.getStatus()) && r.getTotalScore() != null)
-                .map(EvaluationResult::getTotalScore).toList();
-        List<ReportOverviewDTO.RangeCount> scoreDist = List.of(
-                new ReportOverviewDTO.RangeCount("0-59", scores.stream().filter(s -> s.compareTo(bd(60)) < 0).count()),
-                new ReportOverviewDTO.RangeCount("60-69", scores.stream().filter(s -> s.compareTo(bd(60)) >= 0 && s.compareTo(bd(70)) < 0).count()),
-                new ReportOverviewDTO.RangeCount("70-79", scores.stream().filter(s -> s.compareTo(bd(70)) >= 0 && s.compareTo(bd(80)) < 0).count()),
-                new ReportOverviewDTO.RangeCount("80-89", scores.stream().filter(s -> s.compareTo(bd(80)) >= 0 && s.compareTo(bd(90)) < 0).count()),
-                new ReportOverviewDTO.RangeCount("90-100", scores.stream().filter(s -> s.compareTo(bd(90)) >= 0).count()));
+    /** 图2 均分分布（0-59/60-69/70-79/80-89/90-100）。 */
+    private List<ReportOverviewDTO.RangeCount> buildScoreDist(List<BigDecimal> scores) {
+        return List.of(
+                new ReportOverviewDTO.RangeCount("0-59",
+                        scores.stream().filter(s -> s.compareTo(bd(60)) < 0).count()),
+                new ReportOverviewDTO.RangeCount("60-69",
+                        scores.stream()
+                                .filter(s -> s.compareTo(bd(60)) >= 0 && s.compareTo(bd(70)) < 0)
+                                .count()),
+                new ReportOverviewDTO.RangeCount("70-79",
+                        scores.stream()
+                                .filter(s -> s.compareTo(bd(70)) >= 0 && s.compareTo(bd(80)) < 0)
+                                .count()),
+                new ReportOverviewDTO.RangeCount("80-89",
+                        scores.stream()
+                                .filter(s -> s.compareTo(bd(80)) >= 0 && s.compareTo(bd(90)) < 0)
+                                .count()),
+                new ReportOverviewDTO.RangeCount("90-100",
+                        scores.stream().filter(s -> s.compareTo(bd(90)) >= 0).count()));
+    }
 
-        // 图3 指标雷达（metric_scores JSON 逐键均分；解析失败行跳过并留痕——聚合容错不阻塞报表）
+    /** 图3 指标雷达（metric_scores JSON 逐键均分；解析失败行跳过并留痕——聚合容错不阻塞报表）。 */
+    private List<ReportOverviewDTO.RadarPoint> buildRadar(Map<Long, EvaluationResult> resultMap) {
         Map<String, List<BigDecimal>> metricAgg = new LinkedHashMap<>();
         for (EvaluationResult r : resultMap.values()) {
             if (!SCORED_STATUS.contains(r.getStatus()) || r.getMetricScores() == null) {
@@ -273,16 +305,11 @@ public class ReportQueryService {
                         r.getSubmissionId(), e.getMessage());
             }
         }
-        List<ReportOverviewDTO.RadarPoint> radar = metricAgg.entrySet().stream()
+        return metricAgg.entrySet().stream()
                 .map(e -> new ReportOverviewDTO.RadarPoint(e.getKey(),
                         e.getValue().stream().reduce(BigDecimal.ZERO, BigDecimal::add)
                                 .divide(BigDecimal.valueOf(e.getValue().size()), 1, RoundingMode.HALF_UP)))
                 .toList();
-
-        // 图4 分差分布（教师最新版 − AI_INITIAL 最新版；仅双方都存在的提交计段）
-        List<ReportOverviewDTO.RangeCount> gapDist = buildGapDist(subIds);
-
-        return new ReportOverviewDTO(taskStats, scoreDist, radar, gapDist);
     }
 
     /** 分差段：≤5 / 6-10 / 11-20 / >20 / 无复核对（教师未复核不计段）。 */
@@ -307,8 +334,14 @@ public class ReportQueryService {
         }
         return List.of(
                 new ReportOverviewDTO.RangeCount("≤5", gaps.stream().filter(g -> g.compareTo(bd(5)) <= 0).count()),
-                new ReportOverviewDTO.RangeCount("6-10", gaps.stream().filter(g -> g.compareTo(bd(5)) > 0 && g.compareTo(bd(10)) <= 0).count()),
-                new ReportOverviewDTO.RangeCount("11-20", gaps.stream().filter(g -> g.compareTo(bd(10)) > 0 && g.compareTo(bd(20)) <= 0).count()),
+                new ReportOverviewDTO.RangeCount("6-10",
+                        gaps.stream()
+                                .filter(g -> g.compareTo(bd(5)) > 0 && g.compareTo(bd(10)) <= 0)
+                                .count()),
+                new ReportOverviewDTO.RangeCount("11-20",
+                        gaps.stream()
+                                .filter(g -> g.compareTo(bd(10)) > 0 && g.compareTo(bd(20)) <= 0)
+                                .count()),
                 new ReportOverviewDTO.RangeCount(">20", gaps.stream().filter(g -> g.compareTo(bd(20)) > 0).count()),
                 new ReportOverviewDTO.RangeCount("无复核", Math.max(subIds.size() - gaps.size(), 0)));
     }

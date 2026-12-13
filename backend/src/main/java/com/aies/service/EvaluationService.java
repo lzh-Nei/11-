@@ -1,6 +1,7 @@
 package com.aies.service;
 
 import com.aies.config.AiProperties;
+import com.aies.entity.EvaluationResult;
 import com.aies.entity.LlmConfig;
 import com.aies.entity.PromptTemplate;
 import com.aies.entity.Submission;
@@ -10,6 +11,7 @@ import com.aies.mapper.PromptTemplateMapper;
 import com.aies.model.EvaluationOutcome;
 import com.aies.service.PromptAssembler.AssembledPrompt;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -158,35 +160,55 @@ public class EvaluationService {
     @Transactional
     public com.aies.entity.EvaluationResult persistEvaluation(long submissionId, String traceId,
                                                               EvaluationOutcome outcome, String source) {
-        com.aies.entity.EvaluationResult result = evaluationResultMapper.selectOne(
-                new LambdaQueryWrapper<com.aies.entity.EvaluationResult>()
-                        .eq(com.aies.entity.EvaluationResult::getSubmissionId, submissionId));
-        boolean isNew = result == null;
-        if (isNew) {
-            result = new com.aies.entity.EvaluationResult();
-            result.setSubmissionId(submissionId);
-            result.setStatus(STATUS_PENDING);
-            result.setCurrentVersionNo(1);
-        }
+        com.aies.entity.EvaluationResult result = loadOrInit(submissionId);
+        boolean isNew = result.getId() == null;
         if (!outcome.success()) {
-            result.setStatus(STATUS_FAILED);
-            result.setErrorCode(40003);
-            result.setTotalScore(null);
-            result.setMetricScores(null);
-            result.setAiComment(null);
-            result.setAiModel(outcome.modelVersion());
-            result.setTraceId(traceId);
-            result.setReviewerId(null);
-            result.setReviewTime(null);
-            result.setUpdateTime(LocalDateTime.now());
-            if (isNew) {
-                evaluationResultMapper.insert(result);
-            } else {
-                evaluationResultMapper.updateById(result);
-            }
+            fillFailure(result, traceId, outcome);
+            saveResult(result, isNew);
             return result;
         }
         int versionNo = result.getCurrentVersionNo() == null ? 1 : result.getCurrentVersionNo();
+        fillSuccess(result, traceId, outcome, versionNo);
+        saveResult(result, isNew);
+        insertHistory(result, submissionId, versionNo, outcome, source);
+        log.info("评价落库完成: submissionId={} version={} total={} resultId={}",
+                submissionId, versionNo, outcome.totalScore(), result.getId());
+        return result;
+    }
+
+    /** 取该提交的当前评价行；不存在则按 PENDING 初始化（version 从 1 起）。 */
+    private com.aies.entity.EvaluationResult loadOrInit(long submissionId) {
+        com.aies.entity.EvaluationResult result = evaluationResultMapper.selectOne(
+                new LambdaQueryWrapper<com.aies.entity.EvaluationResult>()
+                        .eq(com.aies.entity.EvaluationResult::getSubmissionId, submissionId));
+        if (result != null) {
+            return result;
+        }
+        result = new com.aies.entity.EvaluationResult();
+        result.setSubmissionId(submissionId);
+        result.setStatus(STATUS_PENDING);
+        result.setCurrentVersionNo(1);
+        return result;
+    }
+
+    /** FAILED 路径字段装配：清空分数与评语，只留失败痕迹（不写 history）。 */
+    private void fillFailure(com.aies.entity.EvaluationResult result, String traceId,
+                             EvaluationOutcome outcome) {
+        result.setStatus(STATUS_FAILED);
+        result.setErrorCode(40003);
+        result.setTotalScore(null);
+        result.setMetricScores(null);
+        result.setAiComment(null);
+        result.setAiModel(outcome.modelVersion());
+        result.setTraceId(traceId);
+        result.setReviewerId(null);
+        result.setReviewTime(null);
+        result.setUpdateTime(LocalDateTime.now());
+    }
+
+    /** 成功路径字段装配。 */
+    private void fillSuccess(com.aies.entity.EvaluationResult result, String traceId,
+                             EvaluationOutcome outcome, int versionNo) {
         result.setStatus(STATUS_AI_DONE);
         result.setErrorCode(null);
         result.setTotalScore(outcome.totalScore());
@@ -198,17 +220,26 @@ public class EvaluationService {
         result.setReviewerId(null);
         result.setReviewTime(null);
         result.setUpdateTime(LocalDateTime.now());
+    }
+
+    /** 新增或更新评价行；更新后显式清空 error_code（updateById 忽略 null）。 */
+    private void saveResult(com.aies.entity.EvaluationResult result, boolean isNew) {
         if (isNew) {
             evaluationResultMapper.insert(result);
-        } else {
-            evaluationResultMapper.updateById(result);
-            // updateById 默认忽略 null：失败后重放成功的旧 error_code 必须显式清掉
-            // 用字符串列名 UpdateWrapper（lambda 版在无表元数据的单测环境不可用）
-            evaluationResultMapper.update(null,
-                    new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<com.aies.entity.EvaluationResult>()
-                            .eq("id", result.getId())
-                            .set("error_code", null));
+            return;
         }
+        evaluationResultMapper.updateById(result);
+        // updateById 默认忽略 null：失败后重放成功的旧 error_code 必须显式清掉
+        // 用字符串列名 UpdateWrapper（lambda 版在无表元数据的单测环境不可用）
+        evaluationResultMapper.update(null,
+                new UpdateWrapper<EvaluationResult>()
+                        .eq("id", result.getId())
+                        .set("error_code", null));
+    }
+
+    /** 写入版本历史（uk_eval_version 防重号）。 */
+    private void insertHistory(com.aies.entity.EvaluationResult result, long submissionId,
+                               int versionNo, EvaluationOutcome outcome, String source) {
         com.aies.entity.EvaluationHistory history = new com.aies.entity.EvaluationHistory();
         history.setEvaluationId(result.getId());
         history.setSubmissionId(submissionId);
@@ -218,11 +249,10 @@ public class EvaluationService {
         history.setMetricScores(outcome.metricScoresJson());
         history.setAiComment(outcome.aiComment());
         history.setAiModel(outcome.modelVersion());
-        history.setTraceId(traceId);
+        history.setTraceId(result.getTraceId());
         evaluationHistoryMapper.insert(history);
-        log.info("评价落库完成: submissionId={} version={} total={} historyId={}",
-                submissionId, versionNo, outcome.totalScore(), history.getId());
-        return result;
+        log.info("评价历史写入: evaluationId={} version={} historyId={}",
+                result.getId(), versionNo, history.getId());
     }
 
     /** 取启用版模板（模板缺失→null，LLD步骤1：告警+FAILED） */
@@ -264,6 +294,13 @@ public class EvaluationService {
 
     /**
      * 评价请求准备产物（LLM调用前的全部输入；traceId贯穿MDC/日志/DB/留痕）。
+     *
+     * @param submissionId 提交 ID
+     * @param template 评分模板
+     * @param cfg 评价配置
+     * @param promptText 提示词文本
+     * @param weightCaps 权重上限
+     * @param traceId 链路 ID
      */
     public record PreparedEvaluation(long submissionId, PromptTemplate template, LlmConfig cfg,
                                      String promptText, Map<String, BigDecimal> weightCaps, String traceId) {

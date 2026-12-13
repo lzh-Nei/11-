@@ -62,13 +62,25 @@ public class UserCascadeService {
     @Transactional
     public void forceDelete(long userId) {
         Snapshot snapshot = snapshot(userId);
+        anonymizeReviewer(userId);
+        deleteAppeals(snapshot, userId);
+        deleteEvaluations(snapshot);
+        deleteTasksAndClasses(snapshot);
+        deleteRemaining(userId);
+        log.info("用户强制删除完成: userId={} classes={} tasks={} submissions={} evaluations={}",
+                userId, snapshot.classIds().size(), snapshot.taskIds().size(),
+                snapshot.submissionIds().size(), snapshot.evaluationIds().size());
+    }
 
-        // 1. 保留其他学生评价，仅匿名化该教师在评价中的复核痕迹
+    /** 1. 保留其他学生评价，仅匿名化该教师在评价中的复核痕迹 */
+    private void anonymizeReviewer(long userId) {
         jdbc.update("UPDATE evaluation_history SET reviewer_id=NULL WHERE reviewer_id=?", userId);
         jdbc.update("UPDATE evaluation_result SET reviewer_id=NULL, review_time=NULL WHERE reviewer_id=?",
                 userId);
+    }
 
-        // 2. 申诉依赖评价/提交，必须先删
+    /** 2. 申诉依赖评价/提交，必须先删 */
+    private void deleteAppeals(Snapshot snapshot, long userId) {
         List<Object> appealArgs = new ArrayList<>();
         StringBuilder appealSql = new StringBuilder(
                 "DELETE FROM evaluation_appeal WHERE student_id=? OR assigned_teacher_id=?");
@@ -77,8 +89,10 @@ public class UserCascadeService {
         appendIn(appealSql, appealArgs, "submission_id", snapshot.submissionIds());
         appendIn(appealSql, appealArgs, "evaluation_id", snapshot.evaluationIds());
         jdbc.update(appealSql.toString(), appealArgs.toArray());
+    }
 
-        // 3. 评价历史 → 当前值 → 提交
+    /** 3. 评价历史 → 当前值 → 提交 */
+    private void deleteEvaluations(Snapshot snapshot) {
         if (!snapshot.evaluationIds().isEmpty()) {
             jdbc.update("DELETE FROM evaluation_history WHERE evaluation_id IN ("
                     + placeholders(snapshot.evaluationIds()) + ")",
@@ -95,8 +109,10 @@ public class UserCascadeService {
                     + placeholders(snapshot.submissionIds()) + ")",
                     snapshot.submissionIds().toArray());
         }
+    }
 
-        // 4. 任务指标 → 任务 → 解除班级学生绑定 → 班级
+    /** 4. 任务指标 → 任务 → 解除班级学生绑定 → 班级 */
+    private void deleteTasksAndClasses(Snapshot snapshot) {
         if (!snapshot.taskIds().isEmpty()) {
             jdbc.update("DELETE FROM task_metric WHERE task_id IN ("
                     + placeholders(snapshot.taskIds()) + ")",
@@ -113,15 +129,14 @@ public class UserCascadeService {
                     + placeholders(snapshot.classIds()) + ")",
                     snapshot.classIds().toArray());
         }
+    }
 
-        // 5. 其余直接外键记录 → 角色 → 用户
+    /** 5. 其余直接外键记录 → 角色 → 用户 */
+    private void deleteRemaining(long userId) {
         jdbc.update("DELETE FROM report_export_task WHERE requester_id=?", userId);
         jdbc.update("DELETE FROM audit_log WHERE operator_id=?", userId);
         jdbc.update("DELETE FROM sys_user_role WHERE user_id=?", userId);
         jdbc.update("DELETE FROM sys_user WHERE id=?", userId);
-        log.info("用户强制删除完成: userId={} classes={} tasks={} submissions={} evaluations={}",
-                userId, snapshot.classIds().size(), snapshot.taskIds().size(),
-                snapshot.submissionIds().size(), snapshot.evaluationIds().size());
     }
 
     private Snapshot snapshot(long userId) {

@@ -2,102 +2,54 @@ package com.aies.service;
 
 import com.aies.common.RoleCodes;
 import com.aies.common.BusinessException;
-import com.aies.common.RoleCodes;
 import com.aies.common.ErrorCode;
-import com.aies.common.RoleCodes;
 import com.aies.dto.admin.AdminDtos.AdminTeacherVO;
-import com.aies.common.RoleCodes;
 import com.aies.dto.admin.AdminDtos.AdminUserVO;
-import com.aies.common.RoleCodes;
 import com.aies.dto.admin.AdminDtos.CreateUserRequest;
-import com.aies.common.RoleCodes;
 import com.aies.dto.admin.AdminDtos.ResetPasswordResult;
-import com.aies.common.RoleCodes;
 import com.aies.dto.admin.AdminDtos.ResetUserPasswordRequest;
-import com.aies.common.RoleCodes;
 import com.aies.dto.admin.AdminDtos.UpdateUserRequest;
-import com.aies.common.RoleCodes;
 import com.aies.dto.admin.AdminDtos.UserDeletionImpactVO;
-import com.aies.common.RoleCodes;
 import com.aies.entity.AuditLog;
-import com.aies.common.RoleCodes;
 import com.aies.entity.EvaluationHistory;
-import com.aies.common.RoleCodes;
 import com.aies.entity.EvaluationResult;
-import com.aies.common.RoleCodes;
 import com.aies.entity.Submission;
-import com.aies.common.RoleCodes;
 import com.aies.entity.SysClass;
-import com.aies.common.RoleCodes;
 import com.aies.entity.SysRole;
-import com.aies.common.RoleCodes;
 import com.aies.entity.SysUserRole;
-import com.aies.common.RoleCodes;
 import com.aies.entity.Task;
-import com.aies.common.RoleCodes;
 import com.aies.entity.User;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.AuditLogMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.EvaluationHistoryMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.EvaluationResultMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.RbacMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.SubmissionMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.SysClassMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.SysRoleMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.SysUserRoleMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.TaskMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.UserMapper;
-import com.aies.common.RoleCodes;
 import com.aies.security.JwtService;
-import com.aies.common.RoleCodes;
 import com.aies.security.LoginPrincipal;
-import com.aies.common.RoleCodes;
 import com.aies.security.PermissionCache;
-import com.aies.common.RoleCodes;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.aies.common.RoleCodes;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
-import com.aies.common.RoleCodes;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.aies.common.RoleCodes;
 import lombok.RequiredArgsConstructor;
-import com.aies.common.RoleCodes;
 import org.springframework.dao.DataIntegrityViolationException;
-import com.aies.common.RoleCodes;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import com.aies.common.RoleCodes;
 import org.springframework.stereotype.Service;
-import com.aies.common.RoleCodes;
 import org.springframework.transaction.annotation.Transactional;
-import com.aies.common.RoleCodes;
 import org.springframework.util.StringUtils;
 
-import com.aies.common.RoleCodes;
 import java.security.SecureRandom;
-import com.aies.common.RoleCodes;
 import java.time.LocalDateTime;
-import com.aies.common.RoleCodes;
 import java.util.ArrayList;
-import com.aies.common.RoleCodes;
 import java.util.Comparator;
-import com.aies.common.RoleCodes;
 import java.util.LinkedHashMap;
-import com.aies.common.RoleCodes;
 import java.util.List;
-import com.aies.common.RoleCodes;
 import java.util.Map;
-import com.aies.common.RoleCodes;
 import java.util.Set;
-import com.aies.common.RoleCodes;
 import java.util.stream.Collectors;
 
 /**
@@ -346,98 +298,149 @@ public class AdminUserService {
     @Transactional
     public AdminUserVO update(long userId, UpdateUserRequest request, LoginPrincipal principal) {
         User user = requireUser(userId);
+        ensureEditable(userId, principal);
+        UserPatch patch = buildPatch(user, request);
+        applyPatch(userId, patch);
+        auditUpdate(user, userId, patch, principal);
+        User updated = userMapper.selectById(userId);
+        return toVO(updated, classNames(List.of(updated)));
+    }
+
+    /** 编辑保护：ADMIN 账号与当前登录账号不允许在此维护。 */
+    private void ensureEditable(long userId, LoginPrincipal principal) {
         if (hasRole(userId, RoleCodes.ADMIN)) {
             throw new BusinessException(ErrorCode.PARAM_ERROR, "管理员账号资料请在个人中心维护");
         }
         if (principal.userId() == userId) {
             throw new BusinessException(ErrorCode.PARAM_ERROR, "不能修改当前登录账号的资料");
         }
+    }
+
+    /**
+     * 一次编辑提交的规范化结果。
+     *
+     * @param username 账号（学号/工号）
+     * @param realName 姓名
+     * @param email 规范化邮箱
+     * @param phone 规范化手机号
+     * @param classId 班级 ID
+     * @param currentStatus 原状态
+     * @param nextStatus 目标状态
+     * @param beforeRoles 变更前角色
+     * @param nextRoles 目标角色，null 表示不变更
+     * @param newPassword 新密码，null/空白表示不重置
+     */
+    private record UserPatch(String username, String realName, String email, String phone,
+                             Long classId, int currentStatus, int nextStatus,
+                             List<String> beforeRoles, List<String> nextRoles, String newPassword) {
+
+        /** 是否要求重置密码。 */
+        boolean passwordReset() {
+            return newPassword != null && !newPassword.isBlank();
+        }
+    }
+
+    /** 校验并规范化请求字段，产出待落库的字段集合。 */
+    private UserPatch buildPatch(User user, UpdateUserRequest request) {
         String username = StringUtils.hasText(request.getUsername())
                 ? request.getUsername().trim() : user.getUsername();
-        if (!username.equals(user.getUsername())) {
-            if (!username.matches("[A-Za-z0-9_]{4,20}")) {
-                throw new BusinessException(ErrorCode.PARAM_ERROR,
-                        "学号/工号需为4-20位字母、数字或下划线");
-            }
-            User existing = userMapper.selectByUsername(username);
-            if (existing != null && !existing.getId().equals(userId)) {
-                throw new BusinessException(ErrorCode.USERNAME_REGISTERED);
-            }
-        }
+        validateUsername(user, username);
         String realName = request.getRealName().trim();
         if (realName.isEmpty()) {
             throw new BusinessException(ErrorCode.PARAM_ERROR, "姓名不能为空");
         }
-        String email = normalizeEmail(request.getEmail());
-        String phone = normalizePhone(request.getPhone());
         Long classId = request.getClassId();
         ensureClassExists(classId);
-
         int currentStatus = user.getStatus() == null ? 1 : user.getStatus();
         int nextStatus = request.getStatus() == null ? currentStatus : request.getStatus();
         if (nextStatus != 0 && nextStatus != 1) {
             throw new BusinessException(ErrorCode.PARAM_ERROR, "状态取值非法");
         }
-        List<String> beforeRoles = rbacMapper.selectRoleCodes(userId);
+        List<String> beforeRoles = rbacMapper.selectRoleCodes(user.getId());
         List<String> nextRoles = request.getRoleCodes() == null
                 ? null : normalizeRoleCodes(request.getRoleCodes());
-        if (nextRoles != null) {
-            if (nextRoles.contains(RoleCodes.ADMIN)) {
-                throw new BusinessException(ErrorCode.PARAM_ERROR, "不能分配管理员角色");
-            }
-            validateRolesExist(nextRoles);
-        }
+        validateNextRoles(nextRoles);
         String newPassword = request.getNewPassword();
-        boolean passwordReset = StringUtils.hasText(newPassword);
-        if (passwordReset) {
+        if (StringUtils.hasText(newPassword)) {
             ensurePasswordStrong(newPassword);
         }
+        return new UserPatch(username, realName, normalizeEmail(request.getEmail()),
+                normalizePhone(request.getPhone()), classId, currentStatus, nextStatus,
+                beforeRoles, nextRoles, newPassword);
+    }
 
+    /** 账号变更时校验格式与唯一性（未变更则跳过）。 */
+    private void validateUsername(User user, String username) {
+        if (username.equals(user.getUsername())) {
+            return;
+        }
+        if (!username.matches("[A-Za-z0-9_]{4,20}")) {
+            throw new BusinessException(ErrorCode.PARAM_ERROR, "学号/工号需为4-20位字母、数字或下划线");
+        }
+        User existing = userMapper.selectByUsername(username);
+        if (existing != null && !existing.getId().equals(user.getId())) {
+            throw new BusinessException(ErrorCode.USERNAME_REGISTERED);
+        }
+    }
+
+    /** 目标角色校验：不允许分配 ADMIN，且角色必须存在。 */
+    private void validateNextRoles(List<String> nextRoles) {
+        if (nextRoles == null) {
+            return;
+        }
+        if (nextRoles.contains(RoleCodes.ADMIN)) {
+            throw new BusinessException(ErrorCode.PARAM_ERROR, "不能分配管理员角色");
+        }
+        validateRolesExist(nextRoles);
+    }
+
+    /** 落库：资料更新、可选密码重置、角色重建、缓存与令牌失效。 */
+    private void applyPatch(long userId, UserPatch patch) {
         userMapper.update(null, new UpdateWrapper<User>()
                 .eq("id", userId)
-                .set("username", username)
-                .set("real_name", realName)
-                .set("email", email)
-                .set("phone", phone)
-                .set("class_id", classId)
-                .set("status", nextStatus));
-        if (passwordReset) {
+                .set("username", patch.username())
+                .set("real_name", patch.realName())
+                .set("email", patch.email())
+                .set("phone", patch.phone())
+                .set("class_id", patch.classId())
+                .set("status", patch.nextStatus()));
+        if (patch.passwordReset()) {
             userMapper.update(null, new UpdateWrapper<User>()
                     .eq("id", userId)
-                    .set("password", passwordEncoder.encode(newPassword))
+                    .set("password", passwordEncoder.encode(patch.newPassword()))
                     .set("first_login", 1)
                     .set("update_time", LocalDateTime.now()));
         }
-        if (nextRoles != null) {
+        if (patch.nextRoles() != null) {
             userRoleMapper.delete(new LambdaQueryWrapper<SysUserRole>()
                     .eq(SysUserRole::getUserId, userId));
-            for (String code : nextRoles) {
+            for (String code : patch.nextRoles()) {
                 rbacMapper.insertUserRole(userId, code);
             }
         }
         permissionCache.evict(userId);
-        if (passwordReset || (nextStatus == 0 && currentStatus != 0)) {
+        if (patch.passwordReset() || (patch.nextStatus() == 0 && patch.currentStatus() != 0)) {
             jwtService.revokeAllRefreshTokens(userId);
         }
+    }
 
+    /** 写审计：仅记录发生变化的字段（邮箱/手机脱敏）。 */
+    private void auditUpdate(User user, long userId, UserPatch patch, LoginPrincipal principal) {
         Map<String, Object> detail = new LinkedHashMap<>();
         detail.put("userId", userId);
-        detail.put("username", change(user.getUsername(), username));
-        detail.put("realName", change(user.getRealName(), realName));
-        detail.put("email", change(maskEmail(user.getEmail()), maskEmail(email)));
-        detail.put("phone", change(maskPhone(user.getPhone()), maskPhone(phone)));
-        detail.put("classId", change(user.getClassId(), classId));
-        detail.put("status", change(currentStatus, nextStatus));
-        if (nextRoles != null) {
-            detail.put("roleCodes", change(beforeRoles, nextRoles));
+        detail.put("username", change(user.getUsername(), patch.username()));
+        detail.put("realName", change(user.getRealName(), patch.realName()));
+        detail.put("email", change(maskEmail(user.getEmail()), maskEmail(patch.email())));
+        detail.put("phone", change(maskPhone(user.getPhone()), maskPhone(patch.phone())));
+        detail.put("classId", change(user.getClassId(), patch.classId()));
+        detail.put("status", change(patch.currentStatus(), patch.nextStatus()));
+        if (patch.nextRoles() != null) {
+            detail.put("roleCodes", change(patch.beforeRoles(), patch.nextRoles()));
         }
-        if (passwordReset) {
+        if (patch.passwordReset()) {
             detail.put("passwordReset", true);
         }
         auditService.record(principal, "user", "UPDATE_USER", "user:" + userId, detail);
-
-        User updated = userMapper.selectById(userId);
-        return toVO(updated, classNames(List.of(updated)));
     }
 
     /** 删除用户（管理员）：自删/管理员/存在业务数据或审计记录时拒绝（建议改为禁用） */
