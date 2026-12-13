@@ -24,24 +24,14 @@ spring:
     out-of-order: false
     # 红线（04-08 §四）：任何环境禁用 clean
     clean-disabled: true
-  rabbitmq:
-    # UC-16 解析异步链（W7-C1）：上传PENDING→发MQ→worker置QUEUED→SUCCESS/FAILED
-    host: ${RABBITMQ_HOST:localhost}
-    port: 5672
-    username: ${RABBITMQ_USER:guest}
-    password: ${RABBITMQ_PASSWORD:guest}
-    # 发布确认：correlated 记录 nack，returns 记录不可路由消息
-    publisher-confirm-type: correlated
-    publisher-returns: true
-    template:
-      mandatory: true
-    listener:
-      simple:
-        # 解析失败由 worker 捕获置 FAILED 后正常 ack，不 requeue 死循环
-        default-requeue-rejected: false
-        acknowledge-mode: auto
+  task:
+    scheduling:
+      # 默认调度线程只有1个：ES全量重建等长任务会拖住任务关闭/补偿/告警，这里扩到3个
+      pool:
+        size: 3
+      thread-name-prefix: aies-sched-
   kafka:
-    # Kafka 事件总线（课程答辩 Kafka 部分）：bootstrap 由环境变量注入，未启用时全部条件装配不生效
+    # 全部异步链路（解析/评价命令 + 领域事件）统一走 Kafka；bootstrap 由环境变量注入
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
@@ -51,7 +41,8 @@ spring:
       retries: 3
       properties:
         enable.idempotence: true
-        spring.json.add.type.headers: false
+        # 写入类型头：消费端据此还原 ParseMessage / EvalMessage / SubmissionEvent
+        spring.json.add.type.headers: true
     consumer:
       group-id: ${KAFKA_CONSUMER_GROUP:aies-event-group}
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
@@ -61,26 +52,20 @@ spring:
       enable-auto-commit: false
       properties:
         spring.json.trusted.packages: com.aies.model
-        spring.json.value.default.type: com.aies.model.SubmissionEvent
     listener:
       ack-mode: manual_immediate
       concurrency: 2
     admin:
-      # 关闭时 KafkaAdmin 不连 broker（IDEA 无 Kafka 也能启动）；启用时由 KafkaTopicInitializer 显式建主题
-      auto-create: false
+      # 启动时把全部 NewTopic Bean 同步到 broker（KafkaTopicConfig 同时提供初始化 Runner 兜底）
+      auto-create: true
   data:
     redis:
-      # 图形验证码、短信验证码都存放在 Redis；本地没有 Redis 时请先启动
+      # 图形验证码、邮箱验证码、令牌与权限缓存均存放于此；本地没有 Redis 时请先启动
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
       password: ${REDIS_PASSWORD:}
       database: ${REDIS_DB:0}
       timeout: 5s
-      lettuce:
-        pool:
-          max-active: 8
-          max-idle: 8
-          min-idle: 0
   servlet:
     multipart:
       # 单个分片大小上限
@@ -116,30 +101,22 @@ jwt:
 
 aies:
   kafka:
-    # Kafka 事件总线总开关（KAFKA_ENABLED=true 时才装配生产者/消费者/控制器/主题）
-    enabled: ${KAFKA_ENABLED:false}
+    # Kafka 事件总线开关（默认开启；Kafka 已是主链路，事件总线与命令链共用同一 broker）
+    enabled: ${KAFKA_ENABLED:true}
     topic: ${KAFKA_TOPIC:aies.submission.events}
     dlt-topic: ${KAFKA_DLT_TOPIC:aies.submission.events.dlt}
     # Redis 幂等锁有效期（秒）：同一 eventId 在该窗口内只消费一次
     idempotent-lock-seconds: 300
 
 mq:
-  # 消费者并发参数（RabbitConfig 独立容器工厂读取）
+  # 监听容器并发（@KafkaListener concurrency 读取）；重试与死信由 KafkaTopicConfig 全局统一处理
   parse:
     concurrency: 2
-    max-concurrency: 4
-    prefetch: 1
-    # 瞬时故障（DB/存储抖动）有限次退避重试，仍失败才进死信队列
-    max-attempts: 3
   eval:
     # LLM 慢任务：实际 LLM 并发还受 ai.semaphore.permits=2 限制
     concurrency: 1
-    max-concurrency: 2
-    prefetch: 1
-    # LLM 成本高：只重试1次，避免重复计费
-    max-attempts: 2
   alert:
-    # 死信 >= 阈值即告警；主队列积压 > 阈值即告警（状态变化才输出日志，避免刷屏）
+    # 死信 >= 阈值即告警；主主题 lag > 阈值即告警（状态变化才输出日志，避免刷屏）
     dlq-warn-threshold: 1
     backlog-warn-threshold: 100
     check-ms: 300000
@@ -156,6 +133,9 @@ schedule:
   parse-queued-minutes: 30
   eval-pending-minutes: 15
   recovery-batch: 50
+  # 留痕补偿扫描周期（冷桶补写，默认60s；首次延迟30s）
+  trace-compensation-ms: 60000
+  trace-compensation-initial-ms: 30000
 
 auth:
   captcha:
@@ -189,6 +169,33 @@ audit:
   # 审计日志保留天数（≤0 关闭清理）；每日 03:30 清理一次过期记录
   retention-days: 180
   retention-cron: "0 30 3 * * *"
+
+search:
+  # 全文检索唯一实现为 Elasticsearch（compose-dev 内 elasticsearch 服务）
+  es:
+    uris: ${SEARCH_ES_URIS:http://localhost:9200}
+    index: aies_search
+  # DB → ES 增量轮询周期；回看窗口覆盖事务提交与上次水位的时差
+  sync-ms: 30000
+  overlap-seconds: 60
+
+behavior:
+  # 行为埋点（阶段一推荐数据底座）：关闭后上报接口直接返回 accepted=0，业务不受影响
+  enabled: true
+  # 采样率（0~1）：1.0 全量；按用户哈希稳定采样，避免同一用户时有时无
+  sample-rate: 1.0
+  max-batch: 50
+  # 单用户每分钟事件上限，超限整批丢弃（throttled=true）
+  events-per-minute: 120
+  retention-days: 90
+  retention-cron: "0 40 3 * * *"
+
+recommend:
+  # 规则推荐（阶段一）：实时规则 + Redis 短缓存，不做离线模型
+  enabled: true
+  cache-ttl-seconds: 300
+  # 截止前 N 小时内的未提交任务标记为 DUE_SOON
+  due-soon-hours: 48
 
 management:
   health:
