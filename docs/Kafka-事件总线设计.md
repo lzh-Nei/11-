@@ -1,112 +1,107 @@
-# Kafka 事件总线设计说明（ADR）
+# 架构决策记录：异步链路统一迁移到 Kafka
 
-> 本文记录「为什么在已有 RabbitMQ 的项目里再加 Kafka」以及具体设计取舍，
-> 用于答辩时回答「两套消息队列会不会重复造轮子」这类追问。
+> 本文记录「为什么把 RabbitMQ 全部替换成 Kafka」以及迁移后的主题、可靠性与监控设计，
+> 用于答辩时回答「两套消息队列会不会重复造轮子」「为什么现在只剩 Kafka」这类追问。
 
 ## 1. 背景与问题
 
-原项目只有一条异步链：**RabbitMQ / Spring AMQP**，用于 UC-16 的作业解析：
+原项目有两条异步链，用了两套中间件：
 
 ```
-上传作业(PENDING) → 投递 ParseMessage → worker 置 QUEUED → 解析 SUCCESS / FAILED
+UC-16/UC-20 命令链：RabbitMQ / Spring AMQP
+  Exchange → Queue → Worker → DLX 死信队列
+领域事件总线：Kafka（本次课程新增，默认关闭）
+  Topic → @KafkaListener → Redis 账本
 ```
 
-这条链本质是 **命令（Command）**：生产者明确要求消费者「去把这份作业解析掉」，
-需要路由、优先级、失败重试、死信队列，RabbitMQ 的 Exchange/Queue/DLX 模型非常合适。
+问题：
 
-但课程分工要求覆盖 Kafka，而 Kafka 擅长的是另一类语义：**事件（Event）**——
-「某件事已经发生了，谁关心谁订阅」。两者不是替代关系，而是互补。
+1. **运维成本**：本机要同时跑 Erlang + RabbitMQ + Kafka（KRaft），compose 里也是两个中间件容器
+2. **口径不一致**：命令链用「队列深度」监控，事件链用 Redis 计数器；失败分别是 DLQ 和 DLT
+3. **教学定位**：课程分工要求完整讲清 Kafka，两套并存反而让「分区 / offset / 消费组」讲不透
+4. **依赖冗余**：`spring-boot-starter-amqp` 与 `spring-kafka` 同时存在，序列化、确认、重试各一套
 
 ## 2. 决策
 
-> **保留 RabbitMQ 处理命令，新增 Kafka 广播领域事件；Kafka 模块默认关闭，通过配置开关启用。**
+> **移除 `spring-boot-starter-amqp` 与 `RabbitConfig`，把解析/评价命令链整体迁移到 Kafka；
+> 命令主题与事件主题共用一个 broker，统一重试、死信、幂等与监控口径。**
 
-新增的事件是 `SubmissionEvent`（`SUBMITTED` 等），在 `SubmissionService` 事务 `afterCommit` 之后旁路发布，
-不改动原有 RabbitMQ 投递逻辑，因此**不影响现有解析链路，也不破坏 359 个既有测试**。
+Kafka 同时擅长「命令」与「事件」两类语义，区别只在于主题与消费组：命令主题由固定 Worker 组消费并推进业务状态，事件主题由事件账本组消费、可多订阅、可重放。二者共用同一套 `KafkaTemplate` / `@KafkaListener` / `CommonErrorHandler`。
 
-| 维度 | RabbitMQ（原有） | Kafka（新增） |
-|------|------------------|---------------|
-| 语义 | 命令：让消费者干活 | 事件：告知已发生的事实 |
-| 模型 | Exchange → Queue → Consumer，消费后删除 | Topic 分区日志，可重放、可多订阅 |
-| 顺序 | 队列内有序 | 分区内有序（按 `submissionId` 作 key） |
-| 典型消费者 | 解析 Worker、评价 Worker | 事件账本、后续可扩展的审计/通知/大屏 |
-| 是否可关闭 | 否（业务强依赖） | 是（`aies.kafka.enabled=false`） |
-| 失败处理 | DLX 死信队列 | `DefaultErrorHandler` 重试 2 次 → DLT 主题 |
+迁移后**不改业务状态机**：`ParseWorker`、`EvaluationWorker` 原有 `onMessage` 方法与 359 个既有单测全部保留，只在前面加一层 Kafka 监听入口负责手动 ack。
 
 ## 3. 主题与分区
 
-| 配置项 | 默认值 | 说明 |
-|--------|--------|------|
-| `aies.kafka.topic` | `aies.submission.events` | 主事件主题，3 分区 |
-| `aies.kafka.dlt-topic` | `aies.submission.events.dlt` | 死信主题，3 分区 |
-| `aies.kafka.auto-create` | `true` | 应用启动时由 `KafkaAdmin` + `NewTopic` 自动建 |
-| `spring.kafka.consumer.group-id` | `aies-submission-event-group` | 消费组 |
-| `spring.kafka.listener.ack-mode` | `manual` | 手动 ack，处理完才提交 offset |
+| 主题 | 分区 | 消费组 | 生产者 | 消费者 |
+|---|---|---|---|---|
+| `aies.parse.commands` | 3 | `aies-parse-worker-group` | SubmissionService / 补偿 / 重放 | ParseWorker |
+| `aies.parse.commands.dlt` | 3 | — | 全局错误处理器 | 人工排查 |
+| `aies.eval.commands` | 3 | `aies-eval-worker-group` | ParseWorker / 重评 / 补偿 / 重放 | EvaluationWorker |
+| `aies.eval.commands.dlt` | 3 | — | 全局错误处理器 | 人工排查 |
+| `aies.submission.events` | 3 | `aies-event-group` | KafkaEventProducer | KafkaEventConsumer |
+| `aies.submission.events.dlt` | 3 | — | 全局错误处理器 | 人工排查 |
 
-分区数取 3 的理由：本地单 Broker 下也能演示「按 key 哈希到不同分区」，
-同时 `concurrency=2` 的消费者可以并行；按 `submissionId` 作消息 key，
-保证**同一份作业的事件始终落在同一分区**，从而保序。
-
-`KafkaTopicConfig` 里用 `ApplicationRunner` 在启动阶段触发 `KafkaAdmin` 初始化主题，
-避免首次发布时才被动创建导致时序问题。
+- 分区数 3：本地单 broker 也能演示「按 key 哈希到不同分区」，`concurrency=2/1` 可并行
+- **key = `submissionId`**：同一提交的命令/事件稳定落在同一分区，分区内保序
+- 主题由 `KafkaTopicConfig` 的 `NewTopic` Bean 声明，`spring.kafka.admin.auto-create=true` +
+  `ApplicationRunner` 调 `KafkaAdmin.initialize()` 双保险创建
 
 ## 4. 可靠性设计
 
-生产端：
+**生产端**
 
-- `acks=all` + `enable.idempotence=true`：即使重试也不会写重复消息
-- 发送时带 `eventId`（UUID），作为消费端幂等依据
-- 发布结果写 Redis 账本，便于接口观测
+- `acks=all` + `enable.idempotence=true`：重试不产生重复写入
+- `MqCommandPublisher.sendParse/sendEval` 统一封装 topic 与 key，异步 `whenComplete` 记录 partition/offset 或 nack 错误
+- 所有投递都在事务 `afterCommit` 之后，发送失败只记日志、状态留 `PENDING`，由补偿扫描 / 管理端重放恢复
 
-消费端：
+**消费端**
 
-- `Acknowledgment.acknowledge()` **手动提交**，处理成功才推进 offset
-- `MqProcessingGuard` 基于 Redis `SET NX PX` 做单飞锁，重复投递直接 ack 并计入 `duplicate`
-- `DefaultErrorHandler` + `FixedBackOff(0L, 2)`：失败重试 2 次后由 `DeadLetterPublishingRecoverer` 写入 `.dlt`
-- 消费明细（partition / offset / result）落 Redis `aies:kafka:event:{eventId}`
+- `AckMode.MANUAL_IMMEDIATE`：处理成功才 `ack.acknowledge()`
+- 业务异常由 Worker 内部收敛为 `FAILED` 落库后正常 ack；未捕获异常不 ack
+- `DefaultErrorHandler(FixedBackOff(1000L, 2))` 固定退避重试 2 次
+- `DeadLetterPublishingRecoverer` 把最终失败记录写入 `record.topic() + ".dlt"`，保留现场
+- 幂等：`MqProcessingGuard` 基于 Redis `SET NX PX` 单飞锁 + Worker 状态幂等，兜住「至少一次投递」
 
-## 5. 条件化装配
+## 5. 监控口径：queue depth → consumer lag
 
-所有新增 Bean 都标了：
+RabbitMQ 的 `getQueueInfo().getMessageCount()` 在 Kafka 没有直接等价物。`KafkaQueueMetrics` 用原生 `AdminClient` 换算：
 
-```java
-@ConditionalOnProperty(prefix = "aies.kafka", name = "enabled", havingValue = "true")
-```
+- 主主题：`Σ end offset − Σ 该消费组 committed offset` = consumer lag = 待消费
+- 死信主题（无消费组）：`Σ end offset` = 死信条数
+- 消费者数：`describeConsumerGroups(groupId).members().size()`
+- 每次调用 3 秒超时、完整兜底；broker 不可用返回 `available=false`，`/api/admin/mq/status` 仍返回数据库侧流水
 
-包括 `KafkaTopicConfig`、`KafkaEventProducer`、`KafkaEventConsumer`、
-`KafkaEventStore`、`KafkaEventController`。
+`MqAlertMonitor` 定时巡检，主主题 lag > 100 或死信 ≥ 1 触发告警，状态变化才输出日志。
 
-这样 **没装 Kafka 的同学 clone 下来照样能跑**：默认 `enabled=false`，Spring 容器不会创建
-`KafkaTemplate` 相关 Bean，`/actuator/health` 仍是 UP，日志无连接报错。
-启用只需环境变量 `KAFKA_ENABLED=true`（或 `--aies.kafka.enabled=true`）。
+## 6. 迁移对照表
 
-## 6. 消息契约
+| 原 RabbitMQ 概念 | 迁移后 Kafka 实现 |
+|---|---|
+| `aies.parse.exchange` / `aies.parse.queue` / `parse.submit` | 主题 `aies.parse.commands`，key=`submissionId` |
+| `aies.eval.exchange` / `aies.eval.queue` / `eval.submit` | 主题 `aies.eval.commands`，key=`submissionId` |
+| DLX + `aies.parse.dlq` / `aies.eval.dlq` | 死信主题 `*.dlt`（`DeadLetterPublishingRecoverer`） |
+| `RabbitTemplate.convertAndSend` + publisher confirm | `MqCommandPublisher` + `KafkaTemplate.send().whenComplete` |
+| `@RabbitListener` + `SimpleRabbitListenerContainerFactory` | `@KafkaListener` + 全局 `CommonErrorHandler`、`concurrency` 属性 |
+| `prefetch` / `max-attempts` | 分区并行 + 全局 `FixedBackOff(1000, 2)` |
+| `RabbitAdmin#getQueueInfo` 队列深度 | `AdminClient` consumer lag |
+| RABBITMQ_HOST / 5672 / guest | KAFKA_BOOTSTRAP_SERVERS / 9092 |
 
-```json
-{
-  "eventId": "9f1c...",
-  "submissionId": 42,
-  "studentId": 7,
-  "taskId": 3,
-  "eventType": "SUBMITTED",
-  "occurredAt": "2026-12-13T10:15:30+08:00"
-}
-```
+## 7. 条件装配的变化
 
-- 序列化：Spring Kafka `JsonSerializer` / `JsonDeserializer`，`@JsonIgnoreProperties(ignoreUnknown = true)` 保证向后兼容
-- Key：`submissionId`（字符串），用于分区保序
-- 类型 erasure 处理：消费者配置 trusted packages 为 `com.aies.model`
+迁移前事件总线用 `@ConditionalOnProperty(aies.kafka.enabled=true)` 默认关闭，避免没装 Kafka 时启动失败。
+迁移后 **Kafka 是主链路，不可关闭**：所有 Kafka Bean 去掉条件装配，`aies.kafka.enabled` 默认改为 `true`
+（仅作为状态接口的展示字段保留）。`pom.xml` 中 `spring-boot-starter-amqp` 已删除。
 
-## 7. 与 Redis 的关系
+## 8. 验证
 
-Kafka 负责「传输」，Redis 负责「观测与幂等」：
-消费幂等锁、`aies:kafka:stat:*` 四个计数器、`aies:kafka:recent` 最近事件列表全在 Redis。
-因此 `GET /api/admin/kafka/status` 无需连 Kafka 即可返回发布/消费/重复/失败指标，
-演示时可以直接 `redis-cli` 展示账本。
+- `mvn package` BUILD SUCCESS；`mvn test` **359 个测试全部通过**（含 EmbeddedKafka 契约测试）
+- `checkstyle:check` 0 violation
+- 实机：`/api/health=200`、`/actuator/health=UP`，`aies.*.commands` / `.events` / `.dlt` 六个主题就绪
+- 端到端：发布事件 → `@KafkaListener` 消费 → Redis 账本 → `/api/admin/kafka/status` 指标递增
 
-## 8. 可扩展点（答辩收尾可讲）
+## 9. 可扩展点（答辩收尾）
 
-- 审计服务订阅同一 Topic 写审计日志，不侵入主业务
-- 数据大屏订阅事件做实时动态，替代现在的轮询
-- 事件重放：Kafka 保留日志，可重建 `aies:kafka:*` 账本
-- 换多 Broker 集群只需改 `bootstrap-servers`，分区数可扩容
+- 审计服务订阅同一事件主题写审计日志，不侵入主业务
+- 数据大屏订阅事件做实时动态，替代轮询
+- 事件重放：Kafka 保留日志，改 offset 可重建 `aies:kafka:*` 账本
+- 多 Broker 集群只需改 `KAFKA_BOOTSTRAP_SERVERS`，分区数可扩容
