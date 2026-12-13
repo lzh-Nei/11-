@@ -51,7 +51,9 @@ public class ChatController {
     public Result<List<MessageVO>> messages(
             @RequestParam("peerId") @Positive long peerId,
             @RequestParam(value = "beforeId", required = false) Long beforeId,
-            @RequestParam(value = "size", defaultValue = "30") @Min(1) @Max(50) int size) {
+            @RequestParam(value = "size", defaultValue = "30")
+            @Min(value = 1, message = "每页条数不能小于1")
+            @Max(value = 50, message = "每页条数不能超过50") int size) {
         return Result.success(chatService.messages(PrincipalUtils.current(), peerId, beforeId, size));
     }
 
