@@ -36,5 +36,9 @@ export const notificationApi = {
   },
   async markAllRead(): Promise<number> {
     return (await request.post('/notifications/read-all')) as unknown as number
+  },
+  /** 清空已读：删除本人全部已读通知（未读保留），返回删除条数 */
+  async clearRead(): Promise<number> {
+    return (await request.delete('/notifications/read')) as unknown as number
   }
 }

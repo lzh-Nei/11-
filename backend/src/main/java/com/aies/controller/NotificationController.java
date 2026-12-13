@@ -10,6 +10,7 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
 import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -64,5 +65,11 @@ public class NotificationController {
     @PostMapping("/read-all")
     public Result<Integer> markAllRead() {
         return Result.success(notificationService.markAllRead(PrincipalUtils.current().userId()));
+    }
+
+    /** 清空已读：删除本人全部已读通知，返回删除条数 */
+    @DeleteMapping("/read")
+    public Result<Integer> clearRead() {
+        return Result.success(notificationService.clearRead(PrincipalUtils.current().userId()));
     }
 }

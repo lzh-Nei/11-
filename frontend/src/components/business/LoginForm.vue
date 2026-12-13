@@ -22,6 +22,9 @@
         @submit="onSubmit"
       />
     </el-form-item>
+    <div class="remember-row">
+      <el-checkbox v-model="remember">记住账号</el-checkbox>
+    </div>
     <el-button
       type="primary"
       class="submit-btn"
@@ -50,7 +53,9 @@ const emit = defineEmits<{ success: [realName: string] }>()
 const auth = useAuthStore()
 const { cooldownSeconds } = storeToRefs(auth)
 
+const REMEMBER_KEY = 'aies.login.username'
 const form = reactive({ username: '', password: '', captchaCode: '' })
+const remember = ref(true)
 const captcha = ref<{ captchaId: string; image: string } | null>(null)
 const loading = ref(false)
 
@@ -79,6 +84,12 @@ async function onSubmit() {
       captchaCode: form.captchaCode
     })
     auth.setTokens(result)
+    // 记住账号：勾选则写入本地，取消勾选时清掉历史记录
+    if (remember.value) {
+      localStorage.setItem(REMEMBER_KEY, form.username)
+    } else {
+      localStorage.removeItem(REMEMBER_KEY)
+    }
     await auth.loadMe()
     const name = auth.me?.realName || form.username
     toast.success(`欢迎，${name}`)
@@ -91,10 +102,21 @@ async function onSubmit() {
   }
 }
 
-onMounted(refreshCaptcha)
+onMounted(() => {
+  const saved = localStorage.getItem(REMEMBER_KEY)
+  if (saved) {
+    form.username = saved
+    remember.value = true
+  }
+  void refreshCaptcha()
+})
 </script>
 
 <style scoped>
+.remember-row {
+  margin: -6px 0 10px;
+  font-size: 13px;
+}
 .submit-btn {
   width: 100%;
   margin-top: 4px;

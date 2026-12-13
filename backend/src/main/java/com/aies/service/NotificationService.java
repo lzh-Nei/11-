@@ -112,6 +112,13 @@ public class NotificationService {
         return notificationMapper.markAllRead(userId);
     }
 
+    /** 清空已读：物理删除本人所有已读通知（未读保留），返回删除条数 */
+    public int clearRead(long userId) {
+        return notificationMapper.delete(new LambdaQueryWrapper<Notification>()
+                .eq(Notification::getUserId, userId)
+                .eq(Notification::getReadFlag, 1));
+    }
+
     private NotificationVO toVO(Notification notification) {
         return new NotificationVO(notification.getId(), notification.getType(),
                 notification.getTitle(), notification.getContent(), notification.getLink(),
