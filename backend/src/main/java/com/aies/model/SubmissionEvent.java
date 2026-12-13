@@ -7,7 +7,7 @@ import java.time.LocalDateTime;
 /**
  * Kafka 业务事件体（事件总线：提交域发布 → 事件消费组订阅）。
  *
- * <p>与 RabbitMQ 的 {@link ParseMessage} 分工不同：RabbitMQ 承载"解析/评价"命令消息
+ * <p>与 Kafka 的 {@link ParseMessage} 分工不同：命令主题承载"解析/评价"命令消息
  * （worker 长任务、需状态机与死信重放），Kafka 承载"发生了什么"的领域事件
  * （可重复订阅、按分区保序、可回放），供审计、统计与后续扩展消费者使用。</p>
  *
