@@ -2,7 +2,6 @@ package com.aies.service;
 
 import com.aies.common.BusinessException;
 import com.aies.common.ErrorCode;
-import com.aies.config.RabbitConfig;
 import com.aies.entity.EvaluationResult;
 import com.aies.entity.Submission;
 import com.aies.mapper.EvaluationResultMapper;
@@ -13,8 +12,6 @@ import com.aies.security.LoginPrincipal;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.amqp.rabbit.connection.CorrelationData;
-import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -43,7 +40,7 @@ public class MqReplayService {
 
     private final SubmissionMapper submissionMapper;
     private final EvaluationResultMapper evaluationResultMapper;
-    private final RabbitTemplate rabbitTemplate;
+    private final MqCommandPublisher commandPublisher;
     private final AdminAuditService auditService;
 
     @Transactional
@@ -64,9 +61,7 @@ public class MqReplayService {
             throw new BusinessException(ErrorCode.PARAM_ERROR, "解析重放冲突，请刷新后重试");
         }
         audit(principal, "REPLAY_PARSE", submissionId);
-        sendAfterCommit(() -> rabbitTemplate.convertAndSend(RabbitConfig.PARSE_EXCHANGE,
-                RabbitConfig.PARSE_ROUTING_KEY, new ParseMessage(submissionId),
-                new CorrelationData("replay-parse-" + submissionId)));
+        sendAfterCommit(() -> commandPublisher.sendParse(new ParseMessage(submissionId)));
         log.info("解析重放已触发: submissionId={} operator={}", submissionId, principal.userId());
     }
 
@@ -122,9 +117,7 @@ public class MqReplayService {
             existing.setUpdateTime(now);
         }
         audit(principal, "REPLAY_EVALUATION", submissionId);
-        sendAfterCommit(() -> rabbitTemplate.convertAndSend(RabbitConfig.EVAL_EXCHANGE,
-                RabbitConfig.EVAL_ROUTING_KEY, new EvalMessage(submissionId),
-                new CorrelationData("replay-eval-" + submissionId)));
+        sendAfterCommit(() -> commandPublisher.sendEval(new EvalMessage(submissionId)));
         log.info("评价重放已触发: submissionId={} operator={}", submissionId, principal.userId());
     }
 

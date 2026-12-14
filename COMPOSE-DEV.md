@@ -1,6 +1,6 @@
 # COMPOSE-DEV：8容器一键开发环境运维手册
 
-> 对应 `compose-dev.yml`（服务：nginx / app / mysql / redis / rabbitmq / minio / ollama / ocr，
+> 对应 `compose-dev.yml`（服务：nginx / app / mysql / redis / kafka / minio / ollama / ocr，
 > 另含 2 个一次性 init 容器）。上游依据：06-部署框架 §二、03-01 §四；dev 端口决策 D-13。
 
 ## 一、一键启动与冒烟
@@ -28,7 +28,7 @@ ollama 模型卷持久化，断点续拉，仅首次慢（约 4.7GB）。
 | nginx | 80 / 443 | **8082 / 9443** | 宿主 8081 被 nexus 私服占用（W10-C2 改映射，D-32 裁决不停 nexus） |
 | mysql | 3306 | **13306** | 宿主原生 MySQL 占 3306/33060 |
 | redis | 6379 | **6380** | 宿主原生 Redis 占 6379 |
-| rabbitmq | 5672 / 15672 | 5672 / 15672（直连） | 无冲突；15672=管理台 |
+| kafka | 9092 | 9092（直连） | KRaft 单节点，broker + controller 同进程，无需 ZooKeeper |
 | minio | 9000 / 9001 | 9000 / 9001（直连） | 无冲突；9001=控制台 |
 | ollama | 11434 | 11434（直连） | 无冲突 |
 | ocr | 8868 | 8868（直连） | 无冲突；W6前为占位HTTP |

@@ -5,6 +5,7 @@ import co.elastic.clients.elasticsearch._types.FieldValue;
 import co.elastic.clients.elasticsearch._types.SortOrder;
 import co.elastic.clients.elasticsearch._types.query_dsl.Query;
 import co.elastic.clients.elasticsearch.core.BulkRequest;
+import co.elastic.clients.elasticsearch.core.SearchRequest;
 import co.elastic.clients.elasticsearch.core.SearchResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -32,19 +33,21 @@ public class EsSearchGateway {
     public SearchResponse<SearchDocument> search(Query query, int size, List<FieldValue> searchAfter)
             throws IOException {
         ensureIndex();
-        return client.search(s -> s
-                        .index(indexName())
-                        .query(query)
-                        .size(size)
-                        // 统计命中总数（供前端显示"共 N 条"）
-                        .trackTotalHits(t -> t.enabled(true))
-                        // 第一排序：相关性分数从高到低
-                        .sort(so -> so.field(f -> f.field("_score").order(SortOrder.Desc)))
-                        // 第二排序：分数相同时按 entityId 兜底，保证排序稳定（游标分页必须稳定）
-                        .sort(so -> so.field(f -> f.field("entityId").order(SortOrder.Desc)))
-                        // 游标：从"上一页最后一条"之后继续取（空列表表示第一页）
-                        .searchAfter(searchAfter),
-                SearchDocument.class);
+        SearchRequest.Builder request = new SearchRequest.Builder()
+                .index(indexName())
+                .query(query)
+                .size(size)
+                // 统计命中总数（供前端显示"共 N 条"）
+                .trackTotalHits(t -> t.enabled(true))
+                // 第一排序：相关性分数从高到低
+                .sort(so -> so.field(f -> f.field("_score").order(SortOrder.Desc)))
+                // 第二排序：分数相同时按 entityId 兜底，保证排序稳定（游标分页必须稳定）
+                .sort(so -> so.field(f -> f.field("entityId").order(SortOrder.Desc)));
+        // 游标：仅当有上一页最后一条时才带 search_after；空数组会被 ES 判为非法参数
+        if (searchAfter != null && !searchAfter.isEmpty()) {
+            request.searchAfter(searchAfter);
+        }
+        return client.search(request.build(), SearchDocument.class);
     }
 
     public void delete(String uid) throws IOException {

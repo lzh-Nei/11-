@@ -21,7 +21,7 @@
 4. **乐观锁**：result.updateById走@Version，返回0行→BusinessException(30000,"复核并发冲突，请刷新后重试")（UC-22 E2，MVP不自动重试）。
 5. **教师输入校验**（对齐SchemaValidator纪律）：指标键集合=task指标集、每项0≤score≤weight、Σ指标分=totalScore±0.5（复用SUM_TOLERANCE常量）、totalScore∈[0,100]，违规均30000。
 6. **复核版本快照**：TEACHER_REVIEW版本保留原aiComment（教师不改评语），teacherComment=理由、reviewerId=操作人；result同步totalScore/metricScores/status=REVIEWED/reviewerId/reviewTime。
-7. **重评触发**：非事务；REVIEWED先bump currentVersionNo再置PENDING（worker幂等只放行PENDING），FAILED只置PENDING；rabbitTemplate发EvalMessage至aies.eval.exchange/eval.submit；submission.parseStatus必须SUCCESS否则30000。
+7. **重评触发**：非事务；REVIEWED先bump currentVersionNo再置PENDING（worker幂等只放行PENDING），FAILED只置PENDING；MQ投递EvalMessage至`aies.eval.commands`（key=submissionId）；submission.parseStatus必须SUCCESS否则30000。
 8. **重评审计**：新建AuditLog entity+AuditLogMapper（audit_log表V4已建，首个写入方，S-09仅INSERT/SELECT），module=evaluation/action=RE_EVALUATE/target="evaluation:{id}"/detail={submissionId,operatorId}。
 9. **reviewer_name**：E-04列表join sys_user.real_name（AI版本null）——UserMapper.selectById。
 

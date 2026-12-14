@@ -1,6 +1,5 @@
 package com.aies.service;
 
-import com.aies.config.RabbitConfig;
 import com.aies.entity.Submission;
 import com.aies.mapper.SubmissionMapper;
 import com.aies.model.EvalMessage;
@@ -8,8 +7,6 @@ import com.aies.model.ParseMessage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.springframework.amqp.rabbit.connection.CorrelationData;
-import org.springframework.amqp.rabbit.core.RabbitTemplate;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -37,7 +34,7 @@ class ParseWorkerTest {
     private SubmissionMapper submissionMapper;
     private FileStorage fileStorage;
     private ParseService parseService;
-    private RabbitTemplate rabbitTemplate;
+    private MqCommandPublisher commandPublisher;
     private MqProcessingGuard processingGuard;
     private NotificationService notificationService;
     private ParseWorker worker;
@@ -47,11 +44,11 @@ class ParseWorkerTest {
         submissionMapper = mock(SubmissionMapper.class);
         fileStorage = mock(FileStorage.class);
         parseService = mock(ParseService.class);
-        rabbitTemplate = mock(RabbitTemplate.class);
+        commandPublisher = mock(MqCommandPublisher.class);
         processingGuard = mock(MqProcessingGuard.class);
         notificationService = mock(NotificationService.class);
         when(processingGuard.tryLock(anyString(), any())).thenReturn("token");
-        worker = new ParseWorker(submissionMapper, fileStorage, parseService, rabbitTemplate,
+        worker = new ParseWorker(submissionMapper, fileStorage, parseService, commandPublisher,
                 processingGuard, notificationService);
     }
 
@@ -129,9 +126,8 @@ class ParseWorkerTest {
         assertThat(textKeyCaptor.getValue()).isEqualTo(textKeys.get(1));
 
         // UC-20（W7-C2）：解析SUCCESS→评价消息投递（eval.submit），MQ内部链路无REST触发
-        ArgumentCaptor<Object> evalCaptor = ArgumentCaptor.forClass(Object.class);
-        verify(rabbitTemplate).convertAndSend(eq(RabbitConfig.EVAL_EXCHANGE),
-                eq(RabbitConfig.EVAL_ROUTING_KEY), evalCaptor.capture(), any(CorrelationData.class));
+        ArgumentCaptor<EvalMessage> evalCaptor = ArgumentCaptor.forClass(EvalMessage.class);
+        verify(commandPublisher).sendEval(evalCaptor.capture());
         assertThat(evalCaptor.getValue()).isEqualTo(new EvalMessage(5L));
     }
 
@@ -174,7 +170,7 @@ class ParseWorkerTest {
         verify(fileStorage, never()).store(anyString(), any(InputStream.class), anyLong());
         verify(notificationService).notify(eq(3L), eq("SUBMISSION"), anyString(),
                 anyString(), eq("/tasks"));
-        verify(rabbitTemplate, never()).convertAndSend(anyString(), anyString(), any(Object.class));
+        verify(commandPublisher, never()).sendEval(any(EvalMessage.class));
     }
 
     /** 例6 幂等：已失败并取消的重复投递直接跳过，不重复通知 */
