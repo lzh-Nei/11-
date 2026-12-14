@@ -117,29 +117,29 @@ public class SearchIndexSyncService implements ApplicationRunner {
     @Scheduled(fixedDelayString = "${search.sync-ms:30000}",
             initialDelayString = "${search.sync-ms:30000}")
     public void incrementalSync() {
-        // 水位还是初始值（EPOCH），说明全量重建还没成功，先重试重建
+        // 水位仍是初始值 EPOCH：首次全量重建还没成功，本轮先做全量重建
         if (watermark.equals(Instant.EPOCH)) {
             reindexAll();
             return;
         }
-        // 正在全量重建中，跳过本轮，避免并发写
+        // 已有重建在跑，跳过本轮避免并发写
         if (reindexing.get()) {
             return;
         }
         Instant cycleStart = Instant.now();
-        // 回看窗口：往前多取一点时间，覆盖"事务提交时间"和"上次轮询时间"之间的缝隙，防漏数据
+        // 回看窗口：水位往前多取 overlap 秒，覆盖“提交时间”和“上次轮询时间”之间的缝隙，防漏数据
         Instant since = watermark.minusSeconds(Math.max(properties.getOverlapSeconds(), 0));
         try {
-            // 四类实体各做一次增量同步
+            // 四类实体（任务/提交/评价/用户）各做一次增量同步
             for (EntitySpec entity : ENTITIES) {
                 syncChanged(entity.incSql(), since, entity.mapper());
             }
-            // 同步完再清一遍已删除的行
+            // 同步完再清一遍库内已删除的文档
             removeDeleted();
             // 把水位推进到本轮开始时间
             watermark = cycleStart;
         } catch (Exception ex) {
-            log.warn("ES 增量同步失败: {}", ex.getMessage());
+            log.warn("ES 增量同步失败: {}", ex.getMessage()); // 失败只告警，下一轮重试
         }
     }
 

@@ -79,20 +79,24 @@ public class RecommendService {
      */
     public RecommendResponse recommend(String scene, Long objectId, String q, int limit) {
         String normalizedScene = scene == null ? "" : scene.trim();
-        // 未知场景没有任何规则可算，直接返回，不占用 Redis/DB（前端据空列表整块隐藏）
+        // 推荐开关关闭、或场景不在已知三种内：直接返回空推荐，不占 Redis/DB
         if (!enabled || !isKnownScene(normalizedScene)) {
             return empty(normalizedScene);
         }
         LoginPrincipal principal = PrincipalUtils.current();
-        int size = clampLimit(limit);
+        int size = clampLimit(limit); // 条数夹紧到 1~10
+        // 缓存键：按 用户 + 场景 + 条数 + 变体（任务 id / 搜索词哈希）隔离
         String cacheKey = RedisKeys.recommendCache(
                 principal.userId(), normalizedScene, size, variantOf(normalizedScene, objectId, q));
+
+        // ① 先读缓存，命中直接返回（cached=true）
         List<RecommendItemVO> cached = readCache(cacheKey);
         if (cached != null) {
             return new RecommendResponse(normalizedScene, LocalDateTime.now().toString(), true, cached);
         }
         List<RecommendItemVO> items;
         try {
+            // ② 按场景分发到三个规则方法
             items = switch (normalizedScene) {
                 case SCENE_STUDENT_HOME -> studentTodo(principal, size);
                 case SCENE_TASK_DETAIL -> similarTasks(principal, objectId, size);
@@ -100,10 +104,11 @@ public class RecommendService {
                 default -> List.of();
             };
         } catch (RuntimeException ex) {
-            // 计算失败不落缓存：否则一次瞬时故障会把空推荐固化 5 分钟
+            // ③ 计算失败不落缓存：避免一次瞬时故障把空推荐固化一个 TTL
             log.warn("推荐计算失败，返回空推荐 scene={}: {}", normalizedScene, ex.getMessage());
             return new RecommendResponse(normalizedScene, LocalDateTime.now().toString(), false, List.of());
         }
+        // ④ 结果写 Redis 短缓存（TTL 默认 300 秒），再返回（cached=false）
         writeCache(cacheKey, items);
         return new RecommendResponse(normalizedScene, LocalDateTime.now().toString(), false, items);
     }
@@ -112,9 +117,10 @@ public class RecommendService {
 
     /** 学生待办：本班已发布、本人未提交且在截止前的任务，按截止时间升序 */
     private List<RecommendItemVO> studentTodo(LoginPrincipal principal, int limit) {
-        if (!RoleCodes.STUDENT.equals(principal.role())) {
+        if (!RoleCodes.STUDENT.equals(principal.role())) { // 非学生角色：不推待办
             return List.of();
         }
+        // 本班 + 已发布 + 截止未到 + 本人无有效提交记录，按截止时间升序
         List<Map<String, Object>> rows = jdbc.queryForList("""
                 SELECT t.id, t.title, t.deadline
                 FROM task t
@@ -131,6 +137,7 @@ public class RecommendService {
         for (Map<String, Object> row : rows) {
             Long id = asLong(row.get("id"));
             LocalDateTime deadline = asDateTime(row.get("deadline"));
+            // 距截止 ≤ dueSoonHours（默认 48h）标记为“即将截止”
             boolean soon = deadline != null
                     && Duration.between(now, deadline).toHours() <= Math.max(dueSoonHours, 0);
             items.add(new RecommendItemVO("task", id, asString(row.get("title")),
@@ -316,6 +323,7 @@ public class RecommendService {
      */
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onLearnerActivity(RecommendCacheEvictEvent event) {
+        // 事务提交成功后，清掉该用户的推荐缓存（提交/取消提交时发出此事件）
         evictUser(event.userId());
     }
 
@@ -343,24 +351,26 @@ public class RecommendService {
 
     /** 按用户前缀 SCAN 失效（禁用 KEYS），失败只记日志 */
     void evictUser(long userId) {
-        String prefix = RedisKeys.recommendUserPrefix(userId);
+        String prefix = RedisKeys.recommendUserPrefix(userId); // rec:rules:{userId}:
         List<String> batch = new ArrayList<>(SCAN_BATCH);
         long removed = 0;
+        // SCAN 游标分批遍历，避免 KEYS 阻塞 Redis 单线程
         try (Cursor<String> cursor = redis.scan(ScanOptions.scanOptions()
                 .match(prefix + "*").count(SCAN_BATCH).build())) {
             while (cursor.hasNext()) {
                 batch.add(cursor.next());
-                if (batch.size() >= SCAN_BATCH) {
+                if (batch.size() >= SCAN_BATCH) { // 攒够一批就删一批
                     redis.delete(batch);
                     removed += batch.size();
                     batch.clear();
                 }
             }
-            if (!batch.isEmpty()) {
+            if (!batch.isEmpty()) { // 收尾删除剩余批次
                 redis.delete(batch);
                 removed += batch.size();
             }
         } catch (RuntimeException ex) {
+            // 失效失败只告警，靠缓存 TTL 兜底收敛，不反噬提交主流程
             log.warn("推荐缓存失效失败（TTL 兜底收敛）: userId={} err={}", userId, ex.getMessage());
             return;
         }

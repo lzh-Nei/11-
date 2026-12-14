@@ -33,17 +33,19 @@ public class AuditRetentionService {
     /** 每日清理过期审计记录 */
     @Scheduled(cron = "${audit.retention-cron:0 30 3 * * *}")
     public void purgeExpired() {
-        if (retentionDays <= 0) {
+        if (retentionDays <= 0) { // 保留期≤0：关闭清理功能，直接返回
             log.info("审计保留期清理已关闭（audit.retention-days={}）", retentionDays);
             return;
         }
-        LocalDateTime cutoff = LocalDateTime.now().minusDays(retentionDays);
+        LocalDateTime cutoff = LocalDateTime.now().minusDays(retentionDays); // 截止线：现在往前推保留天数
         try {
+            // 删除创建时间早于截止线的审计记录
             int deleted = auditLogMapper.delete(new LambdaQueryWrapper<AuditLog>()
                     .lt(AuditLog::getCreateTime, cutoff));
             log.info("审计保留期清理完成: 删除 {} 条（早于 {}，保留 {} 天）",
                     deleted, cutoff, retentionDays);
         } catch (RuntimeException e) {
+            // 清理失败只降级告警，不向外抛，避免影响其他定时任务与业务
             log.warn("审计保留期清理失败（不影响业务）: {}", e.getMessage());
         }
     }

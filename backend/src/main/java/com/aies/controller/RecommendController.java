@@ -23,13 +23,14 @@ public class RecommendController {
     private final RecommendService recommendService;
 
     /** scene 必填；task_detail 需 objectId，search_empty 可带 q */
-    @PreAuthorize("isAuthenticated()")
-    @GetMapping
+    @PreAuthorize("isAuthenticated()") // 必须登录才能访问
+    @GetMapping // GET /api/recommend
     public Result<RecommendResponse> recommend(
-            @RequestParam("scene") String scene,
-            @RequestParam(value = "objectId", required = false) Long objectId,
-            @RequestParam(value = "q", required = false) String q,
-            @RequestParam(value = "limit", required = false, defaultValue = "5") int limit) {
+            @RequestParam("scene") String scene,                 // 推荐场景：student_home/task_detail/search_empty
+            @RequestParam(value = "objectId", required = false) Long objectId, // task_detail 场景的任务主键
+            @RequestParam(value = "q", required = false) String q,            // search_empty 场景的搜索词
+            @RequestParam(value = "limit", required = false, defaultValue = "5") int limit) { // 返回条数，默认 5
+        // 控制器只做鉴权与组装返回，业务规则全部在 RecommendService
         return Result.success(recommendService.recommend(scene, objectId, q, limit));
     }
 }

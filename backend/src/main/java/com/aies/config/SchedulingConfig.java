@@ -10,6 +10,6 @@ import org.springframework.scheduling.annotation.EnableScheduling;
  * 长任务拖住，任务关闭/补偿/告警互相阻塞）。</p>
  */
 @Configuration
-@EnableScheduling
+@EnableScheduling // 开启 Spring 定时任务开关：项目里所有 @Scheduled 方法由它统一调度（全项目唯一入口）
 public class SchedulingConfig {
 }

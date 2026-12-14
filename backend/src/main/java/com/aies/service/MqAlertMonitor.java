@@ -37,14 +37,15 @@ public class MqAlertMonitor {
     @Scheduled(fixedDelayString = "${mq.alert.check-ms:300000}",
             initialDelayString = "${mq.alert.initial-ms:60000}")
     public void check() {
-        AlertState state = evaluate();
-        String previous = lastAlert.getAndSet(state.signature());
-        if (state.signature().isEmpty()) {
-            if (!previous.isEmpty()) {
+        AlertState state = evaluate(); // 读取四个队列水位并计算告警状态
+        String previous = lastAlert.getAndSet(state.signature()); // 记下上次告警签名
+        if (state.signature().isEmpty()) { // 当前正常
+            if (!previous.isEmpty()) { // 之前在告警、现在恢复了，打一条 INFO
                 log.info("MQ队列告警已恢复: {}", previous);
             }
             return;
         }
+        // 告警内容和上次不同才打日志，避免同一告警每轮重复刷屏
         if (!state.signature().equals(previous)) {
             log.warn("MQ队列告警: {}", String.join("；", state.messages()));
         }

@@ -38,8 +38,9 @@ public class ScheduledMaintenanceService {
     @Scheduled(fixedDelayString = "${schedule.task-close-ms:60000}",
             initialDelayString = "${schedule.task-close-initial-ms:30000}")
     public void closeExpiredTasks() {
+        // 调下层服务：把“已发布且截止时间已过”的任务置为关闭，返回本次关闭的个数
         int closed = taskService.closeExpiredTasks(LocalDateTime.now());
-        if (closed > 0) {
+        if (closed > 0) { // 确有关闭才打日志，避免空转刷日志
             log.info("定时任务：自动关闭过期任务 {} 个", closed);
         }
     }
