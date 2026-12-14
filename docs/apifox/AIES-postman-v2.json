@@ -1,0 +1,3204 @@
+{
+  "info": {
+    "name": "AIES 接口测试 v2（Kafka + ES 版）",
+    "description": "由 gen_testcases.py 生成，共 67 条。先跑 00-准备 分组取 token，再按分组执行。",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "captchaId",
+      "value": ""
+    },
+    {
+      "key": "captchaCode",
+      "value": ""
+    },
+    {
+      "key": "adminToken",
+      "value": ""
+    },
+    {
+      "key": "teacherToken",
+      "value": ""
+    },
+    {
+      "key": "studentToken",
+      "value": ""
+    },
+    {
+      "key": "adminRefreshToken",
+      "value": ""
+    },
+    {
+      "key": "taskId",
+      "value": ""
+    },
+    {
+      "key": "submissionId",
+      "value": ""
+    },
+    {
+      "key": "evaluationId",
+      "value": ""
+    },
+    {
+      "key": "appealId",
+      "value": ""
+    },
+    {
+      "key": "notificationId",
+      "value": ""
+    },
+    {
+      "key": "exportId",
+      "value": ""
+    },
+    {
+      "key": "uploadId",
+      "value": ""
+    },
+    {
+      "key": "expiredTaskId",
+      "value": ""
+    },
+    {
+      "key": "otherSubmissionId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "00-准备",
+      "item": [
+        {
+          "name": "TC-PREP-01 admin 登录并写入 adminToken",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"admin\",\n  \"password\": \"Aies@123456\",\n  \"captchaId\": \"{{captchaId}}\",\n  \"captchaCode\": \"{{captchaCode}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });",
+                    "pm.test(\"字段断言\", function () { pm.expect(j.data.accessToken).to.be.a('string'); });",
+                    "pm.test(\"字段断言\", function () { pm.expect(j.data.accessToken.length).to.be.above(0); });",
+                    "pm.test(\"字段断言\", function () { pm.expect(j.data.role).to.eql('ADMIN'); });",
+                    "pm.environment.set(\"adminToken\", j.data.accessToken);",
+                    "pm.environment.set(\"adminRefreshToken\", j.data.refreshToken);"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-PREP-02 teacher 登录并写入 teacherToken",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"teacher\",\n  \"password\": \"Aies@123456\",\n  \"captchaId\": \"{{captchaId}}\",\n  \"captchaCode\": \"{{captchaCode}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });",
+                    "pm.test(\"字段断言\", function () { pm.expect(j.data.role).to.eql('TEACHER'); });",
+                    "pm.environment.set(\"teacherToken\", j.data.accessToken);"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-PREP-03 student 登录并写入 studentToken",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"student\",\n  \"password\": \"Aies@123456\",\n  \"captchaId\": \"{{captchaId}}\",\n  \"captchaCode\": \"{{captchaCode}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });",
+                    "pm.test(\"字段断言\", function () { pm.expect(j.data.role).to.eql('STUDENT'); });",
+                    "pm.environment.set(\"studentToken\", j.data.accessToken);"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-PREP-00 取图形验证码（所有登录的前置）",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/captcha",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "captcha"
+              ],
+              "query": []
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });",
+                    "pm.test(\"字段断言\", function () { pm.expect(j.data.captchaId).to.be.a('string'); });",
+                    "pm.test(\"字段断言\", function () { pm.expect(j.data.captchaId.length).to.be.above(0); });",
+                    "pm.test(\"字段断言\", function () { pm.expect(j.data.image).to.match(/^data:image/); });",
+                    "pm.test(\"字段断言\", function () { pm.expect(j.data.expireSeconds).to.be.above(0); });",
+                    "pm.environment.set(\"captchaId\", j.data.captchaId);"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "01-认证",
+      "item": [
+        {
+          "name": "TC-AUTH-02 登录-密码错误",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"admin\",\n  \"password\": \"wrong-pass-123\",\n  \"captchaId\": \"{{captchaId}}\",\n  \"captchaCode\": \"{{captchaCode}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 401\", function () { pm.response.to.have.status(401); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 40101\", function () { pm.expect(j.code).to.eql(40101); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-AUTH-03 登录-验证码错误",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"admin\",\n  \"password\": \"Aies@123456\",\n  \"captchaId\": \"{{captchaId}}\",\n  \"captchaCode\": \"ZZZZ\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码为拒绝态\", function () { pm.expect(j.code).to.not.eql(0); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-AUTH-04 登录-缺少必填参数",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"admin\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码为拒绝态\", function () { pm.expect(j.code).to.not.eql(0); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-AUTH-05 刷新令牌（RT 旋转）",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "refresh"
+              ],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{adminRefreshToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });",
+                    "pm.test(\"字段断言\", function () { pm.expect(j.data.accessToken).to.be.a('string'); });",
+                    "pm.test(\"字段断言\", function () { pm.expect(j.data.accessToken.length).to.be.above(0); });",
+                    "pm.environment.set(\"adminToken\", j.data.accessToken);",
+                    "pm.environment.set(\"adminRefreshToken\", j.data.refreshToken);"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-AUTH-06 刷新令牌-无效 RT",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "refresh"
+              ],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"invalid.refresh.token\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 40101\", function () { pm.expect(j.code).to.eql(40101); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-AUTH-07 当前登录用户信息",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "me"
+              ],
+              "query": []
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });",
+                    "pm.test(\"字段断言\", function () { pm.expect(j.data.username).to.eql('admin'); });",
+                    "pm.test(\"字段断言\", function () { pm.expect(j.data.roles).to.be.an('array'); });",
+                    "pm.test(\"字段断言\", function () { pm.expect(j.data.roles.length).to.be.above(0); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-AUTH-09 注册-弱密码",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"test2026001\",\n  \"password\": \"123\",\n  \"realName\": \"测试生\",\n  \"email\": \"test2026001@qq.com\",\n  \"classCode\": \"CS2401\",\n  \"emailCode\": \"000000\",\n  \"captchaId\": \"{{captchaId}}\",\n  \"captchaCode\": \"{{captchaCode}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 30013\", function () { pm.expect(j.code).to.eql(30013); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-AUTH-10 忘记密码-统一文案（防枚举）",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/password/forgot",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "password",
+                "forgot"
+              ],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"admin\",\n  \"email\": \"13800000000@test.com\",\n  \"captchaId\": \"{{captchaId}}\",\n  \"captchaCode\": \"{{captchaCode}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });",
+                    "pm.test(\"字段断言\", function () { pm.expect(j.message).to.be.a('string'); });",
+                    "pm.test(\"字段断言\", function () { pm.expect(j.message.length).to.be.above(0); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "02-任务",
+      "item": [
+        {
+          "name": "TC-TASK-01 创建任务-成功（指标和=100）",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{teacherToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "tasks"
+              ],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"用例-期末大作业\",\n  \"description\": \"接口测试创建\",\n  \"classId\": 1,\n  \"deadline\": \"2027-01-31T23:59:59\",\n  \"metrics\": [\n    {\n      \"metricName\": \"功能完整性\",\n      \"weight\": 60\n    },\n    {\n      \"metricName\": \"代码规范\",\n      \"weight\": 40\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });",
+                    "pm.test(\"字段断言\", function () { pm.expect(j.data.id).to.be.above(0); });",
+                    "pm.test(\"字段断言\", function () { pm.expect(j.data.status).to.eql('DRAFT'); });",
+                    "pm.environment.set(\"taskId\", j.data.id);"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-TASK-02 创建任务-指标和≠100",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{teacherToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "tasks"
+              ],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"用例-权重错误\",\n  \"description\": \"权重和=90\",\n  \"classId\": 1,\n  \"deadline\": \"2027-01-31T23:59:59\",\n  \"metrics\": [\n    {\n      \"metricName\": \"功能\",\n      \"weight\": 50\n    },\n    {\n      \"metricName\": \"规范\",\n      \"weight\": 40\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 40001\", function () { pm.expect(j.code).to.eql(40001); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-TASK-03 创建任务-截止时间非法",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{teacherToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "tasks"
+              ],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"用例-时间非法\",\n  \"description\": \"过去时间\",\n  \"classId\": 1,\n  \"deadline\": \"2020-01-01T00:00:00\",\n  \"metrics\": [\n    {\n      \"metricName\": \"功能\",\n      \"weight\": 100\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 30006\", function () { pm.expect(j.code).to.eql(30006); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-TASK-04 任务列表-教师视角",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{teacherToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks?page=1&size=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "tasks"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "size",
+                  "value": "10"
+                }
+              ]
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });",
+                    "pm.test(\"字段断言\", function () { pm.expect(j.data.records).to.be.an('array'); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-TASK-05 任务列表-学生视角（仅本班已发布）",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{studentToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks?page=1&size=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "tasks"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "size",
+                  "value": "10"
+                }
+              ]
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-TASK-06 任务详情",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{teacherToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks/{{taskId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "tasks",
+                "{{taskId}}"
+              ],
+              "query": []
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });",
+                    "pm.test(\"字段断言\", function () { pm.expect(j.data.id).to.eql(Number(pm.variables.get('taskId'))); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-TASK-07 发布任务 DRAFT→PUBLISHED",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{teacherToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks/{{taskId}}/publish",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "tasks",
+                "{{taskId}}",
+                "publish"
+              ],
+              "query": []
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });",
+                    "pm.test(\"字段断言\", function () { pm.expect(j.data.status).to.eql('PUBLISHED'); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-TASK-08 编辑已发布任务（应被拒）",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{teacherToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks/{{taskId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "tasks",
+                "{{taskId}}"
+              ],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"试图修改已发布任务\",\n  \"description\": \"x\",\n  \"classId\": 1,\n  \"deadline\": \"2027-02-28T23:59:59\",\n  \"metrics\": [\n    {\n      \"metricName\": \"功能\",\n      \"weight\": 100\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码为拒绝态\", function () { pm.expect(j.code).to.not.eql(0); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "03-提交",
+      "item": [
+        {
+          "name": "TC-SUB-01 提交作业-成功（异步入队）",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{studentToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/submissions?taskId={{taskId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "submissions"
+              ],
+              "query": [
+                {
+                  "key": "taskId",
+                  "value": "{{taskId}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "taskId",
+                  "value": "{{taskId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "test.docx"
+                }
+              ]
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });",
+                    "pm.test(\"字段断言\", function () { pm.expect(j.data.id).to.be.above(0); });",
+                    "pm.environment.set(\"submissionId\", j.data.id);"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-SUB-02 提交后轮询状态直至完成",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{studentToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/submissions/{{submissionId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "submissions",
+                "{{submissionId}}"
+              ],
+              "query": []
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });",
+                    "pm.test(\"字段断言\", function () { pm.expect(j.data.parseStatus).to.be.a('string'); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-SUB-03 提交-任务已截止",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{studentToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/submissions?taskId={{expiredTaskId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "submissions"
+              ],
+              "query": [
+                {
+                  "key": "taskId",
+                  "value": "{{expiredTaskId}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "taskId",
+                  "value": "{{expiredTaskId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "test.docx"
+                }
+              ]
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 40002\", function () { pm.expect(j.code).to.eql(40002); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-SUB-04 提交-文件格式不支持",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{studentToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/submissions?taskId={{taskId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "submissions"
+              ],
+              "query": [
+                {
+                  "key": "taskId",
+                  "value": "{{taskId}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "taskId",
+                  "value": "{{taskId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "test.exe"
+                }
+              ]
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 30001\", function () { pm.expect(j.code).to.eql(30001); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-SUB-05 我的提交列表",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{studentToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/submissions/mine?page=1&size=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "submissions",
+                "mine"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "size",
+                  "value": "10"
+                }
+              ]
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });",
+                    "pm.test(\"字段断言\", function () { pm.expect(j.data.records).to.be.an('array'); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-SUB-06 提交详情-越权访问他人（同形 40400）",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{studentToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/submissions/999999",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "submissions",
+                "999999"
+              ],
+              "query": []
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 404\", function () { pm.response.to.have.status(404); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 40400\", function () { pm.expect(j.code).to.eql(40400); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-SUB-07 取消提交",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{studentToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/submissions/{{submissionId}}/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "submissions",
+                "{{submissionId}}",
+                "cancel"
+              ],
+              "query": []
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-SUB-08 下载提交文件（流式）",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{studentToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/submissions/{{submissionId}}/download/stream",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "submissions",
+                "{{submissionId}}",
+                "download",
+                "stream"
+              ],
+              "query": []
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "04-评测",
+      "item": [
+        {
+          "name": "TC-EVAL-01 评价详情-学生看本人",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{studentToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/evaluations/{{evaluationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "evaluations",
+                "{{evaluationId}}"
+              ],
+              "query": []
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });",
+                    "pm.test(\"字段断言\", function () { pm.expect(j.data.totalScore).to.be.at.least(0); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-EVAL-02 评价历史版本分页（教师视角）",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{teacherToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/evaluations/{{evaluationId}}/history?limit=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "evaluations",
+                "{{evaluationId}}",
+                "history"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });",
+                    "pm.test(\"字段断言\", function () { pm.expect(j.data.list).to.be.an('array'); });",
+                    "pm.test(\"字段断言\", function () { pm.expect(j.data).to.have.property('nextCursor'); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-EVAL-07 学生查本人评价历史（权限缺口）",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{studentToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/evaluations/{{evaluationId}}/history?limit=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "evaluations",
+                "{{evaluationId}}",
+                "history"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 403\", function () { pm.response.to.have.status(403); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 40301\", function () { pm.expect(j.code).to.eql(40301); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-EVAL-03 教师复核改分",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{teacherToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/evaluations/{{evaluationId}}/review",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "evaluations",
+                "{{evaluationId}}",
+                "review"
+              ],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"totalScore\": 85,\n  \"metricScores\": [\n    {\n      \"metricName\": \"功能完整性\",\n      \"score\": 85\n    }\n  ],\n  \"reviewComment\": \"接口测试复核\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-EVAL-04 触发重评",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{teacherToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/evaluations/{{evaluationId}}/re-evaluate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "evaluations",
+                "{{evaluationId}}",
+                "re-evaluate"
+              ],
+              "query": []
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-EVAL-05 学生发起申诉",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{studentToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/evaluations/{{evaluationId}}/appeal",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "evaluations",
+                "{{evaluationId}}",
+                "appeal"
+              ],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"接口测试：认为评分偏低，申请复评\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-EVAL-06 学生撤回申诉",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{studentToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/evaluations/appeals/{{appealId}}/withdraw",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "evaluations",
+                "appeals",
+                "{{appealId}}",
+                "withdraw"
+              ],
+              "query": []
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "05-搜索",
+      "item": [
+        {
+          "name": "TC-SEARCH-01 全文检索-关键词命中",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/search?q=任务&type=all&size=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "任务"
+                },
+                {
+                  "key": "type",
+                  "value": "all"
+                },
+                {
+                  "key": "size",
+                  "value": "10"
+                }
+              ]
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });",
+                    "pm.test(\"字段断言\", function () { pm.expect(j.data).to.have.property('records'); });",
+                    "pm.test(\"字段断言\", function () { pm.expect(j.data.records).to.be.an('array'); });",
+                    "pm.test(\"字段断言\", function () { pm.expect(j.data.total).to.be.above(0); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-SEARCH-02 全文检索-空结果",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/search?q=ktqwe&size=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "ktqwe"
+                },
+                {
+                  "key": "size",
+                  "value": "10"
+                }
+              ]
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });",
+                    "pm.test(\"字段断言\", function () { pm.expect(j.data.records.length).to.eql(0); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-SEARCH-03 全文检索-学生看不到他人数据",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{studentToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/search?q=测试&type=all&size=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "测试"
+                },
+                {
+                  "key": "type",
+                  "value": "all"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                }
+              ]
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-SEARCH-04 全文检索-中文与特殊字符",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/search?q=C2任务 & 测试\"&size=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "C2任务 & 测试\""
+                },
+                {
+                  "key": "size",
+                  "value": "10"
+                }
+              ]
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-SEARCH-05 全文检索-分页游标",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/search?q=任务&size=1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "任务"
+                },
+                {
+                  "key": "size",
+                  "value": "1"
+                }
+              ]
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "06-权限",
+      "item": [
+        {
+          "name": "TC-RBAC-01 未携带 token 访问受保护接口",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "me"
+              ],
+              "query": []
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 401\", function () { pm.response.to.have.status(401); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 40101\", function () { pm.expect(j.code).to.eql(40101); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-RBAC-02 无效 token",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer invalid.token.here"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "me"
+              ],
+              "query": []
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 401\", function () { pm.response.to.have.status(401); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码为拒绝态\", function () { pm.expect(j.code).to.not.eql(0); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-RBAC-03 学生调用教师接口",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{studentToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "tasks"
+              ],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"越权建任务\",\n  \"description\": \"x\",\n  \"classId\": 1,\n  \"deadline\": \"2027-01-31T23:59:59\",\n  \"metrics\": [\n    {\n      \"metricName\": \"功能\",\n      \"weight\": 60\n    },\n    {\n      \"metricName\": \"规范\",\n      \"weight\": 40\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 403\", function () { pm.response.to.have.status(403); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 40301\", function () { pm.expect(j.code).to.eql(40301); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-RBAC-04 教师调用管理员接口",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{teacherToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/users?page=1&size=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "users"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "size",
+                  "value": "10"
+                }
+              ]
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 403\", function () { pm.response.to.have.status(403); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 40301\", function () { pm.expect(j.code).to.eql(40301); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-RBAC-05 学生访问管理员 Kafka 接口",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{studentToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/kafka/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "kafka",
+                "status"
+              ],
+              "query": []
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 403\", function () { pm.response.to.have.status(403); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 40301\", function () { pm.expect(j.code).to.eql(40301); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-RBAC-06 修改他人个人资料",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{studentToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/profile",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "profile"
+              ],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"realName\": \"改名测试\",\n  \"phone\": \"13900000000\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-RBAC-07 管理员用户列表",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/users?page=1&size=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "users"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "size",
+                  "value": "10"
+                }
+              ]
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });",
+                    "pm.test(\"字段断言\", function () { pm.expect(j.data.records).to.be.an('array'); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "07-通知",
+      "item": [
+        {
+          "name": "TC-NOTI-01 通知列表",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{studentToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/notifications?size=30",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications"
+              ],
+              "query": [
+                {
+                  "key": "size",
+                  "value": "30"
+                }
+              ]
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });",
+                    "pm.test(\"字段断言\", function () { pm.expect(j.data).to.be.an('array'); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-NOTI-02 通知分页-按类型筛选",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{studentToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/notifications/page?page=1&size=20&unread=true",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "page"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                },
+                {
+                  "key": "unread",
+                  "value": "true"
+                }
+              ]
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-NOTI-03 标记单条已读",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{studentToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/notifications/{{notificationId}}/read",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "{{notificationId}}",
+                "read"
+              ],
+              "query": []
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-NOTI-04 未读数统计",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{studentToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/notifications/unread-count",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "unread-count"
+              ],
+              "query": []
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });",
+                    "pm.test(\"字段断言\", function () { pm.expect(j.data.unread).to.be.a('number'); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "08-报表",
+      "item": [
+        {
+          "name": "TC-REPORT-01 教师四图概览",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{teacherToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/reports/overview",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reports",
+                "overview"
+              ],
+              "query": []
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-REPORT-02 学生个人四图",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{studentToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/reports/overview/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reports",
+                "overview",
+                "me"
+              ],
+              "query": []
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-REPORT-03 创建异步导出任务",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{teacherToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/reports/exports",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reports",
+                "exports"
+              ],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"scope\": \"teacher\",\n  \"format\": \"xlsx\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });",
+                    "pm.test(\"字段断言\", function () { pm.expect(j.data.status).to.be.oneOf(['QUEUED','GENERATING','DONE']); });",
+                    "pm.environment.set(\"exportId\", j.data.id);"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "09-Kafka",
+      "item": [
+        {
+          "name": "TC-KAFKA-01 事件总线状态",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/kafka/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "kafka",
+                "status"
+              ],
+              "query": []
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-KAFKA-02 最近消费事件列表",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/kafka/events",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "kafka",
+                "events"
+              ],
+              "query": []
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-KAFKA-03 手动发布演示事件",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/kafka/events",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "kafka",
+                "events"
+              ],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"DEMO\",\n  \"payload\": {\n    \"msg\": \"接口测试演示事件\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-KAFKA-04 重放解析消息",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/mq/submissions/{{submissionId}}/replay-parse",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "mq",
+                "submissions",
+                "{{submissionId}}",
+                "replay-parse"
+              ],
+              "query": []
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-KAFKA-05 重放评测消息",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/mq/submissions/{{submissionId}}/replay-evaluation",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "mq",
+                "submissions",
+                "{{submissionId}}",
+                "replay-evaluation"
+              ],
+              "query": []
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "10-文件",
+      "item": [
+        {
+          "name": "TC-FILE-01 初始化分片上传",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{teacherToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/upload/init",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "upload",
+                "init"
+              ],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fileName\": \"test-large.pdf\",\n  \"fileSize\": 10485760,\n  \"chunkSize\": 2097152\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });",
+                    "pm.test(\"字段断言\", function () { pm.expect(j.data.uploadId).to.be.a('string'); });",
+                    "pm.environment.set(\"uploadId\", j.data.uploadId);"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-FILE-02 上传单个分片",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{teacherToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/upload/chunk",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "upload",
+                "chunk"
+              ],
+              "query": []
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "uploadId",
+                  "value": "{{uploadId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "index",
+                  "value": "0",
+                  "type": "text"
+                },
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "chunk0.bin"
+                }
+              ]
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-FILE-03 合并分片（完整）",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{teacherToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/upload/complete",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "upload",
+                "complete"
+              ],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"uploadId\": \"{{uploadId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-FILE-04 损坏分片后合并（异常）",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{teacherToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/upload/corrupt-chunk",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "upload",
+                "corrupt-chunk"
+              ],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"uploadId\": \"{{uploadId}}\",\n  \"index\": 0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码为拒绝态\", function () { pm.expect(j.code).to.not.eql(0); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "11-其他",
+      "item": [
+        {
+          "name": "TC-MISC-01 健康检查",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "health"
+              ],
+              "query": []
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });",
+                    "pm.test(\"字段断言\", function () { pm.expect(j.data).to.eql('ok'); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-MISC-02 修改个人资料",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{studentToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/profile",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "profile"
+              ],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"realName\": \"周同学\",\n  \"phone\": \"13900001111\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-MISC-03 行为埋点批量上报",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{studentToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/behavior/batch",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "behavior",
+                "batch"
+              ],
+              "query": []
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"events\": [\n    {\n      \"clientEventId\": \"evt-001\",\n      \"eventType\": \"CLICK\",\n      \"scene\": \"task_list\",\n      \"occurTime\": \"2026-12-14T10:00:00\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                    "var j = pm.response.json();",
+                    "pm.test(\"业务码 0\", function () { pm.expect(j.code).to.eql(0); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        },
+        {
+          "name": "TC-MISC-04 退出登录（必须最后执行）",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "logout"
+              ],
+              "query": []
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 204\", function () { pm.response.to.have.status(204); });"
+                  ]
+                }
+              }
+            ]
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}

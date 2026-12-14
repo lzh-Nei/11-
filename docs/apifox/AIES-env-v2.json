@@ -1,0 +1,103 @@
+{
+  "name": "AIES 本地 v2",
+  "values": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:8080",
+      "enabled": true,
+      "type": "default"
+    },
+    {
+      "key": "adminToken",
+      "value": "eyJhbGciOiJIUzUxMiJ9.eyJzdWIiOiIxIiwicm9sZSI6IkFETUlOIiwianRpIjoiNDNlOWRmNjgtODcxNy00MjViLThmM2YtYTU0ZDU4MWQxY2YyIiwiaWF0IjoxNzk3MjQ5MjYzLCJleHAiOjE3OTcyNTY0NjN9.5VGTeDw58N9qp6btdee8CR4e-qLDecEq2RUg1gCUWA7DGFPHYiBYndWxQZQX4ao6Qef4hBIBf0RgHiMAcvScvw",
+      "enabled": true,
+      "type": "secret"
+    },
+    {
+      "key": "adminRefreshToken",
+      "value": "73cd46fc3f1076b943d61269546f92639864ef4c21ac6a0574ce92e8a9811bb6",
+      "enabled": true,
+      "type": "secret"
+    },
+    {
+      "key": "teacherToken",
+      "value": "eyJhbGciOiJIUzUxMiJ9.eyJzdWIiOiIyIiwicm9sZSI6IlRFQUNIRVIiLCJqdGkiOiI3YWUzZDYxYS01ZmJmLTQ5NWQtODVlMi00MWUzNmMwNjBhOTYiLCJpYXQiOjE3OTcyNDkyNjMsImV4cCI6MTc5NzI1NjQ2M30.INPT1nE2NTz_iroTdqUqzKZ8Vm-r9YImueDrsBy00cwyctIQBBnTnprWVrLVdNI5c7BpcUmk8qruXphO47dqIA",
+      "enabled": true,
+      "type": "secret"
+    },
+    {
+      "key": "studentToken",
+      "value": "eyJhbGciOiJIUzUxMiJ9.eyJzdWIiOiIzIiwicm9sZSI6IlNUVURFTlQiLCJqdGkiOiI1ZWMzOGMzNi1kMDJmLTRiNzYtYWFkMi0yYjU5MDVlMWFiM2EiLCJpYXQiOjE3OTcyNDkyNjMsImV4cCI6MTc5NzI1NjQ2M30.U64u4sWqFLepKkR0u1rfidYI7f0FTVh3x1p0NZxM4XJdGqcsgG1Y-DWwzf3DFM568zqG4MOnl89vxBwLWKVuXA",
+      "enabled": true,
+      "type": "secret"
+    },
+    {
+      "key": "taskId",
+      "value": "",
+      "enabled": true,
+      "type": "default"
+    },
+    {
+      "key": "submissionId",
+      "value": "",
+      "enabled": true,
+      "type": "default"
+    },
+    {
+      "key": "evaluationId",
+      "value": "",
+      "enabled": true,
+      "type": "default"
+    },
+    {
+      "key": "appealId",
+      "value": "",
+      "enabled": true,
+      "type": "default"
+    },
+    {
+      "key": "notificationId",
+      "value": "",
+      "enabled": true,
+      "type": "default"
+    },
+    {
+      "key": "exportId",
+      "value": "",
+      "enabled": true,
+      "type": "default"
+    },
+    {
+      "key": "uploadId",
+      "value": "",
+      "enabled": true,
+      "type": "default"
+    },
+    {
+      "key": "otherSubmissionId",
+      "value": "",
+      "enabled": true,
+      "type": "default"
+    },
+    {
+      "key": "expiredTaskId",
+      "value": "",
+      "enabled": true,
+      "type": "default"
+    },
+    {
+      "key": "captchaId",
+      "value": "",
+      "enabled": true,
+      "type": "default"
+    },
+    {
+      "key": "captchaCode",
+      "value": "",
+      "enabled": true,
+      "type": "default"
+    }
+  ],
+  "_postman_variable_scope": "environment",
+  "_postman_exported_using": "login_helper.py"
+}
