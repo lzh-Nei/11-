@@ -23,7 +23,10 @@ public class SearchController {
 
     private final SearchService searchService;
 
-    /** 全文检索：q/type/size/cursor → SearchPage */
+    /**
+     * 全文检索：q/type/size/cursor → SearchPage。
+     * 这里只做「截断关键词 → 转发给 service → 包统一返回」，真正的搜索逻辑在 EsSearchService。
+     */
     @PreAuthorize("isAuthenticated()")
     @GetMapping
     public Result<SearchPage> search(

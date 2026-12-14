@@ -1,5 +1,10 @@
 package com.aies.search;
 
+import co.elastic.clients.elasticsearch._types.FieldValue;
+import co.elastic.clients.elasticsearch._types.query_dsl.BoolQuery;
+import co.elastic.clients.elasticsearch._types.query_dsl.Query;
+import co.elastic.clients.elasticsearch.core.SearchResponse;
+import co.elastic.clients.elasticsearch.core.search.Hit;
 import com.aies.common.RoleCodes;
 import com.aies.security.LoginPrincipal;
 import com.aies.security.PrincipalUtils;
@@ -7,7 +12,6 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
@@ -51,19 +55,10 @@ public class EsSearchService implements SearchService {
         }
         int limit = clampSize(size);
         try {
-            ObjectNode body = objectMapper.createObjectNode();
+            Query query = buildQuery(keyword, type);
             // 多取 1 条判断是否还有下一页，避免游标指向空尾页
-            body.put("size", limit + 1);
-            body.put("track_total_hits", true);
-            body.set("query", buildQuery(keyword, type));
-            ArrayNode sort = body.putArray("sort");
-            sort.addObject().put("_score", "desc");
-            sort.addObject().put("entityId", "desc");
-            JsonNode searchAfter = decodeCursor(cursor);
-            if (searchAfter != null) {
-                body.set("search_after", searchAfter);
-            }
-            JsonNode response = gateway.search(body);
+            SearchResponse<SearchDocument> response =
+                    gateway.search(query, limit + 1, decodeCursor(cursor));
             return toPage(response, keyword, limit, start);
         } catch (Exception ex) {
             log.warn("ES 全文检索失败，降级返回空结果: {}", ex.getMessage(), ex);
@@ -73,61 +68,58 @@ public class EsSearchService implements SearchService {
 
     // ------------------------------------------------------------------ 查询构造
 
-    private ObjectNode buildQuery(String keyword, String type) {
-        ObjectNode bool = objectMapper.createObjectNode();
-        ArrayNode must = bool.putArray("must");
-        ObjectNode multiMatch = must.addObject().putObject("multi_match");
-        multiMatch.put("query", keyword);
-        ArrayNode fields = multiMatch.putArray("fields");
-        fields.add("title^3");
-        fields.add("content");
-        ArrayNode filter = bool.putArray("filter");
+    private Query buildQuery(String keyword, String type) {
+        BoolQuery.Builder bool = new BoolQuery.Builder();
+        // must：关键词打分，命中结果按相关性排序（title 权重 3 倍）
+        bool.must(m -> m.multiMatch(mm -> mm.query(keyword).fields("title^3", "content")));
         String normalizedType = normalizeType(type);
         if (!TYPE_ALL.equals(normalizedType)) {
-            filter.addObject().putObject("term").put("entityType", normalizedType);
+            // filter：类型硬过滤，只做"是/否"判断，不参与打分
+            bool.filter(f -> f.term(t -> t.field("entityType").value(normalizedType)));
         }
-        addVisibilityFilter(bool, filter);
-        ObjectNode query = objectMapper.createObjectNode();
-        query.set("bool", bool);
-        return query;
+        // 最后把权限条件也挂进查询（见 addVisibilityFilter）
+        addVisibilityFilter(bool);
+        return bool.build()._toQuery();
     }
 
     /**
-     * 可见性过滤。user 类型仅 ADMIN 可见：教师/学生都不返回 user 文档。
+     * 可见性过滤：把「谁能看什么」翻译成查询条件，下沉到 ES 里过滤，
+     * 而不是查出全部再在内存里挑（那样会分页错乱、还可能越权）。
      */
-    private void addVisibilityFilter(ObjectNode boolNode, ArrayNode filter) {
+    private void addVisibilityFilter(BoolQuery.Builder bool) {
+        // ① 从登录态拿当前用户 + 角色
         LoginPrincipal principal = PrincipalUtils.current();
         String role = principal.role();
+        // ② 管理员：不加任何限制，全量可见
         if (RoleCodes.ADMIN.equals(role)) {
             return;
         }
-        ArrayNode mustNot = boolNode.putArray("must_not");
-        mustNot.addObject().putObject("term").put("entityType", "user");
+        // ③ 非管理员都看不到"用户"这类文档
+        bool.mustNot(mn -> mn.term(t -> t.field("entityType").value("user")));
+        // ④ 教师：只看自己创建的（ownerId = 自己）
         if (RoleCodes.TEACHER.equals(role)) {
-            filter.addObject().putObject("term").put("ownerId", principal.userId());
+            bool.filter(f -> f.term(t -> t.field("ownerId").value(principal.userId())));
             return;
         }
+        // ⑤ 学生：先查自己属于哪个班
         Long classId = studentClassId(principal.userId());
-        ObjectNode wrapper = filter.addObject();
-        ObjectNode shouldBool = wrapper.putObject("bool");
-        shouldBool.put("minimum_should_match", 1);
-        ArrayNode should = shouldBool.putArray("should");
-
-        ObjectNode taskClause = should.addObject().putObject("bool");
-        ArrayNode taskMust = taskClause.putArray("must");
-        taskMust.addObject().putObject("term").put("entityType", "task");
-        taskMust.addObject().putObject("term").put("status", "PUBLISHED");
-        taskMust.addObject().putObject("term").put("classId", classId == null ? -1L : classId);
-
-        ObjectNode ownClause = should.addObject().putObject("bool");
-        ArrayNode ownMust = ownClause.putArray("must");
-        ownMust.addObject().putObject("term").put("studentId", principal.userId());
-        ObjectNode typeTerms = ownMust.addObject().putObject("terms");
-        ArrayNode typeValues = typeTerms.putArray("entityType");
-        typeValues.add("submission");
-        typeValues.add("evaluation");
+        // 下面两个 should 满足任意一个即可（minimumShouldMatch=1，即"并集"）
+        bool.filter(f -> f.bool(fb -> fb
+                .minimumShouldMatch("1")
+                // 分支A：本班已发布的任务（task + PUBLISHED + 本班 classId）
+                .should(s -> s.bool(sb -> sb
+                        .must(m -> m.term(t -> t.field("entityType").value("task")))
+                        .must(m -> m.term(t -> t.field("status").value("PUBLISHED")))
+                        .must(m -> m.term(t -> t.field("classId")
+                                .value(classId == null ? -1L : classId)))))
+                // 分支B：本人提交 / 本人评价（studentId = 自己）
+                .should(s -> s.bool(sb -> sb
+                        .must(m -> m.term(t -> t.field("studentId").value(principal.userId())))
+                        .must(m -> m.terms(tt -> tt.field("entityType").terms(tv -> tv.value(List.of(
+                                FieldValue.of("submission"), FieldValue.of("evaluation"))))))))));
     }
 
+    /** 查学生所属班级；查不到（如未分班）返回 null，由调用方用 -1 兜底，避免影响搜索 */
     private Long studentClassId(long userId) {
         try {
             Number value = jdbc.queryForObject("SELECT class_id FROM sys_user WHERE id = ?",
@@ -140,22 +132,22 @@ public class EsSearchService implements SearchService {
 
     // ------------------------------------------------------------------ 响应映射
 
-    private SearchPage toPage(JsonNode response, String keyword, int limit, long start) {
-        JsonNode hitsNode = response.path("hits");
-        long total = hitsNode.path("total").path("value").asLong(0);
-        JsonNode items = hitsNode.path("hits");
+    private SearchPage toPage(SearchResponse<SearchDocument> response, String keyword, int limit,
+            long start) {
+        List<Hit<SearchDocument>> hits = response.hits().hits();
+        long total = response.hits().total() == null ? 0L : response.hits().total().value();
         List<SearchHit> records = new ArrayList<>();
         String nextCursor = null;
-        if (items.isArray()) {
-            int take = Math.min(items.size(), limit);
-            for (int i = 0; i < take; i += 1) {
-                records.add(fromHit(items.get(i), keyword));
-            }
-            if (items.size() > limit && take > 0) {
-                JsonNode sortValues = items.get(take - 1).path("sort");
-                if (sortValues.isArray()) {
-                    nextCursor = encodeCursor(sortValues);
-                }
+        // 只取前 limit 条作为本页结果（多取的那 1 条只用来判断下一页）
+        int take = Math.min(hits.size(), limit);
+        for (int i = 0; i < take; i += 1) {
+            records.add(fromHit(hits.get(i), keyword));
+        }
+        // 返回数量 > limit，说明还有下一页，用最后一页的排序值生成游标
+        if (hits.size() > limit && take > 0) {
+            List<FieldValue> sortValues = hits.get(take - 1).sort();
+            if (sortValues != null && !sortValues.isEmpty()) {
+                nextCursor = encodeCursor(sortValues);
             }
         }
         return SearchPage.builder()
@@ -166,17 +158,15 @@ public class EsSearchService implements SearchService {
                 .build();
     }
 
-    private SearchHit fromHit(JsonNode item, String keyword) {
-        JsonNode source = item.path("_source");
-        String type = source.path("entityType").asText("");
-        String entityId = source.path("entityId").asText("");
+    private SearchHit fromHit(Hit<SearchDocument> hit, String keyword) {
+        SearchDocument source = hit.source();
         return SearchHit.builder()
-                .id(type + ":" + entityId)
-                .type(type)
-                .title(source.path("title").asText(""))
-                .snippet(SearchSnippets.build(source.path("content").asText(""), keyword))
-                .url(source.path("url").asText(""))
-                .score(item.path("_score").asDouble(0))
+                .id(source.getEntityType() + ":" + source.getEntityId())
+                .type(source.getEntityType())
+                .title(source.getTitle())
+                .snippet(SearchSnippets.build(source.getContent(), keyword))
+                .url(source.getUrl())
+                .score(hit.score() == null ? 0.0 : hit.score())
                 .build();
     }
 
@@ -198,26 +188,55 @@ public class EsSearchService implements SearchService {
         return Math.min(size, MAX_SIZE);
     }
 
-    private String encodeCursor(JsonNode sortValues) {
+    private String encodeCursor(List<FieldValue> sortValues) {
+        ArrayNode array = objectMapper.createArrayNode();
+        for (FieldValue value : sortValues) {
+            if (value.isString()) {
+                array.add(value.stringValue());
+            } else if (value.isLong()) {
+                array.add(value.longValue());
+            } else if (value.isDouble()) {
+                array.add(value.doubleValue());
+            } else if (value.isBoolean()) {
+                array.add(value.booleanValue());
+            }
+        }
         try {
             return Base64.getUrlEncoder().withoutPadding()
-                    .encodeToString(objectMapper.writeValueAsBytes(sortValues));
+                    .encodeToString(objectMapper.writeValueAsBytes(array));
         } catch (JsonProcessingException ex) {
             return null;
         }
     }
 
-    private JsonNode decodeCursor(String cursor) {
+    private List<FieldValue> decodeCursor(String cursor) {
         if (cursor == null || cursor.isBlank()) {
-            return null;
+            return List.of();
         }
         try {
             byte[] decoded = Base64.getUrlDecoder().decode(cursor.getBytes(StandardCharsets.UTF_8));
             JsonNode node = objectMapper.readTree(decoded);
-            return node.isArray() ? node : null;
+            if (!node.isArray()) {
+                return List.of();
+            }
+            List<FieldValue> values = new ArrayList<>();
+            for (JsonNode item : node) {
+                values.add(toFieldValue(item));
+            }
+            return values;
         } catch (Exception ex) {
-            return null;
+            return List.of();
         }
+    }
+
+    private static FieldValue toFieldValue(JsonNode item) {
+        if (item.isNumber()) {
+            return FieldValue.of(item.asDouble());
+        }
+        if (item.isBoolean()) {
+            return FieldValue.of(item.asBoolean());
+        }
+        return FieldValue.of(item.asText());
     }
 
     private SearchPage emptyPage(long start) {

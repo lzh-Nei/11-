@@ -1,6 +1,5 @@
 package com.aies.search;
 
-import com.fasterxml.jackson.annotation.JsonIgnore;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -9,8 +8,7 @@ import lombok.NoArgsConstructor;
 /**
  * 检索命中项（对外契约：id/type/title/snippet/url/score）。
  *
- * <p>content/ownerId/classId/studentId/status 仅供 ES 建索引与可见性过滤使用，
- * 通过 {@link JsonIgnore} 保证不进入 API 响应。</p>
+ * <p>检索侧仅回读索引文档的展示字段，摘要由 {@link SearchSnippets} 截取生成。</p>
  */
 @Data
 @Builder
@@ -28,18 +26,4 @@ public class SearchHit {
     private String url;
     /** 相关性得分（ES _score） */
     private double score;
-
-    @JsonIgnore
-    private String content;
-    /** 归属教师（教师可见性：本人创建的任务/其下提交与评价） */
-    @JsonIgnore
-    private Long ownerId;
-    /** 归属班级（学生可见性：本班已发布任务） */
-    @JsonIgnore
-    private Long classId;
-    /** 归属学生（学生可见性：仅本人提交/评价） */
-    @JsonIgnore
-    private Long studentId;
-    @JsonIgnore
-    private String status;
 }

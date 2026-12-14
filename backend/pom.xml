@@ -93,6 +93,19 @@
             <version>4.12.0</version>
         </dependency>
 
+        <!-- ES 官方 Java 客户端（对齐 compose elasticsearch:8.13.4）：检索/索引读写，
+             JacksonJsonpMapper 复用应用 ObjectMapper；低层传输走官方 RestClient 替换 OkHttp -->
+        <dependency>
+            <groupId>co.elastic.clients</groupId>
+            <artifactId>elasticsearch-java</artifactId>
+            <version>8.13.4</version>
+        </dependency>
+        <dependency>
+            <groupId>org.elasticsearch.client</groupId>
+            <artifactId>elasticsearch-rest-client</artifactId>
+            <version>8.13.4</version>
+        </dependency>
+
         <!-- Spring Security：过滤器链+方法级@PreAuthorize（03-01 §三/04-04 S-06基线，D-15维持） -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
