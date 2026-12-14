@@ -18,7 +18,7 @@ import org.springframework.util.backoff.FixedBackOff;
 /**
  * Kafka 消息中间件拓扑（统一承载解析/评价命令消息与领域事件）。
  *
- * <p>本项目所有异步链路均使用 Kafka，不再依赖 RabbitMQ / Spring AMQP：
+ * <p>本项目所有异步链路均使用 Kafka：
  * <pre>
  * SubmissionService(事务提交后) --aies.parse.commands--> ParseWorker
  * ParseWorker(SUCCESS 后)      --aies.eval.commands --> EvaluationWorker

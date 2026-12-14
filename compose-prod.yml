@@ -7,7 +7,7 @@
 #   1) 移除 ollama / ollama-init：LLM 改走云端 OpenAI 兼容 API（管理端配置 provider/baseUrl/key）
 #   2) 仅暴露 80/443（nginx）与 9000（MinIO 签名 URL 需浏览器直连，无域名方案）
 #   3) 内存按 4G 收敛：JVM 768m / MySQL buffer 192m / ES 512m / OCR 512m
-#   4) RabbitMQ 使用专用账号，避免 guest 只能 localhost 登录
+#   4) Kafka 只走容器内网（9092 不对公网暴露），堆内存收敛到 384m
 #   5) app.depends_on 用 !override 重写：删除 ollama-init 后不能残留引用
 # =====================================================================
 name: aies-prod
@@ -24,13 +24,13 @@ services:
     restart: unless-stopped
     mem_limit: 128m
 
-  rabbitmq:
+  kafka:
+    # KRaft 单节点在 4G 机器上必须收堆，否则 JVM 默认堆会顶到容器上限被 OOM Kill
     ports: !reset []
     environment:
-      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?请在.env设置RABBITMQ_USER}
-      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?请在.env设置RABBITMQ_PASSWORD}
+      KAFKA_HEAP_OPTS: "-Xms256m -Xmx384m"
     restart: unless-stopped
-    mem_limit: 320m
+    mem_limit: 700m
 
   elasticsearch:
     ports: !reset []
@@ -62,15 +62,14 @@ services:
       MINIO_PUBLIC_ENDPOINT: ${MINIO_PUBLIC_ENDPOINT:?请在.env设置公网访问地址，如 http://公网IP:9000}
       # JAVA_OPTS 只是普通环境变量，java 命令不会读取；JAVA_TOOL_OPTIONS 才会被 JVM 自动采纳
       JAVA_TOOL_OPTIONS: "-XX:+UseG1GC -Xms384m -Xmx768m -Xss512k"
-      RABBITMQ_USER: ${RABBITMQ_USER:?请在.env设置RABBITMQ_USER}
-      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?请在.env设置RABBITMQ_PASSWORD}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       AI_CONFIG_SECRET: ${AI_CONFIG_SECRET:?请在.env设置AI_CONFIG_SECRET}
     depends_on: !override
       mysql:
         condition: service_healthy
       redis:
         condition: service_healthy
-      rabbitmq:
+      kafka:
         condition: service_healthy
       minio:
         condition: service_healthy

@@ -9,7 +9,7 @@ import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Component;
 
 /**
- * 异步命令投递器（Kafka 版，替代原 RabbitTemplate / Spring AMQP）。
+ * 异步命令投递器（Kafka 版）。
  *
  * <p>把「发解析命令」「发评价命令」收敛成两个语义化方法，屏蔽 topic / key 细节：
  * key 统一取 submissionId，保证同一提交的命令落在同一分区、分区内保序；

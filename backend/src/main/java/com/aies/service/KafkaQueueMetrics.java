@@ -17,9 +17,9 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Kafka 侧队列水位读取（替代原 RabbitAdmin#getQueueInfo（Spring AMQP））。
+ * Kafka 侧队列水位读取（原生 AdminClient）。
  *
- * <p>RabbitMQ 的 ready 消息数在 Kafka 没有直接等价物，这里用标准口径换算：
+ * <p>Kafka 没有「待消费消息数」的直接指标，这里用标准口径换算：
  * 主主题的「待消费」= 各分区 end offset 之和 − 该消费组已提交 offset 之和（consumer lag）；
  * 死信主题没有消费组，直接以各分区 end offset 之和作为死信条数。
  * 消费者数取 describeConsumerGroups 的活跃成员数。</p>

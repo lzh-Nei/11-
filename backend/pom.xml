@@ -93,8 +93,8 @@
             <version>4.12.0</version>
         </dependency>
 
-        <!-- ES 官方 Java 客户端（对齐 compose elasticsearch:8.13.4）：检索/索引读写，
-             JacksonJsonpMapper 复用应用 ObjectMapper；低层传输走官方 RestClient 替换 OkHttp -->
+        <!-- ES 官方 Java 客户端（对齐 elasticsearch:8.13.4）：检索/索引读写统一走官方 API，
+             JacksonJsonpMapper 复用应用 ObjectMapper；低层传输用官方 RestClient -->
         <dependency>
             <groupId>co.elastic.clients</groupId>
             <artifactId>elasticsearch-java</artifactId>
@@ -137,8 +137,7 @@
             <artifactId>spring-boot-starter-data-redis</artifactId>
         </dependency>
 
-        <!-- Kafka：统一承载解析/评价命令、领域事件、死信主题与 Redis 幂等联动。
-             项目已全面从 RabbitMQ / Spring AMQP 迁移到 Kafka，不再依赖 amqp starter -->
+        <!-- Kafka：统一承载解析/评价命令、领域事件、死信主题与 Redis 幂等联动 -->
         <dependency>
             <groupId>org.springframework.kafka</groupId>
             <artifactId>spring-kafka</artifactId>
