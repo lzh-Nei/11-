@@ -3,7 +3,6 @@ package com.aies.service;
 import com.aies.common.RoleCodes;
 import com.aies.common.BusinessException;
 import com.aies.common.ErrorCode;
-import com.aies.config.RabbitConfig;
 import com.aies.dto.EvaluationVO;
 import com.aies.dto.ReviewEvaluationRequest;
 import com.aies.entity.EvaluationAppeal;
@@ -26,8 +25,6 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.amqp.rabbit.connection.CorrelationData;
-import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -71,7 +68,7 @@ public class EvaluationCommandService {
     private final TaskService taskService;
     private final UserMapper userMapper;
     private final AdminAuditService auditService;
-    private final RabbitTemplate rabbitTemplate;
+    private final MqCommandPublisher commandPublisher;
     private final ObjectMapper objectMapper;
     private final org.springframework.context.ApplicationEventPublisher eventPublisher;
     private final RealtimeNotifier realtimeNotifier;
@@ -335,9 +332,7 @@ public class EvaluationCommandService {
 
     private void dispatchEvalMessage(long submissionId) {
         try {
-            rabbitTemplate.convertAndSend(RabbitConfig.EVAL_EXCHANGE,
-                    RabbitConfig.EVAL_ROUTING_KEY, new EvalMessage(submissionId),
-                    new CorrelationData("eval-" + submissionId));
+            commandPublisher.sendEval(new EvalMessage(submissionId));
             log.info("重评消息已投递: submissionId={}", submissionId);
         } catch (Exception e) {
             // 与解析链同口径：不让消息故障反噬接口；PENDING留存，恢复路径登记偏差（人工/重放）

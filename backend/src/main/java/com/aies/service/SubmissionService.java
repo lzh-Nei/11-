@@ -4,7 +4,6 @@ import com.aies.common.RoleCodes;
 import com.aies.common.BusinessException;
 import com.aies.common.ErrorCode;
 import com.aies.common.RecommendCacheEvictEvent;
-import com.aies.config.RabbitConfig;
 import com.aies.dto.SubmissionDetailVO;
 import com.aies.dto.SubmissionMineVO;
 import com.aies.dto.SubmissionVO;
@@ -22,8 +21,8 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.amqp.rabbit.connection.CorrelationData;
-import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -89,11 +88,18 @@ public class SubmissionService {
     private final TaskService taskService;
     private final FileStorage fileStorage;
     private final VirusScanHook virusScanHook;
-    private final RabbitTemplate rabbitTemplate;
+    private final MqCommandPublisher commandPublisher;
     private final EvaluationResultMapper evaluationResultMapper;
     private final EvaluationAppealMapper evaluationAppealMapper;
     private final SysConfigService sysConfigService;
     private final ApplicationEventPublisher eventPublisher;
+
+    /**
+     * Kafka 事件总线为可选旁路能力：aies.kafka.enabled=false 时容器中没有该 Bean，
+     * 用 ObjectProvider 可选注入；字段注入而非构造器注入，避免改动既有单测的构造参数。
+     */
+    @Autowired(required = false)
+    private ObjectProvider<KafkaEventProducer> kafkaEventProducerProvider;
 
     /**
      * S-01 提交作业（UC-16）：版本号自增（重复上传新版本覆盖展示、旧版保留可追溯——UC-16 A1）。
@@ -113,7 +119,7 @@ public class SubmissionService {
         // 推荐缓存失效（事务内发布，AFTER_COMMIT 才真正清理；失败由 TTL 兜底）
         eventPublisher.publishEvent(new RecommendCacheEvictEvent(principal.userId()));
         // UC-16 基本流第5步：事务提交后再发解析消息（避免 worker 先于提交可见读到空）
-        sendParseMessageAfterCommit(submission.getId());
+        sendParseMessageAfterCommit(submission.getId(), principal.userId(), taskId);
         return SubmissionVO.from(submission);
     }
 
@@ -357,24 +363,43 @@ public class SubmissionService {
     }
 
     /** UC-16 第5步：事务提交后投递解析消息；发送失败留 PENDING 可重放（黄金集回放同口径） */
-    private void sendParseMessageAfterCommit(long submissionId) {
+    private void sendParseMessageAfterCommit(long submissionId, long studentId, long taskId) {
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
                 public void afterCommit() {
                     dispatchParseMessage(submissionId);
+                    publishKafkaEvent(submissionId, studentId, taskId);
                 }
             });
         } else {
             dispatchParseMessage(submissionId);
+            publishKafkaEvent(submissionId, studentId, taskId);
+        }
+    }
+
+    /**
+     * 事务提交后发布 SUBMITTED 领域事件到 Kafka 事件总线（旁路能力，非阻断）。
+     * 与 Kafka 解析命令消息并行：前者"驱动异步任务"，本事件"广播已发生的事实"。
+     */
+    private void publishKafkaEvent(long submissionId, long studentId, long taskId) {
+        if (kafkaEventProducerProvider == null) {
+            return;
+        }
+        try {
+            KafkaEventProducer eventProducer = kafkaEventProducerProvider.getIfAvailable();
+            if (eventProducer != null) {
+                eventProducer.publish(submissionId, studentId, taskId, "SUBMITTED");
+            }
+        } catch (RuntimeException e) {
+            log.error("Kafka领域事件发布失败（不影响提交主流程）: submissionId={} err={}",
+                    submissionId, e.getMessage());
         }
     }
 
     private void dispatchParseMessage(long submissionId) {
         try {
-            rabbitTemplate.convertAndSend(RabbitConfig.PARSE_EXCHANGE,
-                    RabbitConfig.PARSE_ROUTING_KEY, new ParseMessage(submissionId),
-                    new CorrelationData("parse-" + submissionId));
+            commandPublisher.sendParse(new ParseMessage(submissionId));
             log.info("解析消息已投递: submissionId={}", submissionId);
         } catch (Exception e) {
             // 提交已成功，解析链可重放（PENDING 留存），不让消息故障反噬提交接口

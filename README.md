@@ -14,7 +14,7 @@
 |------|------|
 | 认证与权限 | 双登录（账号密码 / 邮箱验证码）+ 图形验证码 + 防重放；RBAC（管理员 / 教师 / 学生）；JWT 双令牌；禁用账号即时下线 |
 | 任务管理 | 草稿 → 发布 → 关闭状态机；自定义评价指标与权重（合计 100%）；截止提醒；发布后指标锁定 |
-| 成果提交 | Word / PDF 上传；MinIO 冷热分层存储；RabbitMQ 异步解析；失败重试、超时补偿与运维重放 |
+| 成果提交 | Word / PDF 上传；MinIO 冷热分层存储；Kafka 异步解析；失败重试、超时补偿与运维重放 |
 | AI 评价 | 提示词版本管理、金标准样本校验、异步多维评分、评价版本留痕、教师复核与分档 |
 | 全文检索 | Elasticsearch（BM25 排序 + `search_after` 游标分页），按角色注入可见性过滤 |
 | 智能推荐 | 基于行为埋点的任务推荐，按班级缓存并在任务变更时失效 |
@@ -29,7 +29,7 @@
 |------|------|
 | 前端 | Vue 3 + TypeScript + Vite + Element Plus + Pinia + Vue Router（图表为自绘 SVG，无第三方图表库） |
 | 后端 | Java 17 + Spring Boot 3 + MyBatis-Plus + Flyway + Spring Security + JWT |
-| 中间件 | MySQL 8 + Redis 7 + RabbitMQ 3 + MinIO + Elasticsearch 8 |
+| 中间件 | MySQL 8 + Redis 7 + Kafka 3.7 + MinIO + Elasticsearch 8 |
 | 大模型 | OpenAI 兼容协议：DeepSeek API / 本地 Ollama 可切换（运行参数存 `llm_config`，API Key AES-GCM 加密） |
 | 文档处理 | Apache POI（docx）、PDFBox（pdf）解析；报表导出为 UTF-8 BOM CSV |
 | 部署 | Docker Compose + Nginx（单入口，含限流与 WebSocket 反代） |
@@ -44,7 +44,7 @@
 | app | Spring Boot 应用，业务接口与 WebSocket |
 | mysql | 业务数据库（Flyway 启动自动迁移表结构） |
 | redis | 验证码、会话、限流、报表与推荐缓存 |
-| rabbitmq | 解析与评价异步队列（含死信队列） |
+| kafka | 解析/评价命令、领域事件与死信主题（KRaft 单节点） |
 | minio | 成果文件对象存储（热桶 / 冷桶 / 备份桶） |
 | elasticsearch | 全文检索索引（增量同步任务与提交/评价文档） |
 | ollama | 本地大模型推理（生产切换云端 API 后移除） |
@@ -96,7 +96,7 @@ cd frontend
 npm install
 npm run dev        # http://localhost:5173
 
-# 后端（需可用的 MySQL / Redis / RabbitMQ / MinIO / Elasticsearch）
+# 后端（需可用的 MySQL / Redis / Kafka / MinIO / Elasticsearch）
 cd backend
 mvn spring-boot:run   # http://localhost:8080
 ```
@@ -139,7 +139,7 @@ sudo bash deploy.sh
 - 请求级 traceId（`X-Request-Id`）贯穿日志，慢请求（≥1s）自动打点
 - 管理端「日志与审计」：运行日志内存采集（最近 2000 条，5 秒自动刷新）+ 审计日志（操作留痕、敏感字段脱敏、180 天自动清理）
 - 队列监控与告警：积压/死信超阈值告警；broker 断开升级为 ERROR；近 30 分钟评价失败纳入告警
-- 健康检查：`/actuator/health` 覆盖数据库、Redis、RabbitMQ 等依赖，异常时返回 503
+- 健康检查：`/actuator/health` 覆盖数据库、Redis、Kafka 等依赖，异常时返回 503
 
 ## 文档索引
 
@@ -166,3 +166,43 @@ sudo bash deploy.sh
 ## 小组成员
 
 樊一可、周强强、李则辉、王珂瑞、周洋、阳宇恒
+
+## 个人分支补充说明（feature/Frank110104）
+
+> 本人负责 **Redis 缓存** 与 **Kafka 事件总线**。以下内容只描述该个人分支，不影响 `main` / `feature/QQ`。
+
+### 无 Docker 的本地运行
+
+本机未安装 Docker，改用原生绿色版中间件，提供两个一键脚本：
+
+```bat
+start-aies.bat    :: Redis(6379) + Kafka(9092) + 前端 Vite(5173) 一键拉起
+start-kafka.bat   :: 单独启动 Kafka 3.7.2 KRaft 单节点(9092)
+```
+
+MySQL(3306) 为系统服务无需拉起；后端 8080 由 IDEA 运行 `AiesApplication` 占用。
+`frontend/vite.config.ts` 的 `/api` 代理在本地模式下指向 **8080**（Docker Compose 方案为 8082）。
+
+### Kafka 异步链路
+
+项目**全部异步链路统一使用 Kafka**（已移除 RabbitMQ / Spring AMQP）：
+解析命令 `aies.parse.commands`、评价命令 `aies.eval.commands`、领域事件 `aies.submission.events`，
+失败重试 2 次后进入对应 `.dlt` 死信主题。默认 `aies.kafka.enabled=true`，
+`KAFKA_BOOTSTRAP_SERVERS` 默认 `localhost:9092`。
+
+事件总线提供 4 个接口：`GET /api/admin/kafka/status`、`POST /api/admin/kafka/events`、
+`GET /api/admin/kafka/events`、`GET /api/admin/kafka/events/{eventId}`（需 `system:config` 权限）；
+命令链监控沿用 `GET /api/admin/mq/status`（现按 Kafka consumer lag 统计）。
+
+> 同一 broker 上「命令主题」驱动 Worker，「事件主题」广播已发生的事实，
+> 消费幂等统一由 Redis 单飞锁兜底。
+
+### 新增文档索引
+
+- [答辩-Redis与Kafka（主材料）](docs/答辩-Redis与Kafka.md) — 定位代码 / 框架 / 接口 / 技术栈
+- [Redis 缓存与 Key 规范](docs/Redis-缓存与Key规范.md)
+- [Kafka 事件总线设计（ADR）](docs/Kafka-事件总线设计.md)
+- [本地开发环境搭建手册](docs/本地开发环境搭建手册.md)
+- [Kafka 本地部署与排障](docs/Kafka-本地部署与排障.md)
+- [答辩演示逐字稿](docs/答辩-演示逐字稿.md)
+- [提交记录与工作量说明](docs/提交记录-个人工作量.md)

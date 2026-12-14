@@ -1,7 +1,6 @@
 package com.aies.service;
 
 import com.aies.common.BusinessException;
-import com.aies.config.RabbitConfig;
 import com.aies.entity.EvaluationResult;
 import com.aies.entity.Submission;
 import com.aies.mapper.EvaluationResultMapper;
@@ -12,8 +11,6 @@ import com.aies.security.LoginPrincipal;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.springframework.amqp.rabbit.connection.CorrelationData;
-import org.springframework.amqp.rabbit.core.RabbitTemplate;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -32,7 +29,7 @@ class MqReplayServiceTest {
 
     private SubmissionMapper submissionMapper;
     private EvaluationResultMapper evaluationResultMapper;
-    private RabbitTemplate rabbitTemplate;
+    private MqCommandPublisher commandPublisher;
     private AdminAuditService auditService;
     private MqReplayService service;
     private final LoginPrincipal principal = new LoginPrincipal(1L, "jti", "raw", "ADMIN", 0L);
@@ -42,10 +39,10 @@ class MqReplayServiceTest {
     void setUp() {
         submissionMapper = mock(SubmissionMapper.class);
         evaluationResultMapper = mock(EvaluationResultMapper.class);
-        rabbitTemplate = mock(RabbitTemplate.class);
+        commandPublisher = mock(MqCommandPublisher.class);
         auditService = mock(AdminAuditService.class);
         service = new MqReplayService(submissionMapper, evaluationResultMapper,
-                rabbitTemplate, auditService);
+                commandPublisher, auditService);
         when(submissionMapper.updateById(any(Submission.class))).thenReturn(1);
         when(evaluationResultMapper.updateById(any(EvaluationResult.class))).thenReturn(1);
     }
@@ -69,9 +66,8 @@ class MqReplayServiceTest {
         verify(submissionMapper).updateById(row.capture());
         assertThat(row.getValue().getParseStatus()).isEqualTo("PENDING");
         assertThat(row.getValue().getParsedTextKey()).isNull();
-        ArgumentCaptor<Object> message = ArgumentCaptor.forClass(Object.class);
-        verify(rabbitTemplate).convertAndSend(eq(RabbitConfig.PARSE_EXCHANGE),
-                eq(RabbitConfig.PARSE_ROUTING_KEY), message.capture(), any(CorrelationData.class));
+        ArgumentCaptor<ParseMessage> message = ArgumentCaptor.forClass(ParseMessage.class);
+        verify(commandPublisher).sendParse(message.capture());
         assertThat(message.getValue()).isInstanceOf(ParseMessage.class);
         verify(auditService).record(eq(principal), eq("mq"), eq("REPLAY_PARSE"),
                 eq("submission:9"), anyMap());
@@ -85,8 +81,7 @@ class MqReplayServiceTest {
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getCode())
                 .isEqualTo(30000);
-        verify(rabbitTemplate, never()).convertAndSend(any(String.class), any(String.class),
-                any(Object.class), any(CorrelationData.class));
+        verify(commandPublisher, never()).sendParse(any(ParseMessage.class));
     }
 
     @Test
@@ -119,9 +114,8 @@ class MqReplayServiceTest {
         // 重放必须递增版本，否则 worker 写评价历史会与首版撞唯一键
         assertThat(result.getCurrentVersionNo()).isEqualTo(2);
         assertThat(result.getUpdateTime()).isNotNull();
-        ArgumentCaptor<Object> message = ArgumentCaptor.forClass(Object.class);
-        verify(rabbitTemplate).convertAndSend(eq(RabbitConfig.EVAL_EXCHANGE),
-                eq(RabbitConfig.EVAL_ROUTING_KEY), message.capture(), any(CorrelationData.class));
+        ArgumentCaptor<EvalMessage> message = ArgumentCaptor.forClass(EvalMessage.class);
+        verify(commandPublisher).sendEval(message.capture());
         assertThat(message.getValue()).isInstanceOf(EvalMessage.class);
         verify(auditService).record(eq(principal), eq("mq"), eq("REPLAY_EVALUATION"),
                 eq("submission:9"), anyMap());

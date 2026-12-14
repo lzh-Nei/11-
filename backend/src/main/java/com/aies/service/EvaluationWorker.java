@@ -1,6 +1,6 @@
 package com.aies.service;
 
-import com.aies.config.RabbitConfig;
+import com.aies.config.KafkaTopicConfig;
 import com.aies.entity.EvaluationResult;
 import com.aies.entity.PromptTemplate;
 import com.aies.entity.Submission;
@@ -12,7 +12,9 @@ import com.aies.realtime.RealtimeNotifier;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.amqp.rabbit.annotation.RabbitListener;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.kafka.support.Acknowledgment;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
@@ -44,7 +46,24 @@ public class EvaluationWorker {
     private final RealtimeNotifier realtimeNotifier;
     private final MqProcessingGuard processingGuard;
 
-    @RabbitListener(queues = RabbitConfig.EVAL_QUEUE, containerFactory = "evalListenerContainerFactory")
+    /**
+     * Kafka 消费入口：手动 ack。业务异常已由 {@link #onMessage} 收敛为 FAILED 并落库，
+     * 正常结束即提交 offset；未捕获的运行时异常不 ack，交给全局 CommonErrorHandler
+     * 重试 2 次后写入 {@code aies.eval.commands.dlt} 死信主题。
+     */
+    @KafkaListener(topics = KafkaTopicConfig.EVAL_TOPIC, groupId = KafkaTopicConfig.EVAL_GROUP,
+            concurrency = "${mq.eval.concurrency:1}")
+    public void onKafkaMessage(ConsumerRecord<String, EvalMessage> record, Acknowledgment ack) {
+        try {
+            onMessage(record.value());
+            ack.acknowledge();
+        } catch (RuntimeException e) {
+            log.warn("评价命令处理失败，交给重试/死信主题: partition={} offset={} err={}",
+                    record.partition(), record.offset(), e.getMessage());
+            throw e;
+        }
+    }
+
     public void onMessage(EvalMessage message) {
         if (message == null || message.submissionId() <= 0) {
             log.warn("评价消息非法，跳过: {}", message);

@@ -1,6 +1,6 @@
 package com.aies.service;
 
-import com.aies.config.RabbitConfig;
+import com.aies.config.KafkaTopicConfig;
 import com.aies.dto.admin.AdminDtos.MqAlertVO;
 import com.aies.dto.admin.AdminDtos.MqEventVO;
 import com.aies.dto.admin.AdminDtos.MqMonitorVO;
@@ -17,8 +17,6 @@ import com.aies.mapper.UserMapper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.amqp.core.QueueInformation;
-import org.springframework.amqp.rabbit.core.RabbitAdmin;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -32,12 +30,12 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * 管理端消息队列监控（system:config）：只读观察，不消费、不声明、不改队列。
+ * 管理端消息队列监控（system:config）：只读观察，不消费、不声明、不改主题。
  *
- * <p>队列水位经 RabbitAdmin#getQueueInfo 读取 broker（ready/consumers）；
- * 数据库侧按 submission.parse_status 与 evaluation_result.status 汇总流水，
- * 最近事件取最新提交并合并关联任务/学生/评价。RabbitMQ 不可用时接口仍返回
- * 数据库部分，队列侧以 available=false + error 呈现，避免监控页拖垮后台接口。</p>
+ * <p>主题水位经 KafkaQueueMetrics 从 broker 读取「消费滞后量（lag）」与活跃消费者数；
+ * 数据库侧按 submission.parse_status 与 evaluation_result.status 汇总流水。
+ * Kafka 不可用时接口仍返回数据库部分，主题侧以 available=false + error 呈现，
+ * 避免监控页拖垮后台接口。</p>
  */
 @Slf4j
 @Service
@@ -45,34 +43,32 @@ import java.util.stream.Collectors;
 public class MqMonitorService {
 
     private static final int RECENT_LIMIT = 12;
+    private static final String PARTITION_KEY = "submissionId";
 
     /** 评价失败告警窗口（分钟） */
     private static final int FAIL_ALERT_WINDOW_MIN = 30;
 
-    private final RabbitAdmin rabbitAdmin;
+    private final KafkaQueueMetrics queueMetrics;
     private final SubmissionMapper submissionMapper;
     private final EvaluationResultMapper evaluationResultMapper;
     private final TaskMapper taskMapper;
     private final UserMapper userMapper;
     private final MqAlertMonitor alertMonitor;
 
-    @Value("${spring.rabbitmq.host:localhost}")
-    private String rabbitHost;
-
-    @Value("${spring.rabbitmq.port:5672}")
-    private int rabbitPort;
+    @Value("${spring.kafka.bootstrap-servers:localhost:9092}")
+    private String bootstrapServers;
 
     public MqMonitorVO status() {
         List<MqQueueVO> queues = new ArrayList<>(4);
-        queues.add(queueInfo("parse", "文件解析队列", RabbitConfig.PARSE_QUEUE,
-                RabbitConfig.PARSE_EXCHANGE, RabbitConfig.PARSE_ROUTING_KEY));
-        queues.add(queueInfo("eval", "AI 评价队列", RabbitConfig.EVAL_QUEUE,
-                RabbitConfig.EVAL_EXCHANGE, RabbitConfig.EVAL_ROUTING_KEY));
-        // 死信队列同样纳入监控：积压意味着有消息重试耗尽或不可路由，需要人工处置
-        queues.add(queueInfo("parseDlq", "解析死信队列", RabbitConfig.PARSE_DLQ,
-                RabbitConfig.DLX_EXCHANGE, RabbitConfig.PARSE_DEAD_ROUTING_KEY));
-        queues.add(queueInfo("evalDlq", "评价死信队列", RabbitConfig.EVAL_DLQ,
-                RabbitConfig.DLX_EXCHANGE, RabbitConfig.EVAL_DEAD_ROUTING_KEY));
+        queues.add(queueInfo("parse", "文件解析主题", KafkaTopicConfig.PARSE_TOPIC,
+                KafkaTopicConfig.PARSE_GROUP, false));
+        queues.add(queueInfo("eval", "AI 评价主题", KafkaTopicConfig.EVAL_TOPIC,
+                KafkaTopicConfig.EVAL_GROUP, false));
+        // 死信主题同样纳入监控：积压意味着有消息重试耗尽，需要人工处置
+        queues.add(queueInfo("parseDlq", "解析死信主题", KafkaTopicConfig.PARSE_DLT_TOPIC,
+                KafkaTopicConfig.PARSE_GROUP, true));
+        queues.add(queueInfo("evalDlq", "评价死信主题", KafkaTopicConfig.EVAL_DLT_TOPIC,
+                KafkaTopicConfig.EVAL_GROUP, true));
         boolean connected = queues.stream().anyMatch(MqQueueVO::available);
         // broker 断开时不能被当成「无积压 → OK」：直接升级为 ERROR 告警
         MqAlertMonitor.AlertState alert = connected
@@ -89,12 +85,12 @@ public class MqMonitorService {
                     "ERROR".equals(alert.level()) ? "ERROR" : "WARN",
                     String.join("|", messages), List.copyOf(messages));
         }
-        return new MqMonitorVO(connected, rabbitHost + ":" + rabbitPort, LocalDateTime.now(),
+        return new MqMonitorVO(connected, bootstrapServers, LocalDateTime.now(),
                 queues, new MqAlertVO(alert.alert(), alert.level(), alert.messages()),
                 stats(), recentEvents());
     }
 
-    /** 近期评价失败条数：队列侧看不出问题（快速失败消息不进死信），只能从结果表观测 */
+    /** 近期评价失败条数：主题侧看不出问题（快速失败消息不进死信），只能从结果表观测 */
     private long recentEvaluationFailures() {
         return evaluationResultMapper.selectCount(new LambdaQueryWrapper<EvaluationResult>()
                 .eq(EvaluationResult::getStatus, "FAILED")
@@ -102,7 +98,7 @@ public class MqMonitorService {
                         LocalDateTime.now().minusMinutes(FAIL_ALERT_WINDOW_MIN)));
     }
 
-    /** 从已抓取的队列快照取 ready 数，避免为告警重复查询 broker */
+    /** 从已抓取的主题快照取待消费数，避免为告警重复查询 broker */
     private long readyCount(List<MqQueueVO> queues, String key) {
         return queues.stream().filter(q -> q.key().equals(key))
                 .findFirst()
@@ -110,21 +106,11 @@ public class MqMonitorService {
                 .orElse(0L);
     }
 
-    private MqQueueVO queueInfo(String key, String label, String queueName,
-                                String exchange, String routingKey) {
-        try {
-            QueueInformation info = rabbitAdmin.getQueueInfo(queueName);
-            if (info == null) {
-                return new MqQueueVO(key, label, queueName, exchange, routingKey,
-                        false, null, null, "队列尚未在 broker 中创建");
-            }
-            return new MqQueueVO(key, label, queueName, exchange, routingKey,
-                    true, info.getMessageCount(), info.getConsumerCount(), null);
-        } catch (Exception e) {
-            log.warn("MQ监控读取队列失败: queue={} err={}", queueName, e.getMessage());
-            return new MqQueueVO(key, label, queueName, exchange, routingKey,
-                    false, null, null, "无法连接消息队列服务");
-        }
+    private MqQueueVO queueInfo(String key, String label, String topic,
+                                String groupId, boolean deadLetter) {
+        KafkaQueueMetrics.Snapshot snapshot = queueMetrics.snapshot(topic, groupId, deadLetter);
+        return new MqQueueVO(key, label, topic, groupId, PARTITION_KEY,
+                snapshot.available(), snapshot.pending(), snapshot.consumers(), snapshot.error());
     }
 
     private MqStatsVO stats() {

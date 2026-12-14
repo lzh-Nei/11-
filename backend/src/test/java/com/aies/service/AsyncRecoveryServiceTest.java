@@ -1,6 +1,7 @@
 package com.aies.service;
 
-import com.aies.config.RabbitConfig;
+import org.apache.kafka.common.KafkaException;
+
 import com.aies.entity.EvaluationResult;
 import com.aies.entity.Submission;
 import com.aies.mapper.EvaluationResultMapper;
@@ -12,16 +13,12 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.amqp.AmqpException;
-import org.springframework.amqp.rabbit.connection.CorrelationData;
-import org.springframework.amqp.rabbit.core.RabbitTemplate;
 
 import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.times;
@@ -40,7 +37,7 @@ class AsyncRecoveryServiceTest {
     @Mock
     private EvaluationResultMapper evaluationResultMapper;
     @Mock
-    private RabbitTemplate rabbitTemplate;
+    private MqCommandPublisher commandPublisher;
     @InjectMocks
     private AsyncRecoveryService recoveryService;
 
@@ -52,23 +49,20 @@ class AsyncRecoveryServiceTest {
         int sent = recoveryService.recoverStuckParses(LocalDateTime.now(), 10, 30, 50);
 
         assertThat(sent).isEqualTo(2);
-        verify(rabbitTemplate, times(2)).convertAndSend(eq(RabbitConfig.PARSE_EXCHANGE),
-                eq(RabbitConfig.PARSE_ROUTING_KEY), any(ParseMessage.class), any(CorrelationData.class));
+        verify(commandPublisher, times(2)).sendParse(any(ParseMessage.class));
     }
 
     @Test
     void parsePublishFailureShouldNotBreakBatch() {
         when(submissionMapper.selectStuckParses(any(), any(), eq(50)))
                 .thenReturn(List.of(submission(1L, "PENDING"), submission(2L, "QUEUED")));
-        doThrow(new AmqpException("broker down")).doNothing()
-                .when(rabbitTemplate).convertAndSend(anyString(), anyString(),
-                        any(ParseMessage.class), any(CorrelationData.class));
+        doThrow(new KafkaException("broker down")).doNothing()
+                .when(commandPublisher).sendParse(any(ParseMessage.class));
 
         int sent = recoveryService.recoverStuckParses(LocalDateTime.now(), 10, 30, 50);
 
         assertThat(sent).isEqualTo(1);
-        verify(rabbitTemplate, times(2)).convertAndSend(anyString(), anyString(),
-                any(ParseMessage.class), any(CorrelationData.class));
+        verify(commandPublisher, times(2)).sendParse(any(ParseMessage.class));
     }
 
     @Test
@@ -83,8 +77,7 @@ class AsyncRecoveryServiceTest {
         assertThat(sent).isEqualTo(1);
         verify(evaluationResultMapper).touchPending(eq(10L), any());
         verify(evaluationResultMapper).touchPending(eq(11L), any());
-        verify(rabbitTemplate).convertAndSend(eq(RabbitConfig.EVAL_EXCHANGE),
-                eq(RabbitConfig.EVAL_ROUTING_KEY), any(EvalMessage.class), any(CorrelationData.class));
+        verify(commandPublisher).sendEval(any(EvalMessage.class));
     }
 
     @Test
@@ -94,7 +87,7 @@ class AsyncRecoveryServiceTest {
 
         assertThat(recoveryService.recoverStuckParses(LocalDateTime.now(), 10, 30, 50)).isZero();
         assertThat(recoveryService.recoverStuckEvaluations(LocalDateTime.now(), 15, 50)).isZero();
-        verifyNoInteractions(rabbitTemplate);
+        verifyNoInteractions(commandPublisher);
     }
 
     private Submission submission(long id, String status) {
