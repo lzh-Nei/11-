@@ -3,7 +3,6 @@ package com.aies.service;
 import com.aies.common.BusinessException;
 import com.aies.common.ErrorCode;
 import com.aies.common.RecommendCacheEvictEvent;
-import com.aies.config.RabbitConfig;
 import com.aies.dto.SubmissionDetailVO;
 import com.aies.dto.SubmissionMineVO;
 import com.aies.dto.SubmissionVO;
@@ -21,8 +20,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.springframework.amqp.rabbit.connection.CorrelationData;
-import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.mock.web.MockMultipartFile;
@@ -68,7 +65,7 @@ class SubmissionServiceTest {
     private TaskService taskService;
     private FileStorage fileStorage;
     private VirusScanHook virusScanHook;
-    private RabbitTemplate rabbitTemplate;
+    private MqCommandPublisher commandPublisher;
     private EvaluationResultMapper evaluationResultMapper;
     private EvaluationAppealMapper evaluationAppealMapper;
     private SysConfigService sysConfigService;
@@ -85,14 +82,14 @@ class SubmissionServiceTest {
         taskService = mock(TaskService.class);
         fileStorage = mock(FileStorage.class);
         virusScanHook = mock(VirusScanHook.class);
-        rabbitTemplate = mock(RabbitTemplate.class);
+        commandPublisher = mock(MqCommandPublisher.class);
         evaluationResultMapper = mock(EvaluationResultMapper.class);
         evaluationAppealMapper = mock(EvaluationAppealMapper.class);
         sysConfigService = mock(SysConfigService.class);
         eventPublisher = mock(ApplicationEventPublisher.class);
         when(sysConfigService.getInt(anyString(), anyInt())).thenReturn(20);
         submissionService = new SubmissionService(submissionMapper, taskMapper, taskService,
-                fileStorage, virusScanHook, rabbitTemplate, evaluationResultMapper,
+                fileStorage, virusScanHook, commandPublisher, evaluationResultMapper,
                 evaluationAppealMapper, sysConfigService, eventPublisher);
         when(virusScanHook.clean(any())).thenReturn(true);
     }
@@ -267,8 +264,7 @@ class SubmissionServiceTest {
         assertThat(inserted.getValue().getParseStatus()).isEqualTo("PENDING");
 
         ArgumentCaptor<ParseMessage> message = ArgumentCaptor.forClass(ParseMessage.class);
-        verify(rabbitTemplate).convertAndSend(eq(RabbitConfig.PARSE_EXCHANGE),
-                eq(RabbitConfig.PARSE_ROUTING_KEY), message.capture(), any(CorrelationData.class));
+        verify(commandPublisher).sendParse(message.capture());
         assertThat(message.getValue().submissionId()).isEqualTo(100L);
         verify(eventPublisher).publishEvent(any(RecommendCacheEvictEvent.class));
     }
@@ -292,14 +288,12 @@ class SubmissionServiceTest {
     void submitSurvivesMessageSendFailure() {
         stubVisibleTask();
         doThrow(new RuntimeException("broker down"))
-                .when(rabbitTemplate).convertAndSend(anyString(), anyString(), any(Object.class),
-                        any(CorrelationData.class));
+                .when(commandPublisher).sendParse(any(ParseMessage.class));
 
         SubmissionVO vo = submissionService.submit(1L, docxFile(), student);
 
         assertThat(vo.getId()).isEqualTo(100L);
-        verify(rabbitTemplate).convertAndSend(anyString(), anyString(), any(Object.class),
-                any(CorrelationData.class));
+        verify(commandPublisher).sendParse(any(ParseMessage.class));
     }
 
     /** 例13 事务同步激活：消息仅在 afterCommit 后投递（worker 不得先于提交可见） */
@@ -309,8 +303,8 @@ class SubmissionServiceTest {
         TransactionSynchronizationManager.initSynchronization();
         try {
             submissionService.submit(1L, docxFile(), student);
-            verify(rabbitTemplate, never())
-                    .convertAndSend(anyString(), anyString(), any(Object.class), any(CorrelationData.class));
+            verify(commandPublisher, never())
+                    .sendParse(any(ParseMessage.class));
         } finally {
             List<TransactionSynchronization> syncs = new ArrayList<>(
                     TransactionSynchronizationManager.getSynchronizations());
@@ -318,8 +312,7 @@ class SubmissionServiceTest {
             syncs.forEach(TransactionSynchronization::afterCommit);
         }
         ArgumentCaptor<ParseMessage> message = ArgumentCaptor.forClass(ParseMessage.class);
-        verify(rabbitTemplate).convertAndSend(eq(RabbitConfig.PARSE_EXCHANGE),
-                eq(RabbitConfig.PARSE_ROUTING_KEY), message.capture(), any(CorrelationData.class));
+        verify(commandPublisher).sendParse(message.capture());
         assertThat(message.getValue().submissionId()).isEqualTo(100L);
     }
 

@@ -17,8 +17,6 @@
     <name>aies-server</name>
     <description>大学生软件实训教学AI检查评价系统</description>
 
-
-
     <properties>
         <java.version>17</java.version>
     </properties>
@@ -95,6 +93,19 @@
             <version>4.12.0</version>
         </dependency>
 
+        <!-- ES 官方 Java 客户端（对齐 elasticsearch:8.13.4）：检索/索引读写统一走官方 API，
+             JacksonJsonpMapper 复用应用 ObjectMapper；低层传输用官方 RestClient -->
+        <dependency>
+            <groupId>co.elastic.clients</groupId>
+            <artifactId>elasticsearch-java</artifactId>
+            <version>8.13.4</version>
+        </dependency>
+        <dependency>
+            <groupId>org.elasticsearch.client</groupId>
+            <artifactId>elasticsearch-rest-client</artifactId>
+            <version>8.13.4</version>
+        </dependency>
+
         <!-- Spring Security：过滤器链+方法级@PreAuthorize（03-01 §三/04-04 S-06基线，D-15维持） -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -126,11 +137,17 @@
             <artifactId>spring-boot-starter-data-redis</artifactId>
         </dependency>
 
-        <!-- RabbitMQ：UC-16 解析异步链（上传PENDING→发MQ→worker置QUEUED→SUCCESS/FAILED，D-23/W7-C1） -->
+        <!-- Kafka：统一承载解析/评价命令、领域事件、死信主题与 Redis 幂等联动 -->
         <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-amqp</artifactId>
+            <groupId>org.springframework.kafka</groupId>
+            <artifactId>spring-kafka</artifactId>
         </dependency>
+        <dependency>
+            <groupId>org.springframework.kafka</groupId>
+            <artifactId>spring-kafka-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+
 
         <!-- 消费重试：监听容器在进入死信前做有限次退避重试（版本由 Spring Boot BOM 管理） -->
         <dependency>

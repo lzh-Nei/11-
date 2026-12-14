@@ -1,15 +1,15 @@
 package com.aies.service;
 
-import com.aies.config.RabbitConfig;
+import com.aies.config.KafkaTopicConfig;
 import com.aies.entity.Submission;
 import com.aies.mapper.SubmissionMapper;
 import com.aies.model.EvalMessage;
 import com.aies.model.ParseMessage;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.amqp.rabbit.annotation.RabbitListener;
-import org.springframework.amqp.rabbit.connection.CorrelationData;
-import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.kafka.support.Acknowledgment;
 import org.springframework.stereotype.Component;
 
 import java.io.ByteArrayInputStream;
@@ -48,11 +48,28 @@ public class ParseWorker {
     private final SubmissionMapper submissionMapper;
     private final FileStorage fileStorage;
     private final ParseService parseService;
-    private final RabbitTemplate rabbitTemplate;
+    private final MqCommandPublisher commandPublisher;
     private final MqProcessingGuard processingGuard;
     private final NotificationService notificationService;
 
-    @RabbitListener(queues = RabbitConfig.PARSE_QUEUE, containerFactory = "parseListenerContainerFactory")
+    /**
+     * Kafka 消费入口：手动 ack。业务异常已由 {@link #onMessage} 收敛为 FAILED 并落库，
+     * 正常结束即提交 offset；未捕获的运行时异常不 ack，交给全局 CommonErrorHandler
+     * 重试 2 次后写入 {@code aies.parse.commands.dlt} 死信主题。
+     */
+    @KafkaListener(topics = KafkaTopicConfig.PARSE_TOPIC, groupId = KafkaTopicConfig.PARSE_GROUP,
+            concurrency = "${mq.parse.concurrency:2}")
+    public void onKafkaMessage(ConsumerRecord<String, ParseMessage> record, Acknowledgment ack) {
+        try {
+            onMessage(record.value());
+            ack.acknowledge();
+        } catch (RuntimeException e) {
+            log.warn("解析命令处理失败，交给重试/死信主题: partition={} offset={} err={}",
+                    record.partition(), record.offset(), e.getMessage());
+            throw e;
+        }
+    }
+
     public void onMessage(ParseMessage message) {
         if (message == null || message.submissionId() <= 0) {
             log.warn("解析消息非法，跳过: {}", message);
@@ -146,9 +163,7 @@ public class ParseWorker {
     /** UC-20 触发（W7-C2）：SUCCESS→eval.submit；发送失败仅告警（可重评恢复，不反噬解析状态） */
     private void dispatchEvalMessage(long submissionId) {
         try {
-            rabbitTemplate.convertAndSend(RabbitConfig.EVAL_EXCHANGE,
-                    RabbitConfig.EVAL_ROUTING_KEY, new EvalMessage(submissionId),
-                    new CorrelationData("eval-" + submissionId));
+            commandPublisher.sendEval(new EvalMessage(submissionId));
             log.info("评价消息已投递: submissionId={}", submissionId);
         } catch (Exception e) {
             log.error("评价消息发送失败(留SUCCESS可重评): submissionId={} err={}",

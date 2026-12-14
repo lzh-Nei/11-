@@ -30,22 +30,34 @@ spring:
       pool:
         size: 3
       thread-name-prefix: aies-sched-
-  rabbitmq:
-    # UC-16 解析异步链（W7-C1）：上传PENDING→发MQ→worker置QUEUED→SUCCESS/FAILED
-    host: ${RABBITMQ_HOST:localhost}
-    port: 5672
-    username: ${RABBITMQ_USER:guest}
-    password: ${RABBITMQ_PASSWORD:guest}
-    # 发布确认：correlated 记录 nack，returns 记录不可路由消息
-    publisher-confirm-type: correlated
-    publisher-returns: true
-    template:
-      mandatory: true
+  kafka:
+    # 全部异步链路（解析/评价命令 + 领域事件）统一走 Kafka；bootstrap 由环境变量注入
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      # acks=all + 幂等生产者：不丢消息、不产生重复写入
+      acks: all
+      retries: 3
+      properties:
+        enable.idempotence: true
+        # 写入类型头：消费端据此还原 ParseMessage / EvalMessage / SubmissionEvent
+        spring.json.add.type.headers: true
+    consumer:
+      group-id: ${KAFKA_CONSUMER_GROUP:aies-event-group}
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      auto-offset-reset: earliest
+      # 手动提交：业务处理成功才 ack，失败可重试/进死信主题
+      enable-auto-commit: false
+      properties:
+        spring.json.trusted.packages: com.aies.model
     listener:
-      simple:
-        # 解析失败由 worker 捕获置 FAILED 后正常 ack，不 requeue 死循环
-        default-requeue-rejected: false
-        acknowledge-mode: auto
+      ack-mode: manual_immediate
+      concurrency: 2
+    admin:
+      # 启动时把全部 NewTopic Bean 同步到 broker（KafkaTopicConfig 同时提供初始化 Runner 兜底）
+      auto-create: true
   data:
     redis:
       # 图形验证码、邮箱验证码、令牌与权限缓存均存放于此；本地没有 Redis 时请先启动
@@ -87,23 +99,24 @@ jwt:
   access-token-minutes: 120
   refresh-token-days: 7
 
+aies:
+  kafka:
+    # Kafka 事件总线开关（默认开启；Kafka 已是主链路，事件总线与命令链共用同一 broker）
+    enabled: ${KAFKA_ENABLED:true}
+    topic: ${KAFKA_TOPIC:aies.submission.events}
+    dlt-topic: ${KAFKA_DLT_TOPIC:aies.submission.events.dlt}
+    # Redis 幂等锁有效期（秒）：同一 eventId 在该窗口内只消费一次
+    idempotent-lock-seconds: 300
+
 mq:
-  # 消费者并发参数（RabbitConfig 独立容器工厂读取）
+  # 监听容器并发（@KafkaListener concurrency 读取）；重试与死信由 KafkaTopicConfig 全局统一处理
   parse:
     concurrency: 2
-    max-concurrency: 4
-    prefetch: 1
-    # 瞬时故障（DB/存储抖动）有限次退避重试，仍失败才进死信队列
-    max-attempts: 3
   eval:
     # LLM 慢任务：实际 LLM 并发还受 ai.semaphore.permits=2 限制
     concurrency: 1
-    max-concurrency: 2
-    prefetch: 1
-    # LLM 成本高：只重试1次，避免重复计费
-    max-attempts: 2
   alert:
-    # 死信 >= 阈值即告警；主队列积压 > 阈值即告警（状态变化才输出日志，避免刷屏）
+    # 死信 >= 阈值即告警；主主题 lag > 阈值即告警（状态变化才输出日志，避免刷屏）
     dlq-warn-threshold: 1
     backlog-warn-threshold: 100
     check-ms: 300000

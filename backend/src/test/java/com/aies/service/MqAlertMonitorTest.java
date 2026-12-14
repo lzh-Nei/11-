@@ -1,32 +1,23 @@
 package com.aies.service;
 
-import com.aies.config.RabbitConfig;
+import com.aies.config.KafkaTopicConfig;
+import org.apache.kafka.common.KafkaException;
 import org.junit.jupiter.api.Test;
-import org.springframework.amqp.AmqpException;
-import org.springframework.amqp.core.QueueInformation;
-import org.springframework.amqp.rabbit.core.RabbitAdmin;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-/** MQ 积压/死信告警阈值计算。 */
+/** MQ 积压/死信告警阈值计算（Kafka consumer lag 口径）。 */
 class MqAlertMonitorTest {
 
     @Test
     void evaluateReportsBacklogAndDeadLetters() {
-        RabbitAdmin admin = mock(RabbitAdmin.class);
-        when(admin.getQueueInfo(RabbitConfig.PARSE_QUEUE))
-                .thenReturn(new QueueInformation(RabbitConfig.PARSE_QUEUE, 150, 2));
-        when(admin.getQueueInfo(RabbitConfig.EVAL_QUEUE))
-                .thenReturn(new QueueInformation(RabbitConfig.EVAL_QUEUE, 0, 1));
-        when(admin.getQueueInfo(RabbitConfig.PARSE_DLQ))
-                .thenReturn(new QueueInformation(RabbitConfig.PARSE_DLQ, 2, 0));
-        when(admin.getQueueInfo(RabbitConfig.EVAL_DLQ))
-                .thenReturn(new QueueInformation(RabbitConfig.EVAL_DLQ, 0, 0));
-
-        MqAlertMonitor.AlertState state = new MqAlertMonitor(admin, 1, 100).evaluate();
+        KafkaQueueMetrics metrics = metricsWith(150, 0, 2, 0);
+        MqAlertMonitor.AlertState state = new MqAlertMonitor(metrics, 1, 100).evaluate();
 
         assertThat(state.alert()).isTrue();
         assertThat(state.level()).isEqualTo("ERROR");
@@ -36,17 +27,8 @@ class MqAlertMonitorTest {
 
     @Test
     void evaluateQuietWhenBelowThresholds() {
-        RabbitAdmin admin = mock(RabbitAdmin.class);
-        when(admin.getQueueInfo(RabbitConfig.PARSE_QUEUE))
-                .thenReturn(new QueueInformation(RabbitConfig.PARSE_QUEUE, 50, 2));
-        when(admin.getQueueInfo(RabbitConfig.EVAL_QUEUE))
-                .thenReturn(new QueueInformation(RabbitConfig.EVAL_QUEUE, 0, 1));
-        when(admin.getQueueInfo(RabbitConfig.PARSE_DLQ))
-                .thenReturn(new QueueInformation(RabbitConfig.PARSE_DLQ, 0, 0));
-        when(admin.getQueueInfo(RabbitConfig.EVAL_DLQ))
-                .thenReturn(new QueueInformation(RabbitConfig.EVAL_DLQ, 0, 0));
-
-        MqAlertMonitor.AlertState state = new MqAlertMonitor(admin, 1, 100).evaluate();
+        KafkaQueueMetrics metrics = metricsWith(50, 0, 0, 0);
+        MqAlertMonitor.AlertState state = new MqAlertMonitor(metrics, 1, 100).evaluate();
 
         assertThat(state.alert()).isFalse();
         assertThat(state.level()).isEqualTo("OK");
@@ -56,13 +38,27 @@ class MqAlertMonitorTest {
 
     @Test
     void evaluateDegradesWhenBrokerUnavailable() {
-        RabbitAdmin admin = mock(RabbitAdmin.class);
-        when(admin.getQueueInfo(anyString())).thenThrow(new AmqpException("broker down"));
+        KafkaQueueMetrics metrics = mock(KafkaQueueMetrics.class);
+        when(metrics.snapshot(anyString(), anyString(), anyBoolean()))
+                .thenThrow(new KafkaException("broker down"));
 
-        MqAlertMonitor.AlertState state = new MqAlertMonitor(admin, 1, 100).evaluate();
+        MqAlertMonitor.AlertState state = new MqAlertMonitor(metrics, 1, 100).evaluate();
 
         assertThat(state.alert()).isTrue();
         assertThat(state.level()).isEqualTo("ERROR");
         assertThat(state.messages().get(0)).contains("读取失败").contains("broker down");
+    }
+
+    private KafkaQueueMetrics metricsWith(int parse, int eval, int parseDlt, int evalDlt) {
+        KafkaQueueMetrics metrics = mock(KafkaQueueMetrics.class);
+        when(metrics.snapshot(eq(KafkaTopicConfig.PARSE_TOPIC), anyString(), eq(false)))
+                .thenReturn(new KafkaQueueMetrics.Snapshot(true, parse, 2, null));
+        when(metrics.snapshot(eq(KafkaTopicConfig.EVAL_TOPIC), anyString(), eq(false)))
+                .thenReturn(new KafkaQueueMetrics.Snapshot(true, eval, 1, null));
+        when(metrics.snapshot(eq(KafkaTopicConfig.PARSE_DLT_TOPIC), anyString(), eq(true)))
+                .thenReturn(new KafkaQueueMetrics.Snapshot(true, parseDlt, 0, null));
+        when(metrics.snapshot(eq(KafkaTopicConfig.EVAL_DLT_TOPIC), anyString(), eq(true)))
+                .thenReturn(new KafkaQueueMetrics.Snapshot(true, evalDlt, 0, null));
+        return metrics;
     }
 }

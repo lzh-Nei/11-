@@ -19,8 +19,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.springframework.amqp.rabbit.connection.CorrelationData;
-import org.springframework.amqp.rabbit.core.RabbitTemplate;
 
 import java.math.BigDecimal;
 import java.util.LinkedHashMap;
@@ -39,7 +37,7 @@ import static org.mockito.Mockito.when;
 /**
  * EvaluationCommandService 单测（03-03 §七 E-02/E-03/E-06：UC-22复核链全分支 +
  * UC-23重评版本语义 + UC-24旁路 + IDOR同形 + 乐观锁冲突；MQ发送在无事务同步上下文
- * 中直连（单测无TransactionSynchronization）→convertAndSend可直证）。
+ * 中直连（单测无TransactionSynchronization）→sendEval可直证）。
  */
 class EvaluationCommandServiceTest {
 
@@ -49,7 +47,7 @@ class EvaluationCommandServiceTest {
     private TaskMapper taskMapper;
     private TaskService taskService;
     private AdminAuditService auditService;
-    private RabbitTemplate rabbitTemplate;
+    private MqCommandPublisher commandPublisher;
     private EvaluationCommandService service;
 
     @BeforeEach
@@ -61,11 +59,11 @@ class EvaluationCommandServiceTest {
         taskMapper = mock(TaskMapper.class);
         taskService = mock(TaskService.class);
         auditService = mock(AdminAuditService.class);
-        rabbitTemplate = mock(RabbitTemplate.class);
+        commandPublisher = mock(MqCommandPublisher.class);
         service = new EvaluationCommandService(evaluationResultMapper, evaluationHistoryMapper,
                 mock(EvaluationAppealMapper.class), submissionMapper, taskMapper, taskService,
                 mock(com.aies.mapper.UserMapper.class),
-                auditService, rabbitTemplate, new ObjectMapper(),
+                auditService, commandPublisher, new ObjectMapper(),
                 mock(org.springframework.context.ApplicationEventPublisher.class),
                 mock(com.aies.realtime.RealtimeNotifier.class));
     }
@@ -336,8 +334,7 @@ class EvaluationCommandServiceTest {
         verify(evaluationResultMapper).updateById(captor.capture());
         assertThat(captor.getValue().getStatus()).isEqualTo("PENDING");
         assertThat(captor.getValue().getCurrentVersionNo()).isEqualTo(3);
-        verify(rabbitTemplate).convertAndSend(eq("aies.eval.exchange"), eq("eval.submit"),
-                any(EvalMessage.class), any(CorrelationData.class));
+        verify(commandPublisher).sendEval(any(EvalMessage.class));
         verify(auditService).record(any(LoginPrincipal.class), eq("evaluation"),
                 eq("RE_EVALUATE"), eq("evaluation:7"), any());
     }
@@ -354,8 +351,7 @@ class EvaluationCommandServiceTest {
         verify(evaluationResultMapper).updateById(captor.capture());
         assertThat(captor.getValue().getStatus()).isEqualTo("PENDING");
         assertThat(captor.getValue().getCurrentVersionNo()).isEqualTo(1);
-        verify(rabbitTemplate).convertAndSend(eq("aies.eval.exchange"), eq("eval.submit"),
-                any(EvalMessage.class), any(CorrelationData.class));
+        verify(commandPublisher).sendEval(any(EvalMessage.class));
     }
 
     /** 重评状态前置违规：AI_DONE→30000（仅REVIEWED/FAILED可重评） */
@@ -367,8 +363,7 @@ class EvaluationCommandServiceTest {
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getCode())
                 .isEqualTo(30000);
-        verify(rabbitTemplate, never()).convertAndSend(any(String.class), any(String.class),
-                any(Object.class), any(CorrelationData.class));
+        verify(commandPublisher, never()).sendEval(any(EvalMessage.class));
     }
 
     /** 重评前置：解析未SUCCESS→30000（管道无文本可用） */
