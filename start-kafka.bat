@@ -2,7 +2,10 @@
 setlocal enabledelayedexpansion
 echo === AIES Kafka (KRaft single node) ===
 set "KAFKA_HOME=C:\aies-runtime\kafka\kafka_2.13-3.7.2"
-set "JAVA_EXE=C:\Program Files\Java\jdk-17.0.4.1\bin\java.exe"
+rem 优先用 JDK17 的标准安装路径，没有则回退到 JAVA_HOME（Kafka 3.7.2 同样支持 JDK 21）
+set "JAVA_HOME_LOCAL=C:\Program Files\Java\jdk-17.0.4.1"
+if not exist "%JAVA_HOME_LOCAL%\bin\java.exe" set "JAVA_HOME_LOCAL=%JAVA_HOME%"
+set "JAVA_EXE=%JAVA_HOME_LOCAL%\bin\java.exe"
 rem Kafka 3.7.2 Windows bat joins 119 jars into one CLASSPATH and hits "input line too long".
 rem Java wildcard classpath avoids that: -cp "%KAFKA_HOME%\libs\*"
 set "CP=%KAFKA_HOME%\libs\*"
