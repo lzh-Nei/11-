@@ -117,20 +117,26 @@ public class SearchIndexSyncService implements ApplicationRunner {
     @Scheduled(fixedDelayString = "${search.sync-ms:30000}",
             initialDelayString = "${search.sync-ms:30000}")
     public void incrementalSync() {
+        // 水位还是初始值（EPOCH），说明全量重建还没成功，先重试重建
         if (watermark.equals(Instant.EPOCH)) {
             reindexAll();
             return;
         }
+        // 正在全量重建中，跳过本轮，避免并发写
         if (reindexing.get()) {
             return;
         }
         Instant cycleStart = Instant.now();
+        // 回看窗口：往前多取一点时间，覆盖"事务提交时间"和"上次轮询时间"之间的缝隙，防漏数据
         Instant since = watermark.minusSeconds(Math.max(properties.getOverlapSeconds(), 0));
         try {
+            // 四类实体各做一次增量同步
             for (EntitySpec entity : ENTITIES) {
                 syncChanged(entity.incSql(), since, entity.mapper());
             }
+            // 同步完再清一遍已删除的行
             removeDeleted();
+            // 把水位推进到本轮开始时间
             watermark = cycleStart;
         } catch (Exception ex) {
             log.warn("ES 增量同步失败: {}", ex.getMessage());
@@ -139,19 +145,25 @@ public class SearchIndexSyncService implements ApplicationRunner {
 
     /** 全量重建索引并刷新增量水位与已知文档集合；失败留待下一轮轮询重试 */
     private void reindexAll() {
+        // 原子标记：防止并发触发多次全量重建
         if (!reindexing.compareAndSet(false, true)) {
             return;
         }
         long start = System.nanoTime();
         Instant startedAt = Instant.now();
         try {
+            // 第 1 步：从数据库一次性查出四类全部数据
             List<SearchDocument> documents = loadAllDocuments();
+            // 第 2 步：清空旧索引（保留 mapping），避免残留已删除的文档
             gateway.deleteAll();
+            // 第 3 步：分批写入 ES
             bulkAll(documents);
+            // 记录索引里"已知有哪些文档"，供后续删除清理时对比
             knownIds.clear();
             for (SearchDocument document : documents) {
                 knownIds.add(document.getUid());
             }
+            // 把水位设到重建开始时刻，之后只增量同步这之后的变更
             watermark = startedAt;
             log.info("ES 全量重建索引完成 docs={} tookMs={}", documents.size(),
                     (System.nanoTime() - start) / 1_000_000);
@@ -164,6 +176,7 @@ public class SearchIndexSyncService implements ApplicationRunner {
 
     // ------------------------------------------------------------------ 增量同步
 
+    /** 单类实体增量同步：查出变更行 → 记入已知集合 → 批量写 ES */
     private void syncChanged(String sql, Instant since, RowMapper<SearchDocument> mapper)
             throws IOException {
         List<SearchDocument> documents = jdbc.query(sql, mapper, Timestamp.from(since));
@@ -185,10 +198,12 @@ public class SearchIndexSyncService implements ApplicationRunner {
 
     /** 对比库内现存主键与索引已知集合，移除已删除行的文档 */
     private void removeDeleted() throws IOException {
+        // 一次 UNION 查出数据库里当前所有现存主键（type:id）
         Set<String> current = new HashSet<>();
         jdbc.query(ALL_IDS_SQL, rs -> {
             current.add(rs.getString("entity_type") + ":" + rs.getLong("id"));
         });
+        // 索引里"有"但数据库"没有"的，就是已被删除的行，从 ES 删掉
         for (String uid : new ArrayList<>(knownIds)) {
             if (!current.contains(uid)) {
                 gateway.delete(uid);

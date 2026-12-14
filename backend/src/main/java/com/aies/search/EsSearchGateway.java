@@ -36,9 +36,13 @@ public class EsSearchGateway {
                         .index(indexName())
                         .query(query)
                         .size(size)
+                        // 统计命中总数（供前端显示"共 N 条"）
                         .trackTotalHits(t -> t.enabled(true))
+                        // 第一排序：相关性分数从高到低
                         .sort(so -> so.field(f -> f.field("_score").order(SortOrder.Desc)))
+                        // 第二排序：分数相同时按 entityId 兜底，保证排序稳定（游标分页必须稳定）
                         .sort(so -> so.field(f -> f.field("entityId").order(SortOrder.Desc)))
+                        // 游标：从"上一页最后一条"之后继续取（空列表表示第一页）
                         .searchAfter(searchAfter),
                 SearchDocument.class);
     }
@@ -48,6 +52,7 @@ public class EsSearchGateway {
         client.delete(d -> d.index(indexName()).id(uid));
     }
 
+    /** 批量写入：把一批文档一次发给 ES。uid（type:id）作为文档 _id，重复写入即覆盖更新 */
     public void bulk(List<SearchDocument> documents) throws IOException {
         if (documents.isEmpty()) {
             return;
@@ -57,7 +62,7 @@ public class EsSearchGateway {
         for (SearchDocument document : documents) {
             bulk.operations(op -> op.index(idx -> idx
                     .index(indexName())
-                    .id(document.getUid())
+                    .id(document.getUid())   // 固定 _id，同一文档反复同步是"覆盖"而不是"新增"
                     .document(document)));
         }
         client.bulk(bulk.build());
@@ -70,7 +75,7 @@ public class EsSearchGateway {
                 .query(q -> q.matchAll(m -> m)));
     }
 
-    /** 懒建索引：已存在同样视为就绪 */
+    /** 懒建索引：首次访问时才创建，已存在同样视为就绪（双重检查避免并发重复建） */
     private void ensureIndex() throws IOException {
         if (indexReady) {
             return;
@@ -83,17 +88,22 @@ public class EsSearchGateway {
             if (!exists) {
                 client.indices().create(c -> c
                         .index(indexName())
+                        // 自定义 ngram 分词：中文没有空格，把词切成连续 2~3 字片段，
+                        // 实现"子串命中"——搜"智能"也能命中"人工智能"
                         .settings(s -> s.analysis(a -> a
                                 .tokenizer("ngram_tokenizer",
                                         t -> t.definition(d -> d.ngram(n -> n.minGram(2).maxGram(3))))
                                 .analyzer("ngram_analyzer",
                                         an -> an.custom(cu -> cu.tokenizer("ngram_tokenizer")))))
                         .mappings(m -> m
+                                // keyword：精确匹配（类型、id、链接、状态）
                                 .properties("entityType", p -> p.keyword(k -> k))
                                 .properties("entityId", p -> p.keyword(k -> k))
+                                // text + ngram：全文检索（标题、正文）
                                 .properties("title", p -> p.text(t -> t.analyzer("ngram_analyzer")))
                                 .properties("content", p -> p.text(t -> t.analyzer("ngram_analyzer")))
                                 .properties("url", p -> p.keyword(k -> k))
+                                // long：数值字段，用于权限过滤（归属教师/班级/学生）
                                 .properties("ownerId", p -> p.long_(l -> l))
                                 .properties("classId", p -> p.long_(l -> l))
                                 .properties("studentId", p -> p.long_(l -> l))

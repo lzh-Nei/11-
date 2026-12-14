@@ -70,41 +70,56 @@ public class EsSearchService implements SearchService {
 
     private Query buildQuery(String keyword, String type) {
         BoolQuery.Builder bool = new BoolQuery.Builder();
+        // must：关键词打分，命中结果按相关性排序（title 权重 3 倍）
         bool.must(m -> m.multiMatch(mm -> mm.query(keyword).fields("title^3", "content")));
         String normalizedType = normalizeType(type);
         if (!TYPE_ALL.equals(normalizedType)) {
+            // filter：类型硬过滤，只做"是/否"判断，不参与打分
             bool.filter(f -> f.term(t -> t.field("entityType").value(normalizedType)));
         }
+        // 最后把权限条件也挂进查询（见 addVisibilityFilter）
         addVisibilityFilter(bool);
         return bool.build()._toQuery();
     }
 
-    /** 可见性过滤。user 类型仅 ADMIN 可见：教师/学生都不返回 user 文档。 */
+    /**
+     * 可见性过滤：把「谁能看什么」翻译成查询条件，下沉到 ES 里过滤，
+     * 而不是查出全部再在内存里挑（那样会分页错乱、还可能越权）。
+     */
     private void addVisibilityFilter(BoolQuery.Builder bool) {
+        // ① 从登录态拿当前用户 + 角色
         LoginPrincipal principal = PrincipalUtils.current();
         String role = principal.role();
+        // ② 管理员：不加任何限制，全量可见
         if (RoleCodes.ADMIN.equals(role)) {
             return;
         }
+        // ③ 非管理员都看不到"用户"这类文档
         bool.mustNot(mn -> mn.term(t -> t.field("entityType").value("user")));
+        // ④ 教师：只看自己创建的（ownerId = 自己）
         if (RoleCodes.TEACHER.equals(role)) {
             bool.filter(f -> f.term(t -> t.field("ownerId").value(principal.userId())));
             return;
         }
+        // ⑤ 学生：先查自己属于哪个班
         Long classId = studentClassId(principal.userId());
+        // 下面两个 should 满足任意一个即可（minimumShouldMatch=1，即"并集"）
         bool.filter(f -> f.bool(fb -> fb
                 .minimumShouldMatch("1")
+                // 分支A：本班已发布的任务（task + PUBLISHED + 本班 classId）
                 .should(s -> s.bool(sb -> sb
                         .must(m -> m.term(t -> t.field("entityType").value("task")))
                         .must(m -> m.term(t -> t.field("status").value("PUBLISHED")))
                         .must(m -> m.term(t -> t.field("classId")
                                 .value(classId == null ? -1L : classId)))))
+                // 分支B：本人提交 / 本人评价（studentId = 自己）
                 .should(s -> s.bool(sb -> sb
                         .must(m -> m.term(t -> t.field("studentId").value(principal.userId())))
                         .must(m -> m.terms(tt -> tt.field("entityType").terms(tv -> tv.value(List.of(
                                 FieldValue.of("submission"), FieldValue.of("evaluation"))))))))));
     }
 
+    /** 查学生所属班级；查不到（如未分班）返回 null，由调用方用 -1 兜底，避免影响搜索 */
     private Long studentClassId(long userId) {
         try {
             Number value = jdbc.queryForObject("SELECT class_id FROM sys_user WHERE id = ?",
@@ -123,10 +138,12 @@ public class EsSearchService implements SearchService {
         long total = response.hits().total() == null ? 0L : response.hits().total().value();
         List<SearchHit> records = new ArrayList<>();
         String nextCursor = null;
+        // 只取前 limit 条作为本页结果（多取的那 1 条只用来判断下一页）
         int take = Math.min(hits.size(), limit);
         for (int i = 0; i < take; i += 1) {
             records.add(fromHit(hits.get(i), keyword));
         }
+        // 返回数量 > limit，说明还有下一页，用最后一页的排序值生成游标
         if (hits.size() > limit && take > 0) {
             List<FieldValue> sortValues = hits.get(take - 1).sort();
             if (sortValues != null && !sortValues.isEmpty()) {
