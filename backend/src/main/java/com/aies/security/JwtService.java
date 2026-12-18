@@ -66,7 +66,14 @@ public class JwtService {
         this.signKey = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
     }
 
-    /** 登录成功后的双 Token 对（role 随签发一并返回，避免刷新链路二次查库） */
+    /**
+     * 登录成功后的双 Token 对（role 随签发一并返回，避免刷新链路二次查库）
+     *
+     * @param userId 用户主键
+     * @param role 角色代码
+     * @param accessToken 访问令牌
+     * @param refreshToken 刷新令牌
+     */
     public record TokenPair(long userId, String role, String accessToken, String refreshToken) {
     }
 

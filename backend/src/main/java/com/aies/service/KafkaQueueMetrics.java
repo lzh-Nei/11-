@@ -106,7 +106,14 @@ public class KafkaQueueMetrics {
         return (int) Math.min(value, Integer.MAX_VALUE);
     }
 
-    /** 主题水位快照：available=false 时 error 说明原因 */
+    /**
+     * 主题水位快照：available=false 时 error 说明原因
+     *
+     * @param available 队列指标是否可用
+     * @param pending 积压消息数
+     * @param consumers 消费者数量
+     * @param error 获取指标失败的原因
+     */
     public record Snapshot(boolean available, Integer pending, Integer consumers, String error) {
     }
 }

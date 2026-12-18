@@ -9,7 +9,7 @@ import com.aies.dto.EvaluationVO;
 import com.aies.dto.EvaluationAppealRequest;
 import com.aies.dto.RejectAppealRequest;
 import com.aies.dto.ReviewEvaluationRequest;
-import com.aies.security.LoginPrincipal;
+import com.aies.security.PrincipalUtils;
 import com.aies.service.EvaluationAppealService;
 import com.aies.service.EvaluationCommandService;
 import com.aies.service.EvaluationQueryService;
@@ -19,7 +19,6 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -50,7 +49,7 @@ public class EvaluationController {
     @PreAuthorize("hasAuthority('" + PermissionConstants.EVALUATION_VIEW + "')")
     @GetMapping("/{id}")
     public Result<EvaluationVO> detail(@PathVariable long id) {
-        return Result.success(evaluationQueryService.getById(id, currentPrincipal()));
+        return Result.success(evaluationQueryService.getById(id, PrincipalUtils.current()));
     }
 
     /** E-02 教师复核改分（UC-22：AI_DONE→REVIEWED，理由≥10字，乐观锁防并发） */
@@ -58,14 +57,14 @@ public class EvaluationController {
     @PutMapping("/{id}/review")
     public Result<EvaluationVO> review(@PathVariable long id,
                                        @Valid @RequestBody ReviewEvaluationRequest request) {
-        return Result.success(evaluationCommandService.review(id, request, currentPrincipal()));
+        return Result.success(evaluationCommandService.review(id, request, PrincipalUtils.current()));
     }
 
     /** E-03 触发重评（UC-23：REVIEWED/FAILED→PENDING→MQ重走管道，RE_EVALUATE版本+审计） */
     @PreAuthorize("hasAuthority('" + PermissionConstants.EVALUATION_RE_EVALUATE + "')")
     @PostMapping("/{id}/re-evaluate")
     public Result<Void> reEvaluate(@PathVariable long id) {
-        evaluationCommandService.reEvaluate(id, currentPrincipal());
+        evaluationCommandService.reEvaluate(id, PrincipalUtils.current());
         return Result.success(null);
     }
 
@@ -75,7 +74,7 @@ public class EvaluationController {
     public Result<EvaluationHistoryPageVO> history(@PathVariable long id,
                                                    @RequestParam(required = false) String cursor,
                                                    @RequestParam(required = false) Integer limit) {
-        return Result.success(evaluationQueryService.getHistoryPage(id, cursor, limit, currentPrincipal()));
+        return Result.success(evaluationQueryService.getHistoryPage(id, cursor, limit, PrincipalUtils.current()));
     }
 
     /** E-05 单版本完整快照（UC-25：metric_scores/评语/理由；学生裁剪trace_id） */
@@ -83,7 +82,7 @@ public class EvaluationController {
     @GetMapping("/{id}/history/{versionNo}")
     public Result<EvaluationHistoryVO> historyVersion(@PathVariable long id,
                                                       @PathVariable int versionNo) {
-        return Result.success(evaluationQueryService.getVersion(id, versionNo, currentPrincipal()));
+        return Result.success(evaluationQueryService.getVersion(id, versionNo, PrincipalUtils.current()));
     }
 
     /** E-06 手动评分旁路（UC-24：FAILED直接打分，复用复核链source=TEACHER_REVIEW） */
@@ -91,7 +90,7 @@ public class EvaluationController {
     @PutMapping("/{id}/manual")
     public Result<EvaluationVO> manualScore(@PathVariable long id,
                                             @Valid @RequestBody ReviewEvaluationRequest request) {
-        return Result.success(evaluationCommandService.manualScore(id, request, currentPrincipal()));
+        return Result.success(evaluationCommandService.manualScore(id, request, PrincipalUtils.current()));
     }
 
     /** 学生对已复核评价发起申诉：随机改派其他教师复评。 */
@@ -100,7 +99,7 @@ public class EvaluationController {
     public Result<EvaluationAppealService.AppealResult> appeal(
             @PathVariable long id,
             @Valid @RequestBody EvaluationAppealRequest request) {
-        return Result.success(evaluationAppealService.appeal(id, request.getReason(), currentPrincipal()));
+        return Result.success(evaluationAppealService.appeal(id, request.getReason(), PrincipalUtils.current()));
     }
 
     /** 学生本人申诉列表 */
@@ -110,7 +109,7 @@ public class EvaluationController {
             @RequestParam(defaultValue = "1") @Min(value = 1, message = "页码最小为1") long page,
             @RequestParam(defaultValue = "10") @Min(value = 1, message = "每页条数最小为1")
             @Max(value = 100, message = "每页条数最大为100") long size) {
-        return Result.success(evaluationAppealService.mine(currentPrincipal().userId(), page, size));
+        return Result.success(evaluationAppealService.mine(PrincipalUtils.current().userId(), page, size));
     }
 
     /** 教师被指派的申诉列表 */
@@ -121,7 +120,7 @@ public class EvaluationController {
             @RequestParam(defaultValue = "10") @Min(value = 1, message = "每页条数最小为1")
             @Max(value = 100, message = "每页条数最大为100") long size) {
         return Result.success(evaluationAppealService.assigned(
-                currentPrincipal().userId(), page, size));
+                PrincipalUtils.current().userId(), page, size));
     }
 
     /** 申诉详情（学生本人/被指派教师/管理员） */
@@ -129,14 +128,14 @@ public class EvaluationController {
             + PermissionConstants.EVALUATION_REVIEW + "')")
     @GetMapping("/appeals/{id}")
     public Result<AppealVO> appealDetail(@PathVariable long id) {
-        return Result.success(evaluationAppealService.detail(id, currentPrincipal()));
+        return Result.success(evaluationAppealService.detail(id, PrincipalUtils.current()));
     }
 
     /** 学生撤回申诉（仅 PENDING） */
     @PreAuthorize("hasAuthority('" + PermissionConstants.SUBMISSION_UPLOAD + "')")
     @PostMapping("/appeals/{id}/withdraw")
     public Result<Void> withdrawAppeal(@PathVariable long id) {
-        evaluationAppealService.withdraw(id, currentPrincipal());
+        evaluationAppealService.withdraw(id, PrincipalUtils.current());
         return Result.success(null);
     }
 
@@ -145,16 +144,8 @@ public class EvaluationController {
     @PostMapping("/appeals/{id}/reject")
     public Result<Void> rejectAppeal(@PathVariable long id,
                                      @Valid @RequestBody RejectAppealRequest request) {
-        evaluationAppealService.reject(id, request.getReason(), currentPrincipal());
+        evaluationAppealService.reject(id, request.getReason(), PrincipalUtils.current());
         return Result.success(null);
     }
 
-    /** 当前主体（JWT过滤器装配；未登录时此路径不可达） */
-    private LoginPrincipal currentPrincipal() {
-        var auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth == null || !(auth.getPrincipal() instanceof LoginPrincipal principal)) {
-            throw new com.aies.common.BusinessException(com.aies.common.ErrorCode.UNAUTHORIZED);
-        }
-        return principal;
-    }
 }

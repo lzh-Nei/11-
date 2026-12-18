@@ -2,6 +2,7 @@ package com.aies.controller;
 
 import com.aies.common.PermissionConstants;
 import com.aies.common.Result;
+import com.aies.security.PrincipalUtils;
 import com.aies.dto.CaptchaResponse;
 import com.aies.dto.EmailCodeSendRequest;
 import com.aies.dto.EmailCodeSendResponse;
@@ -20,7 +21,6 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -43,14 +43,14 @@ public class AuthController {
     /** A-04 获取图形验证码：返回 captchaId 与 Base64 图片（限流20/min/IP） */
     @GetMapping("/captcha")
     public Result<CaptchaResponse> captcha(HttpServletRequest request) {
-        return Result.success(captchaService.generate(clientIp(request)));
+        return Result.success(captchaService.generate(PrincipalUtils.clientIp(request)));
     }
 
     /** A-01 账号密码登录（带一次性图形验证码；限流10/min/IP） */
     @PostMapping("/login")
     public Result<LoginResponse> login(@Valid @RequestBody LoginRequest request,
                                        HttpServletRequest httpRequest) {
-        return Result.success(authService.login(request, clientIp(httpRequest)));
+        return Result.success(authService.login(request, PrincipalUtils.clientIp(httpRequest)));
     }
 
     /** A-03 刷新令牌：RT旋转，旧RT即废（无效→40101） */
@@ -63,28 +63,29 @@ public class AuthController {
     @PostMapping("/email-code")
     public Result<EmailCodeSendResponse> emailCode(@Valid @RequestBody EmailCodeSendRequest request,
                                                    HttpServletRequest httpRequest) {
-        return Result.success(authService.sendEmailCode(request, clientIp(httpRequest)));
+        return Result.success(authService.sendEmailCode(request,
+                PrincipalUtils.clientIp(httpRequest)));
     }
 
     /** A-07 邮箱验证码登录（UC-42）：签发AT/RT同A-01；码无效→30009 */
     @PostMapping("/login/email")
     public Result<LoginResponse> loginByEmail(@Valid @RequestBody EmailLoginRequest request,
                                               HttpServletRequest httpRequest) {
-        return Result.success(authService.loginByEmail(request, clientIp(httpRequest)));
+        return Result.success(authService.loginByEmail(request, PrincipalUtils.clientIp(httpRequest)));
     }
 
     /** A-08 注册（UC-43）：学号重复→30012、班级码无效→30011、弱密码→30013 */
     @PostMapping("/register")
     public Result<UserVO> register(@Valid @RequestBody RegisterRequest request,
                                    HttpServletRequest httpRequest) {
-        return Result.success(authService.register(request, clientIp(httpRequest)));
+        return Result.success(authService.register(request, PrincipalUtils.clientIp(httpRequest)));
     }
 
     /** A-09 忘记密码（UC-44）：S-13 统一文案防枚举——无论命中与否 code=0+同形响应 */
     @PostMapping("/password/forgot")
     public Result<Void> forgotPassword(@Valid @RequestBody ForgotPasswordRequest request,
                                        HttpServletRequest httpRequest) {
-        authService.forgotPassword(request, clientIp(httpRequest));
+        authService.forgotPassword(request, PrincipalUtils.clientIp(httpRequest));
         Result<Void> result = Result.success();
         result.setMessage(AuthService.FORGOT_UNIFORM_MSG);
         return result;
@@ -101,7 +102,7 @@ public class AuthController {
     @PreAuthorize("hasAuthority('" + PermissionConstants.AUTH_LOGOUT + "')")
     @PostMapping("/logout")
     public ResponseEntity<Void> logout() {
-        authService.logout(currentPrincipal());
+        authService.logout(PrincipalUtils.current());
         return ResponseEntity.noContent().build();
     }
 
@@ -110,23 +111,5 @@ public class AuthController {
     @GetMapping("/me")
     public Result<UserVO> me() {
         return Result.success(authService.currentUser());
-    }
-
-    /** 登出/详情接口的当前主体（JWT过滤器装配；未登录时此路径不可达） */
-    private com.aies.security.LoginPrincipal currentPrincipal() {
-        var auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth == null || !(auth.getPrincipal() instanceof com.aies.security.LoginPrincipal p)) {
-            throw new com.aies.common.BusinessException(com.aies.common.ErrorCode.UNAUTHORIZED);
-        }
-        return p;
-    }
-
-    /** 客户端IP：优先取网关X-Forwarded-For首段，回退remoteAddr */
-    private String clientIp(HttpServletRequest request) {
-        String xff = request.getHeader("X-Forwarded-For");
-        if (xff != null && !xff.isBlank()) {
-            return xff.split(",")[0].trim();
-        }
-        return request.getRemoteAddr();
     }
 }

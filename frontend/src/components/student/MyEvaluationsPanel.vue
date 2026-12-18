@@ -67,8 +67,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { submissionApi, type SubmissionMine } from '@/api/submission'
-import { taskApi } from '@/api/task'
+import type { SubmissionMine } from '@/api/submission'
+import { loadStudentHistory } from '@/api/studentHistory'
 import { apiErrorMessage } from '@/utils/error'
 import { formatDateTime } from '@/utils/format'
 import AppSkeleton from '@/components/ui/AppSkeleton.vue'
@@ -103,12 +103,9 @@ async function load() {
   loading.value = true
   error.value = null
   try {
-    const [submissions, tasks] = await Promise.all([
-      submissionApi.mine(1, 100),
-      taskApi.list(1, 100)
-    ])
-    taskNames.value = Object.fromEntries(tasks.records.map((task) => [task.id, task.title]))
-    rows.value = submissions.records
+    const history = await loadStudentHistory()
+    taskNames.value = history.taskNames
+    rows.value = history.submissions
       .filter((row) => row.evaluationId != null)
       .sort((a, b) => new Date(b.createTime).getTime() - new Date(a.createTime).getTime())
   } catch (e) {

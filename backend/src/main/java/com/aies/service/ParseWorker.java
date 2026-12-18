@@ -83,50 +83,7 @@ public class ParseWorker {
             return;
         }
         try {
-            Submission submission = submissionMapper.selectById(id);
-            if (submission == null) {
-                // 事务提交早于消息可见的极小窗口/脏消息：留 PENDING 可重放，跳过不 ack 失败
-                log.warn("解析消息对应提交不存在，跳过: submissionId={}", id);
-                return;
-            }
-            if (STATUS_SUCCESS.equals(submission.getParseStatus())) {
-                log.info("重复投递跳过（已SUCCESS）: submissionId={}", id);
-                return;
-            }
-            if (STATUS_FAILED.equals(submission.getParseStatus())
-                    && Integer.valueOf(1).equals(submission.getCanceled())) {
-                log.info("重复投递跳过（已失败并取消）: submissionId={}", id);
-                return;
-            }
-
-            submission.setParseStatus(STATUS_QUEUED);
-            submissionMapper.updateById(submission);
-            log.info("解析开始(QUEUED): submissionId={} file={}", id, submission.getFileName());
-
-            try {
-                String text = extractText(submission);
-                String textKey = PARSED_PREFIX + UUID.randomUUID().toString().replace("-", "") + ".txt";
-                byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
-                fileStorage.store(textKey, new ByteArrayInputStream(bytes), bytes.length);
-
-                submission.setParsedTextKey(textKey);
-                submission.setParseStatus(STATUS_SUCCESS);
-                submissionMapper.updateById(submission);
-                log.info("解析SUCCESS: submissionId={} textKey={} chars={}", id, textKey, text.length());
-                // UC-20（W7-C2）：解析完成→评价链触发（MQ内部链路）；失败留SUCCESS可恢复
-                dispatchEvalMessage(id);
-            } catch (Exception e) {
-                submission.setParsedTextKey(null);
-                submission.setParseStatus(STATUS_FAILED);
-                // 文件无法解析视为本次提交无效：软取消并退出所有列表，保留原件用于审计
-                submission.setCanceled(1);
-                submission.setCancelTime(LocalDateTime.now());
-                submissionMapper.updateById(submission);
-                notifyStudent(submission, e);
-                // 前端 UC-16 E4 口径：30002 提示转标准 PDF 重传（评价队列不进入）
-                log.warn("解析FAILED并已取消提交(UC-16 E4→30002): submissionId={} type={} err={}",
-                        id, submission.getFileType(), e.getMessage());
-            }
+            parseSubmission(id);
         } finally {
             processingGuard.unlock(lockKey, token);
         }
@@ -140,15 +97,21 @@ public class ParseWorker {
         String reason = error.getMessage() != null && error.getMessage().contains("暂不支持")
                 ? error.getMessage()
                 : "文件可能已加密、损坏或为扫描图片";
+        if (ScreenshotOcr.supports(submission.getFileType())) {
+            reason = "截图文字识别失败，请确认文字清晰或联系管理员检查 OCR 服务";
+        }
         notificationService.notify(submission.getStudentId(), "SUBMISSION", "本次提交未成功",
                 "文件「" + submission.getFileName() + "」无法解析：" + reason
-                        + "。本次提交已自动取消，请重新上传 docx 或可复制文本的 PDF。",
+                        + "。本次提交已自动取消，请重新上传清晰截图、DOCX 或可复制文本的 PDF。",
                 "/tasks");
     }
 
-    /** 显式分派：仅 pdf/docx 进入提取；其他类型（含历史图片行）明确失败而非误走 docx 分支 */
+    /** 显式分派：按文件类型分派文档解析或截图文字识别 */
     private String extractText(Submission submission) throws Exception {
         try (InputStream in = fileStorage.openStream(submission.getFileKey())) {
+            if (ScreenshotOcr.supports(submission.getFileType())) {
+                return parseService.extractScreenshot(in, submission.getFileType());
+            }
             if ("pdf".equals(submission.getFileType())) {
                 return parseService.extractPdf(in);
             }
@@ -168,6 +131,53 @@ public class ParseWorker {
         } catch (Exception e) {
             log.error("评价消息发送失败(留SUCCESS可重评): submissionId={} err={}",
                     submissionId, e.getMessage());
+        }
+    }
+
+    private void parseSubmission(long id) {
+        Submission submission = submissionMapper.selectById(id);
+        if (submission == null) {
+            // 事务提交早于消息可见的极小窗口/脏消息：留 PENDING 可重放，跳过不 ack 失败
+            log.warn("解析消息对应提交不存在，跳过: submissionId={}", id);
+            return;
+        }
+        if (STATUS_SUCCESS.equals(submission.getParseStatus())) {
+            log.info("重复投递跳过（已SUCCESS）: submissionId={}", id);
+            return;
+        }
+        if (STATUS_FAILED.equals(submission.getParseStatus())
+                && Integer.valueOf(1).equals(submission.getCanceled())) {
+            log.info("重复投递跳过（已失败并取消）: submissionId={}", id);
+            return;
+        }
+
+        submission.setParseStatus(STATUS_QUEUED);
+        submissionMapper.updateById(submission);
+        log.info("解析开始(QUEUED): submissionId={} file={}", id, submission.getFileName());
+
+        try {
+            String text = extractText(submission);
+            String textKey = PARSED_PREFIX + UUID.randomUUID().toString().replace("-", "") + ".txt";
+            byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+            fileStorage.store(textKey, new ByteArrayInputStream(bytes), bytes.length);
+
+            submission.setParsedTextKey(textKey);
+            submission.setParseStatus(STATUS_SUCCESS);
+            submissionMapper.updateById(submission);
+            log.info("解析SUCCESS: submissionId={} textKey={} chars={}", id, textKey, text.length());
+            // UC-20（W7-C2）：解析完成→评价链触发（MQ内部链路）；失败留SUCCESS可恢复
+            dispatchEvalMessage(id);
+        } catch (Exception e) {
+            submission.setParsedTextKey(null);
+            submission.setParseStatus(STATUS_FAILED);
+            // 文件无法解析视为本次提交无效：软取消并退出所有列表，保留原件用于审计
+            submission.setCanceled(1);
+            submission.setCancelTime(LocalDateTime.now());
+            submissionMapper.updateById(submission);
+            notifyStudent(submission, e);
+            // 前端 UC-16 E4 口径：30002 提示转标准 PDF 重传（评价队列不进入）
+            log.warn("解析FAILED并已取消提交(UC-16 E4→30002): submissionId={} type={} err={}",
+                    id, submission.getFileType(), e.getMessage());
         }
     }
 }

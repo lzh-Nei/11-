@@ -39,7 +39,6 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -58,19 +57,16 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class SubmissionService {
 
-    private static final String STATUS_PUBLISHED = "PUBLISHED";
     private static final String STATUS_CLOSED = "CLOSED";
 
     /** S-07 扩展名→MIME 双重白名单（两个键必须同时命中同一类型） */
     private static final Map<String, String> MIME_WHITELIST = Map.of(
             "docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            "pdf", "application/pdf");
+            "pdf", "application/pdf",
+            "png", "image/png", "jpg", "image/jpeg", "jpeg", "image/jpeg");
 
     /** UC-16 E2：默认 ≤20MB（可经 sys_config.upload.maxFileMb 调整；先校验后落盘 S-07） */
     private static final long DEFAULT_MAX_FILE_BYTES = 20L * 1024 * 1024;
-    /** 图片/扫描件：当前无可用 OCR 服务，上传即明确拒绝（避免落入 docx 解析分支） */
-    private static final Set<String> IMAGE_EXTENSIONS = Set.of(
-            "png", "jpg", "jpeg", "bmp", "tif", "tiff", "webp");
     /** DB file_name varchar(128) 上限（超长截断防插入失败） */
     private static final int MAX_FILE_NAME_LEN = 128;
     /** 解析状态机（V3 §7.1 四态） */
@@ -121,24 +117,8 @@ public class SubmissionService {
                 || task.getDeadline().isBefore(LocalDateTime.now())) {
             throw new BusinessException(ErrorCode.TASK_NOT_OPEN);
         }
-        if (file == null || file.isEmpty()) {
-            throw new BusinessException(ErrorCode.PARAM_ERROR.getCode(), "文件为空");
-        }
-        // UC-16 E2：≤20MB（可配置）→30003（S-07：先校验后落盘）
-        if (file.getSize() > maxFileBytes()) {
-            throw new BusinessException(ErrorCode.FILE_TOO_LARGE);
-        }
-        // UC-16 E1：扩展名+MIME 双重白名单 →30001（S-07：禁只信扩展名或只信 Content-Type）
-        String originalName = file.getOriginalFilename() == null ? "" : file.getOriginalFilename();
-        String ext = extensionOf(originalName);
-        if (IMAGE_EXTENSIONS.contains(ext)) {
-            throw new BusinessException(ErrorCode.FILE_TYPE_UNSUPPORTED.getCode(),
-                    "暂不支持图片/扫描件解析，请上传 docx 或可复制文本的 PDF");
-        }
-        String expectedMime = MIME_WHITELIST.get(ext);
-        if (expectedMime == null || !expectedMime.equalsIgnoreCase(file.getContentType())) {
-            throw new BusinessException(ErrorCode.FILE_TYPE_UNSUPPORTED);
-        }
+        String ext = validateFile(file);
+        String originalName = java.util.Objects.toString(file.getOriginalFilename(), "");
         // R-02 病毒扫描钩子（W7 接真实实现；查杀命中→同径 30001 拒绝）
         if (!virusScanHook.clean(file)) {
             log.warn("病毒扫描命中，拒绝落盘: taskId={}, student={}, name={}",
@@ -274,7 +254,13 @@ public class SubmissionService {
                 fileStorage.openStream(submission.getFileKey()));
     }
 
-    /** 下载流元信息（调用方负责关闭 stream） */
+    /**
+     * 下载流元信息（调用方负责关闭 stream）
+     *
+     * @param fileName 文件名
+     * @param size 字节数
+     * @param stream 调用方负责关闭的下载流
+     */
     public record SubmissionFile(String fileName, long size, InputStream stream) {
     }
 
@@ -395,5 +381,34 @@ public class SubmissionService {
     private String truncateName(String originalName) {
         return originalName.length() <= MAX_FILE_NAME_LEN
                 ? originalName : originalName.substring(0, MAX_FILE_NAME_LEN);
+    }
+
+    private String validateFile(MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            throw new BusinessException(ErrorCode.PARAM_ERROR.getCode(), "文件为空");
+        }
+        // UC-16 E2：≤20MB（可配置）→30003（S-07：先校验后落盘）
+        if (file.getSize() > maxFileBytes()) {
+            throw new BusinessException(ErrorCode.FILE_TOO_LARGE);
+        }
+        // UC-16 E1：扩展名+MIME 双重白名单 →30001（S-07：禁只信扩展名或只信 Content-Type）
+        String originalName = file.getOriginalFilename() == null ? "" : file.getOriginalFilename();
+        String ext = extensionOf(originalName);
+        String expectedMime = MIME_WHITELIST.get(ext);
+        if (expectedMime == null || !expectedMime.equalsIgnoreCase(file.getContentType())) {
+            throw new BusinessException(ErrorCode.FILE_TYPE_UNSUPPORTED);
+        }
+        if (ScreenshotOcr.supports(ext)) {
+            if (file.getSize() > ScreenshotOcr.MAX_BYTES) {
+                throw new BusinessException(ErrorCode.FILE_TOO_LARGE);
+            }
+            try (InputStream stream = file.getInputStream()) {
+                ScreenshotOcr.validate(stream, ext);
+            } catch (IOException e) {
+                throw new BusinessException(ErrorCode.FILE_TYPE_UNSUPPORTED.getCode(),
+                        "截图格式错误或分辨率过高，请上传不超过 1200 万像素的 PNG 或 JPEG");
+            }
+        }
+        return ext;
     }
 }

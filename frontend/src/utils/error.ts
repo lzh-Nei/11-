@@ -13,7 +13,7 @@ function shapeOf(error: unknown): ApiErrorShape {
 }
 
 /** 业务码优先，其次 HTTP 状态码 */
-export function apiErrorCode(error: unknown): number | null {
+function apiErrorCode(error: unknown): number | null {
   const err = shapeOf(error)
   if (typeof err.code === 'number') return err.code
   if (typeof err.response?.data?.code === 'number') return err.response.data.code

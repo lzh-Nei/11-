@@ -10,6 +10,8 @@ package com.aies.model;
  * <p><b>消息契约：</b>幂等键为 submissionId；消费端以 Redis 单飞锁 + 评价状态幂等，
  * 避免重复 LLM 计费。由全局 CommonErrorHandler 重试 2 次（FixedBackOff(1000L, 2L)），
  * 耗尽后进入评价死信主题 aies.eval.commands.dlt 供人工重放。</p>
+ *
+ * @param submissionId 提交记录主键
  */
 public record EvalMessage(long submissionId) {
 }

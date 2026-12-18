@@ -20,7 +20,7 @@ import java.util.UUID;
 /**
  * 图形验证码（03-04 §2.3 / 04-04 S-03、S-11）。
  *
- * <p>key 规范 {@code auth:captcha:{captchaId}}，TTL 5分钟；
+ * <p>key 规范 {@code auth:captcha:{captchaId}}，TTL 由验证码配置决定；
  * 校验通过立即DEL（Lua原子"比对即删"，杜绝并发重放窗口）；未通过不DEL，靠TTL自然过期。</p>
  */
 @Service

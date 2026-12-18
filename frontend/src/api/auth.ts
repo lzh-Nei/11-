@@ -38,6 +38,7 @@ export interface EmailCodeSendResult {
   username: string
   expireSeconds: number
   mockCode: string | null
+  simulated: boolean
 }
 
 /** A-06 验证码场景（对应后端 EmailScene 枚举） */

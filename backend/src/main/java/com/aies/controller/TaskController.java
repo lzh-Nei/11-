@@ -4,7 +4,7 @@ import com.aies.common.PermissionConstants;
 import com.aies.common.Result;
 import com.aies.dto.TaskCreateRequest;
 import com.aies.dto.TaskVO;
-import com.aies.security.LoginPrincipal;
+import com.aies.security.PrincipalUtils;
 import com.aies.service.TaskService;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import jakarta.validation.Valid;
@@ -12,7 +12,6 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -42,7 +41,7 @@ public class TaskController {
     @PreAuthorize("hasAuthority('" + PermissionConstants.TASK_CREATE + "')")
     @PostMapping
     public Result<TaskVO> create(@Valid @RequestBody TaskCreateRequest request) {
-        return Result.success(taskService.create(request, currentPrincipal()));
+        return Result.success(taskService.create(request, PrincipalUtils.current()));
     }
 
     /** T-02 编辑任务（仅草稿）：指标集可改，发布后锁定；权限点 task:edit */
@@ -50,14 +49,14 @@ public class TaskController {
     @PutMapping("/{id}")
     public Result<TaskVO> update(@PathVariable("id") long id,
                                  @Valid @RequestBody TaskCreateRequest request) {
-        return Result.success(taskService.update(id, request, currentPrincipal()));
+        return Result.success(taskService.update(id, request, PrincipalUtils.current()));
     }
 
     /** T-02 删除任务（仅草稿且无提交）：指标集同事务清理；权限点 task:edit */
     @PreAuthorize("hasAuthority('" + PermissionConstants.TASK_EDIT + "')")
     @DeleteMapping("/{id}")
     public Result<Void> delete(@PathVariable("id") long id) {
-        taskService.delete(id, currentPrincipal());
+        taskService.delete(id, PrincipalUtils.current());
         return Result.success();
     }
 
@@ -65,14 +64,21 @@ public class TaskController {
     @PreAuthorize("hasAuthority('" + PermissionConstants.TASK_PUBLISH + "')")
     @PostMapping("/{id}/publish")
     public Result<TaskVO> publish(@PathVariable("id") long id) {
-        return Result.success(taskService.publish(id, currentPrincipal()));
+        return Result.success(taskService.publish(id, PrincipalUtils.current()));
     }
 
     /** T-04 任务详情（UC-13）：角色视角裁剪+归属校验；权限点 task:view */
     @PreAuthorize("hasAuthority('" + PermissionConstants.TASK_VIEW + "')")
     @GetMapping("/{id}")
     public Result<TaskVO> detail(@PathVariable("id") long id) {
-        return Result.success(taskService.getById(id, currentPrincipal()));
+        return Result.success(taskService.getById(id, PrincipalUtils.current()));
+    }
+
+    @PreAuthorize("hasAuthority('" + PermissionConstants.TASK_EDIT + "')")
+    @PostMapping("/{id}/archive")
+    public Result<Void> archive(@PathVariable("id") long id) {
+        taskService.archive(id, PrincipalUtils.current());
+        return Result.success();
     }
 
     /** T-05 任务列表：学生=本班+状态/教师=本人+stage/管理员=全局+stage；权限点 task:view */
@@ -89,16 +95,8 @@ public class TaskController {
             @RequestParam(required = false) String sortBy,
             @RequestParam(required = false) String sortOrder) {
         return Result.success(taskService.list(
-                page, size, classId, status, stage, submitState, sortBy, sortOrder,
-                currentPrincipal()));
+                page, size, classId, status, stage, submitState, new TaskService.Sort(sortBy, sortOrder),
+                PrincipalUtils.current()));
     }
 
-    /** 当前主体（JWT过滤器装配；未登录时此路径不可达） */
-    private LoginPrincipal currentPrincipal() {
-        var auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth == null || !(auth.getPrincipal() instanceof LoginPrincipal principal)) {
-            throw new com.aies.common.BusinessException(com.aies.common.ErrorCode.UNAUTHORIZED);
-        }
-        return principal;
-    }
 }

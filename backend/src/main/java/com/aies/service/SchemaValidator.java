@@ -57,7 +57,10 @@ public class SchemaValidator {
         if (root == null || !root.isObject()) {
             return ValidationResult.fail("根节点不是JSON对象");
         }
+        return validateScores(root, weightCaps);
+    }
 
+    private ValidationResult validateScores(JsonNode root, Map<String, BigDecimal> weightCaps) {
         // 总分：存在/数值/0~100
         JsonNode totalNode = root.get("total_score");
         if (totalNode == null || !totalNode.isNumber()) {

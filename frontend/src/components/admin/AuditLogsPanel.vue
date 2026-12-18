@@ -37,7 +37,7 @@
       </div>
     </div>
 
-    <div class="toolbar">
+    <div class="toolbar table-toolbar">
       <el-select v-model="moduleFilter" placeholder="全部模块" style="width: 130px" @change="reload">
         <el-option label="全部模块" value="" />
         <el-option v-for="m in AUDIT_MODULES" :key="m" :label="permModuleLabel(m)" :value="m" />
@@ -391,13 +391,6 @@ onMounted(() => {
   font-size: 10px;
   color: var(--aies-ink3);
   white-space: nowrap;
-}
-.toolbar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-bottom: var(--aies-gap);
 }
 .search {
   width: 170px;

@@ -20,7 +20,7 @@ public class AuthProperties {
     @Data
     public static class Captcha {
         /** 图形验证码有效期（秒） */
-        private long expireSeconds = 300;
+        private long expireSeconds = 60;
         private int width = 120;
         private int height = 40;
         private int codeCount = 4;

@@ -72,7 +72,7 @@ class ReportQueryServiceTest {
     void setUp() {
         service = new ReportQueryService(taskMapper, submissionMapper,
                 evaluationResultMapper, evaluationHistoryMapper, userMapper, sysConfigService,
-                redis, objectMapper, null);
+                redis, objectMapper);
         lenient().when(redis.opsForValue()).thenReturn(valueOps);
         lenient().when(userMapper.countStudentsByClassIds(any())).thenReturn(List.of());
         lenient().when(sysConfigService.getInt(anyString(), anyInt())).thenReturn(10);

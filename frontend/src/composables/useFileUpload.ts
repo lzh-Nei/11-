@@ -3,14 +3,14 @@ import { submissionApi, type SubmissionVO } from '@/api/submission'
 import { toast } from '@/utils/toast'
 
 /** 作业上传白名单与上限（后端 S-07 二次校验兜底） */
-const ALLOWED_EXT = ['docx', 'pdf'] as const
+const ALLOWED_EXT = ['docx', 'pdf', 'png', 'jpg', 'jpeg'] as const
 const MAX_BYTES = 20 * 1024 * 1024
 
 /** 前端预校验：返回错误文案，合法返回 null */
 function validateFile(raw: File): string | null {
   const ext = raw.name.split('.').pop()?.toLowerCase() ?? ''
   if (!(ALLOWED_EXT as readonly string[]).includes(ext)) {
-    return '格式不支持（仅 docx/pdf），请转标准格式后重试'
+    return '格式不支持（仅 DOCX、PDF、PNG、JPG、JPEG），请转标准格式后重试'
   }
   if (raw.size > MAX_BYTES) return '文件超过 20MB 上限'
   return null

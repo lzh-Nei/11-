@@ -107,9 +107,9 @@ async function load() {
   loading.value = true
   error.value = null
   try {
-    const result = await taskApi.list(1, 100)
+    const records = await taskApi.listAll()
     // 速查页只服务「提交前对照」：已关闭任务不参与，避免历史任务说明混进选择器
-    tasks.value = result.records.filter((task) => task.status === 'PUBLISHED')
+    tasks.value = records.filter((task) => task.status === 'PUBLISHED')
   } catch (e) {
     error.value = apiErrorMessage(e, '评分标准加载失败，请稍后重试')
   } finally {
@@ -125,13 +125,6 @@ onMounted(load)
   display: flex;
   gap: 8px;
   align-items: center;
-}
-.bar-track i {
-  display: block;
-  height: 100%;
-  border-radius: 999px;
-  background: var(--aies-brand);
-  transition: width var(--aies-t);
 }
 .desc {
   margin: 0;

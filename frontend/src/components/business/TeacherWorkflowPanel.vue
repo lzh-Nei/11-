@@ -16,7 +16,7 @@
       <el-tab-pane label="复核记录" name="history" />
     </el-tabs>
 
-    <div class="toolbar">
+    <div class="toolbar table-toolbar">
       <el-select
         v-model="classId"
         placeholder="全部班级"
@@ -228,8 +228,8 @@ const emptyText = computed(() => {
 async function loadClasses() {
   classError.value = false
   try {
-    const result = await adminApi.classes(1, 100)
-    classes.value = result.records.filter((c) => c.teacherId === auth.me?.id)
+    const records = await adminApi.classesAll()
+    classes.value = records.filter((c) => c.teacherId === auth.me?.id)
   } catch {
     classes.value = []
     classError.value = true
@@ -411,13 +411,6 @@ onBeforeUnmount(() => {
 }
 .tabs {
   margin-bottom: 4px;
-}
-.toolbar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-bottom: var(--aies-gap);
 }
 .search {
   max-width: 240px;

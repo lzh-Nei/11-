@@ -369,6 +369,12 @@ class TaskServiceTest {
         verify(taskMapper, never()).updateById(any(Task.class));
     }
 
+    @Test
+    void archiveRejectsAnotherTeacher() {
+        when(taskMapper.selectById(5L)).thenReturn(task(5L, 2L, 1L, "CLOSED"));
+        assertThatThrownBy(() -> taskService.archive(5L, otherTeacher)).isInstanceOf(BusinessException.class);
+    }
+
     /** T-02 已关闭任务：拒绝编辑 */
     @Test
     void updateClosedShouldReject() {

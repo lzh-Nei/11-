@@ -43,7 +43,7 @@
       </div>
     </div>
 
-    <div class="toolbar">
+    <div class="toolbar table-toolbar">
       <el-select v-model="levelFilter" placeholder="全部级别" style="width: 140px" @change="reload">
         <el-option label="全部级别" value="" />
         <el-option label="ERROR 及以上" value="ERROR" />
@@ -283,13 +283,6 @@ onUnmounted(stopTimer)
 }
 .stat.warn b {
   color: var(--aies-brand);
-}
-.toolbar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-bottom: var(--aies-gap);
 }
 .filter {
   width: 180px;

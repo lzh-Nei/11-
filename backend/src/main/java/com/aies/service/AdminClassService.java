@@ -2,52 +2,29 @@ package com.aies.service;
 
 import com.aies.common.RoleCodes;
 import com.aies.common.BusinessException;
-import com.aies.common.RoleCodes;
 import com.aies.common.ErrorCode;
-import com.aies.common.RoleCodes;
 import com.aies.dto.admin.AdminDtos.AdminClassVO;
-import com.aies.common.RoleCodes;
 import com.aies.dto.admin.AdminDtos.ClassCreateRequest;
-import com.aies.common.RoleCodes;
 import com.aies.dto.admin.AdminDtos.ClassUpdateRequest;
-import com.aies.common.RoleCodes;
 import com.aies.entity.SysClass;
-import com.aies.common.RoleCodes;
 import com.aies.entity.Task;
-import com.aies.common.RoleCodes;
 import com.aies.entity.User;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.RbacMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.SysClassMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.TaskMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.UserMapper;
-import com.aies.common.RoleCodes;
 import com.aies.security.LoginPrincipal;
-import com.aies.common.RoleCodes;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.aies.common.RoleCodes;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
-import com.aies.common.RoleCodes;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.aies.common.RoleCodes;
 import lombok.RequiredArgsConstructor;
-import com.aies.common.RoleCodes;
 import org.springframework.stereotype.Service;
-import com.aies.common.RoleCodes;
 import org.springframework.transaction.annotation.Transactional;
-import com.aies.common.RoleCodes;
 import org.springframework.util.StringUtils;
 
-import com.aies.common.RoleCodes;
 import java.util.LinkedHashMap;
-import com.aies.common.RoleCodes;
 import java.util.List;
-import com.aies.common.RoleCodes;
 import java.util.Map;
-import com.aies.common.RoleCodes;
 import java.util.stream.Collectors;
 
 /**
@@ -141,7 +118,11 @@ public class AdminClassService {
             throw new BusinessException(ErrorCode.PARAM_ERROR,
                     "班级下仍有 " + tasks + " 个任务，不能删除");
         }
-        classMapper.deleteById(id);
+        try {
+            classMapper.deleteById(id);
+        } catch (org.springframework.dao.DataIntegrityViolationException ex) {
+            throw new BusinessException(ErrorCode.PARAM_ERROR, "班级仍有关联数据（如群聊记录），不能删除");
+        }
 
         Map<String, Object> detail = new LinkedHashMap<>();
         detail.put("className", entity.getClassName());

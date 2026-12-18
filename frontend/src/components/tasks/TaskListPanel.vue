@@ -53,7 +53,10 @@
           <span v-else-if="t.status === 'PUBLISHED'" class="lock-note">
             已有学生提交，不能删除
           </span>
-          <span v-else class="lock-note">已关闭任务不可操作</span>
+          <el-button v-if="canArchive(t)" :loading="archiving === t.id" size="small" plain @click="archive(t)">
+            归档
+          </el-button>
+          <span v-if="stage === 'archived'" class="lock-note">已归档</span>
         </template>
       </TaskCard>
     </div>
@@ -88,6 +91,11 @@
 </template>
 
 <script setup lang="ts">
+import { ElMessageBox } from 'element-plus'
+import { useAuthStore } from '@/stores/auth'
+import { taskApi } from '@/api/task'
+import { ref } from 'vue'
+
 import { computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import type { TaskInfo } from '@/api/task'
@@ -98,6 +106,32 @@ import AppSkeleton from '@/components/ui/AppSkeleton.vue'
 import ErrorState from '@/components/ui/ErrorState.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import TaskFormDialog from '@/components/tasks/TaskFormDialog.vue'
+
+const auth = useAuthStore()
+const archiving = ref<number | null>(null)
+
+function canArchive(task: TaskInfo) {
+  return stage.value !== 'archived' && auth.role === 'TEACHER' && auth.me?.id === task.teacherId &&
+    (task.status === 'CLOSED' || (task.status === 'PUBLISHED' && stage.value === 'ended'))
+}
+
+async function archive(task: TaskInfo) {
+  if (archiving.value !== null) return
+  try {
+    await ElMessageBox.confirm('归档后将从默认任务列表隐藏，提交、评价和申诉仍可查看。', '归档任务')
+  } catch {
+    return
+  }
+  archiving.value = task.id
+  try {
+    await taskApi.archive(task.id)
+    await load()
+  } catch {
+    // 请求层显示失败原因。
+  } finally {
+    archiving.value = null
+  }
+}
 
 const props = withDefaults(defineProps<{ readonly?: boolean }>(), { readonly: false })
 
@@ -132,7 +166,8 @@ const {
 const stageOptions = [
   { value: 'all', label: '全部' },
   { value: 'published', label: '已发布' },
-  { value: 'ended', label: '已截止' }
+  { value: 'ended', label: '已截止' },
+  { value: 'archived', label: '已归档' }
 ]
 
 const editLocked = computed(

@@ -1,7 +1,7 @@
 <template>
   <!-- 用户管理（user:manage）：检索 / 新建 / 编辑 / 删除 / 禁用启用 / 角色分配（UC-06/07/09） -->
-  <section class="panel">
-    <div class="toolbar">
+  <section class="panel users-panel">
+    <div class="toolbar table-toolbar">
       <el-button type="primary" @click="openCreate">新建用户</el-button>
       <el-input
         v-model="keyword"
@@ -24,7 +24,7 @@
       <span class="dim">共 {{ total }} 个账号</span>
     </div>
 
-    <DataTableShell
+    <DataTableShell fill
       :loading="loading"
       :error="error"
       :rows="rows"
@@ -37,7 +37,7 @@
       @empty-action="openCreate"
       @page-change="(p: number) => ((page = p), load())"
     >
-      <el-table :data="rows" stripe @sort-change="onSortChange">
+      <el-table :data="rows" height="100%" stripe @sort-change="onSortChange">
         <el-table-column prop="username" label="账号" min-width="150" sortable="custom">
           <template #default="{ row }">
             <b class="mono">{{ row.username }}</b>
@@ -239,12 +239,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import { adminApi, type AdminClass, type AdminRole, type AdminUser } from '@/api/admin'
 import { useAuthStore } from '@/stores/auth'
-import {
-  ADMIN_FULL_MAX_PAGES,
-  ADMIN_FULL_PAGE_SIZE,
-  ADMIN_PAGE_SIZE,
-  roleLabel
-} from '@/constants/admin'
+import { ADMIN_PAGE_SIZE, roleLabel } from '@/constants/admin'
 import { apiErrorMessage } from '@/utils/error'
 import { toast } from '@/utils/toast'
 import DataTableShell from '@/components/ui/DataTableShell.vue'
@@ -333,13 +328,7 @@ async function loadRoles() {
 async function loadClasses(force = false) {
   if (classes.value.length && !force) return
   try {
-    const all: AdminClass[] = []
-    for (let p = 1; p <= ADMIN_FULL_MAX_PAGES; p += 1) {
-      const result = await adminApi.classes(p, ADMIN_FULL_PAGE_SIZE)
-      all.push(...result.records)
-      if (result.records.length === 0 || all.length >= result.total) break
-    }
-    classes.value = all
+    classes.value = await adminApi.classesAll()
   } catch (e) {
     classes.value = []
     toast.warning(apiErrorMessage(e, '班级列表加载失败，班级暂不可选'))
@@ -565,6 +554,9 @@ async function removeUser(row: AdminUser) {
   if (impact.auditLogs) parts.push(`审计记录 ${impact.auditLogs} 条`)
   if (impact.reportExports) parts.push(`报表导出任务 ${impact.reportExports} 条`)
   if (impact.reviewReferences) parts.push(`复核痕迹 ${impact.reviewReferences} 处（将匿名化保留）`)
+  if (impact.directMessages) parts.push(`双方私聊记录 ${impact.directMessages} 条`)
+  if (impact.groupMessages) parts.push(`群消息 ${impact.groupMessages} 条`)
+  if (impact.groupReads) parts.push(`群聊已读记录 ${impact.groupReads} 条`)
   if (impact.unboundStudents) parts.push(`${impact.unboundStudents} 名学生将解除班级绑定`)
   const summary = parts.length ? parts.join('、') : '关联记录'
   try {
@@ -624,13 +616,13 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.toolbar {
+.users-panel {
+  height: 100%;
   display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-bottom: var(--aies-gap);
+  flex-direction: column;
+  box-sizing: border-box;
 }
+.toolbar { flex-shrink: 0; }
 .search {
   max-width: 260px;
 }

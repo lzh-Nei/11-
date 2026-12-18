@@ -59,7 +59,7 @@ const props = withDefaults(
     bytesPerSecond?: number
   }>(),
   {
-    accept: '.doc,.docx,.pdf,.zip',
+    accept: '.docx,.pdf,.jpg,.jpeg,.png',
     idleTitle: '上传作业文件',
     uploading: false,
     failed: false,

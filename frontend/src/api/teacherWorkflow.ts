@@ -1,3 +1,4 @@
+import { fetchAllPages } from '@/utils/pagination'
 import request from './request'
 import type { EvaluationVO } from './evaluation'
 import type { PageResult } from './task'
@@ -40,6 +41,9 @@ export interface TeacherWorkflowQuery {
 }
 
 export const teacherWorkflowApi = {
+  historyAll(): Promise<TeacherWorkflowRow[]> {
+    return fetchAllPages((page, size) => teacherWorkflowApi.list({ page, size, stage: 'history' }), row => row.submissionId)
+  },
   async list(query: TeacherWorkflowQuery): Promise<PageResult<TeacherWorkflowRow>> {
     const params: Record<string, unknown> = {
       page: query.page,

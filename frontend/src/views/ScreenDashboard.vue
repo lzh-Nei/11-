@@ -382,12 +382,12 @@ async function load() {
       adminCounts.value = config.counts
       adminEvaluations.value = evaluations.records
     } else {
-      const [report, taskPage] = await Promise.all([
+      const [report, taskRows] = await Promise.all([
         auth.role === 'TEACHER' ? reportApi.overview() : reportApi.overviewMe(),
-        taskApi.list(1, 50)
+        auth.role === 'STUDENT' ? taskApi.listAll() : taskApi.list(1, 50).then(page => page.records)
       ])
       overview.value = report
-      tasks.value = taskPage.records
+      tasks.value = taskRows
     }
     lastUpdated.value = new Date().toLocaleString('zh-CN', { hour12: false })
   } catch (e) {

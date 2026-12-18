@@ -133,8 +133,7 @@ async function load() {
   loading.value = true
   error.value = null
   try {
-    const result = await taskApi.list(1, 100)
-    rows.value = result.records
+    rows.value = await taskApi.listAll()
   } catch (e) {
     error.value = apiErrorMessage(e, '任务数据加载失败，请稍后重试')
   } finally {
@@ -165,12 +164,5 @@ onMounted(load)
 .bar-label {
   font-size: 12.5px;
   color: var(--aies-ink3);
-}
-.bar-track i {
-  display: block;
-  height: 100%;
-  border-radius: 999px;
-  background: var(--aies-brand);
-  transition: width var(--aies-t);
 }
 </style>

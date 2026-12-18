@@ -1,3 +1,4 @@
+import { fetchAllPages } from '@/utils/pagination'
 import request from './request'
 import type { PageResult } from './task'
 
@@ -33,6 +34,9 @@ export interface AdminUserDeletionImpact {
   auditLogs: number
   reportExports: number
   reviewReferences: number
+  directMessages: number
+  groupMessages: number
+  groupReads: number
   unboundStudents: number
   totalRecords: number
 }
@@ -291,6 +295,9 @@ export interface AdminUserUpdatePayload {
 }
 
 export const adminApi = {
+  classesAll(): Promise<AdminClass[]> {
+    return fetchAllPages((page, size) => adminApi.classes(page, size), row => row.id)
+  },
   /* 用户管理 */
   async users(params: {
     page: number

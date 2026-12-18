@@ -5,7 +5,10 @@ import com.aies.common.Result;
 import com.aies.dto.ReportExportVO;
 import com.aies.model.ReportOverviewDTO;
 import com.aies.security.LoginPrincipal;
+import com.aies.security.PrincipalUtils;
+import com.aies.common.RoleCodes;
 import com.aies.service.ReportCsvFormatter;
+import com.aies.service.ReportDocument;
 import com.aies.service.ReportExportService;
 import com.aies.service.ReportQueryService;
 import jakarta.servlet.http.HttpServletResponse;
@@ -13,11 +16,11 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.io.IOException;
@@ -48,22 +51,22 @@ public class ReportController {
     @PreAuthorize("hasAuthority('" + PermissionConstants.REPORT_VIEW_TEACHER + "')")
     @GetMapping("/overview")
     public Result<ReportOverviewDTO> overview() {
-        return Result.success(reportQueryService.overviewForTeacher(currentPrincipal().userId()));
+        return Result.success(reportQueryService.overviewForTeacher(PrincipalUtils.current().userId()));
     }
 
     /** 学生个人四图（仅本人提交）。 */
     @PreAuthorize("hasAuthority('" + PermissionConstants.REPORT_VIEW_STUDENT + "')")
     @GetMapping("/overview/me")
     public Result<ReportOverviewDTO> overviewMe() {
-        return Result.success(reportQueryService.overviewForMe(currentPrincipal().userId()));
+        return Result.success(reportQueryService.overviewForMe(PrincipalUtils.current().userId()));
     }
 
     /** 缓存强制重建（UC-30 对标；教师 scope 或学生 scope 由权限点天然隔离）。 */
     @PreAuthorize("hasAuthority('" + PermissionConstants.REPORT_REFRESH + "')")
     @PostMapping("/refresh")
     public Result<Void> refresh() {
-        LoginPrincipal p = currentPrincipal();
-        if ("TEACHER".equals(p.role())) {
+        LoginPrincipal p = PrincipalUtils.current();
+        if (RoleCodes.TEACHER.equals(p.role())) {
             reportQueryService.refreshTeacher(p.userId());
         } else {
             reportQueryService.refreshMe(p.userId());
@@ -72,25 +75,41 @@ public class ReportController {
     }
 
     /**
-     * 报表导出（report:export）：复用当前用户可见范围的聚合结果，输出 UTF-8 BOM CSV。
+     * 报表导出（report:export）：复用当前用户可见范围的聚合结果，默认 UTF-8 BOM CSV，可选 XLSX 或 PDF。
      * 教师=任教任务范围；其余角色=本人范围（与 /overview(/me) 口径一致）。
      */
     @PreAuthorize("hasAuthority('" + PermissionConstants.REPORT_EXPORT + "')")
     @GetMapping("/export")
-    public void export(HttpServletResponse response) throws IOException {
-        LoginPrincipal p = currentPrincipal();
-        ReportOverviewDTO dto = "TEACHER".equals(p.role())
+    public void export(@RequestParam(defaultValue = "csv") String format,
+                       HttpServletResponse response) throws IOException {
+        if (!"csv".equals(format) && !"xlsx".equals(format) && !"pdf".equals(format)) {
+            response.sendError(HttpServletResponse.SC_BAD_REQUEST, "Unsupported report format");
+            return;
+        }
+        LoginPrincipal p = PrincipalUtils.current();
+        ReportOverviewDTO dto = RoleCodes.TEACHER.equals(p.role())
                 ? reportQueryService.overviewForTeacher(p.userId())
                 : reportQueryService.overviewForMe(p.userId());
-        writeCsv(response, dto, "报表-" + LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE)
-                + ".csv");
+        String name = "报表-" + LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE) + "." + format;
+        if ("csv".equals(format)) {
+            writeCsv(response, dto, name);
+            return;
+        }
+        boolean pdf = "pdf".equals(format);
+        byte[] bytes = pdf ? ReportDocument.pdf(dto) : ReportDocument.xlsx(dto);
+        response.setContentType(pdf ? MediaType.APPLICATION_PDF_VALUE
+                : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        response.setHeader(HttpHeaders.CONTENT_DISPOSITION,
+                "attachment; filename*=UTF-8''" + URLEncoder.encode(name, StandardCharsets.UTF_8));
+        response.setContentLength(bytes.length);
+        response.getOutputStream().write(bytes);
     }
 
     /** 创建异步导出任务（QUEUED→GENERATING→DONE/FAILED，由创建人轮询） */
     @PreAuthorize("hasAuthority('" + PermissionConstants.REPORT_EXPORT + "')")
     @PostMapping("/exports")
     public Result<ReportExportVO> createExport() {
-        ReportExportVO task = reportExportService.create(currentPrincipal());
+        ReportExportVO task = reportExportService.create(PrincipalUtils.current());
         reportExportService.generate(task.id());
         return Result.success(task);
     }
@@ -99,7 +118,7 @@ public class ReportController {
     @PreAuthorize("hasAuthority('" + PermissionConstants.REPORT_EXPORT + "')")
     @GetMapping("/exports/{id}")
     public Result<ReportExportVO> exportStatus(@PathVariable("id") long id) {
-        return Result.success(reportExportService.status(id, currentPrincipal()));
+        return Result.success(reportExportService.status(id, PrincipalUtils.current()));
     }
 
     /** 导出结果下载（仅创建人且任务已完成） */
@@ -107,7 +126,7 @@ public class ReportController {
     @GetMapping("/exports/{id}/download")
     public void downloadExport(@PathVariable("id") long id,
                                HttpServletResponse response) throws IOException {
-        ReportExportService.ExportFile file = reportExportService.download(id, currentPrincipal());
+        ReportExportService.ExportFile file = reportExportService.download(id, PrincipalUtils.current());
         response.setContentType(MediaType.parseMediaType("text/csv;charset=UTF-8").toString());
         String encoded = URLEncoder.encode(file.fileName(), StandardCharsets.UTF_8)
                 .replace("+", "%20");
@@ -131,11 +150,4 @@ public class ReportController {
         response.getWriter().flush();
     }
 
-    private LoginPrincipal currentPrincipal() {
-        var auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth == null || !(auth.getPrincipal() instanceof LoginPrincipal principal)) {
-            throw new IllegalStateException("未认证请求不应到达本方法");
-        }
-        return principal;
-    }
 }

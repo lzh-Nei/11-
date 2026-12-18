@@ -14,7 +14,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.stereotype.Component;
 
 import java.io.InputStream;
@@ -60,7 +59,6 @@ public class GoldenEvalRunner implements CommandLineRunner {
     private final PromptAssembler promptAssembler;
     private final TraceRecorder traceRecorder;
     private final ObjectMapper objectMapper;
-    private final ConfigurableApplicationContext applicationContext;
 
     @Override
     public void run(String... args) throws Exception {
@@ -77,68 +75,25 @@ public class GoldenEvalRunner implements CommandLineRunner {
         LlmConfig cfg = evaluationService.loadLlmConfig();
         Map<String, BigDecimal> nameWeight = loadMetricWeights();
 
-        // 双线程送评（本机多核并行，OLLAMA_NUM_PARALLEL=2双槽GPU推理承接）：
-        // evaluateOne样本间无共享可变状态（模板/cfg/权重表只读；llmClient Semaphore(2)
-        // 恰好匹配双线程），逐样本按提交顺序回收结果行，输出顺序与串行版一致
-        java.util.concurrent.ExecutorService pool =
-                java.util.concurrent.Executors.newFixedThreadPool(2);
-        List<java.util.concurrent.Future<String>> futures = new ArrayList<>();
-        for (GoldenDataset sample : samples) {
-            futures.add(pool.submit(() -> evaluateOne(sample, template, cfg, nameWeight)));
-        }
-        int evaluated = 0;
-        int consistent = 0;
-        List<String> tableRows = new ArrayList<>();
-        for (java.util.concurrent.Future<String> future : futures) {
-            String row = future.get();
-            tableRows.add(row);
-            // 统计口径：成功行=无FAILED/SKIP标记（成功行格式为"样本|教师|AI|Δ|阈值|指标偏差|判定|重试|耗时"）
-            if (!row.contains("FAILED") && !row.contains("SKIP")) {
-                evaluated++;
-                if (row.contains("一致")) {
-                    consistent++;
-                }
-            }
-        }
-        pool.shutdown();
-
-        // 失败样本自动重试一轮（W10-C2顺手项：GPU双槽并发负载超时漂移，失败样本逐轮随机漂移，
-        // 重跑自愈+幂等回写安全——消除人工干预；仅重试FAILED行，SKIP为配置性跳过不重试）
-        List<Integer> failedIdx = new ArrayList<>();
+        List<String> tableRows = evaluateBatch(samples, template, cfg, nameWeight);
+        List<Integer> failed = new ArrayList<>();
         for (int i = 0; i < tableRows.size(); i++) {
             if (tableRows.get(i).contains("FAILED")) {
-                failedIdx.add(i);
+                failed.add(i);
             }
         }
-        if (!failedIdx.isEmpty()) {
-            log.warn("第一轮失败{}个样本，自动重试一轮（GPU负载漂移自愈）: {}",
-                    failedIdx.size(), failedIdx.stream()
-                            .map(i -> samples.get(i).getSampleFileKey()
-                                    .substring(samples.get(i).getSampleFileKey().lastIndexOf('/') + 1))
-                            .toList());
-            java.util.concurrent.ExecutorService retryPool =
-                    java.util.concurrent.Executors.newFixedThreadPool(2);
-            List<java.util.concurrent.Future<String>> retryFutures = new ArrayList<>();
-            for (int idx : failedIdx) {
-                GoldenDataset retrySample = samples.get(idx);
-                retryFutures.add(retryPool.submit(() -> evaluateOne(retrySample, template, cfg, nameWeight)));
-            }
-            for (int j = 0; j < failedIdx.size(); j++) {
-                tableRows.set(failedIdx.get(j), retryFutures.get(j).get());
-            }
-            retryPool.shutdown();
-            // 重试后全量重新统计（首轮成功行原样保留+重试行替换）
-            evaluated = 0;
-            consistent = 0;
-            for (String row : tableRows) {
-                if (!row.contains("FAILED") && !row.contains("SKIP")) {
-                    evaluated++;
-                    if (row.contains("一致")) {
-                        consistent++;
-                    }
-                }
+        if (!failed.isEmpty()) {
+            log.warn("第一轮失败 {} 个样本，自动重试一轮", failed.size());
+            List<String> retried = evaluateBatch(failed.stream().map(samples::get).toList(),
+                    template, cfg, nameWeight);
+            for (int i = 0; i < failed.size(); i++) {
+                tableRows.set(failed.get(i), retried.get(i));
             }
         }
+        List<String> successful = tableRows.stream()
+                .filter(row -> !row.contains("FAILED") && !row.contains("SKIP")).toList();
+        int evaluated = successful.size();
+        long consistent = successful.stream().filter(row -> row.contains("一致")).count();
 
         log.info("=== 黄金集偏差分布表（逐样本 |AI-教师| vs 教师总分×5%）===");
         log.info("样本            | 教师总分 | AI总分 | |Δ|   | 阈值  | 指标偏差                    | 判定   | 重试 | 耗时");
@@ -197,39 +152,7 @@ public class GoldenEvalRunner implements CommandLineRunner {
             }
 
             // 一致性比对：|AI-教师| ≤ 教师总分×5%
-            BigDecimal teacherTotal = sample.getTeacherTotal();
-            BigDecimal aiTotal = outcome.totalScore();
-            BigDecimal deviation = aiTotal.subtract(teacherTotal).abs();
-            BigDecimal threshold = teacherTotal.multiply(CONSISTENCY_THRESHOLD_RATIO)
-                    .setScale(2, RoundingMode.HALF_UP);
-            boolean isConsistent = deviation.compareTo(threshold) <= 0;
-
-            // 逐指标偏差（教师分→AI分）
-            Map<String, BigDecimal> aiMetrics = objectMapper.readValue(
-                    outcome.metricScoresJson(), new TypeReference<LinkedHashMap<String, BigDecimal>>() {
-                    });
-            StringBuilder metricDev = new StringBuilder();
-            for (Map.Entry<String, BigDecimal> entry : teacherMetrics.entrySet()) {
-                BigDecimal aiScore = aiMetrics.getOrDefault(entry.getKey(), BigDecimal.ZERO);
-                BigDecimal d = aiScore.subtract(entry.getValue()).abs();
-                if (metricDev.length() > 0) {
-                    metricDev.append(" ");
-                }
-                metricDev.append(entry.getKey()).append(":Δ").append(d.stripTrailingZeros().toPlainString());
-            }
-
-            goldenDatasetMapper.updateById(withConsistency(sample,
-                    isConsistent ? BigDecimal.ONE : BigDecimal.ZERO));
-            return String.format("%-14s | %-7s | %-6s | %-5s | %-5s | %-26s | %-5s | %-3d  | %dms",
-                    label,
-                    teacherTotal.stripTrailingZeros().toPlainString(),
-                    aiTotal.stripTrailingZeros().toPlainString(),
-                    deviation.stripTrailingZeros().toPlainString(),
-                    threshold.stripTrailingZeros().toPlainString(),
-                    metricDev.toString(),
-                    isConsistent ? "一致" : "偏差",
-                    outcome.retryCount(),
-                    outcome.elapsedMs());
+            return recordOutcome(sample, outcome, teacherMetrics, label);
         } catch (Exception e) {
             log.error("送评异常: {} err={}", label, e.getMessage(), e);
             return String.format("%-14s | %-7s | FAILED：%s", label, sample.getTeacherTotal(), e.getMessage());
@@ -252,5 +175,60 @@ public class GoldenEvalRunner implements CommandLineRunner {
         update.setLastConsistency(consistency == null ? null
                 : consistency.setScale(3, RoundingMode.HALF_UP));
         return update;
+    }
+
+    private List<String> evaluateBatch(List<GoldenDataset> samples, PromptTemplate template,
+                                       LlmConfig cfg, Map<String, BigDecimal> nameWeight) throws Exception {
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            List<java.util.concurrent.Future<String>> futures = new ArrayList<>();
+            for (GoldenDataset sample : samples) {
+                futures.add(pool.submit(() -> evaluateOne(sample, template, cfg, nameWeight)));
+            }
+            List<String> rows = new ArrayList<>();
+            for (var future : futures) {
+                rows.add(future.get());
+            }
+            return rows;
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    private String recordOutcome(GoldenDataset sample, EvaluationOutcome outcome,
+                                 Map<String, BigDecimal> teacherMetrics, String label) throws Exception {
+        BigDecimal teacherTotal = sample.getTeacherTotal();
+        BigDecimal aiTotal = outcome.totalScore();
+        BigDecimal deviation = aiTotal.subtract(teacherTotal).abs();
+        BigDecimal threshold = teacherTotal.multiply(CONSISTENCY_THRESHOLD_RATIO)
+                .setScale(2, RoundingMode.HALF_UP);
+        boolean isConsistent = deviation.compareTo(threshold) <= 0;
+
+        // 逐指标偏差（教师分→AI分）
+        Map<String, BigDecimal> aiMetrics = objectMapper.readValue(
+                outcome.metricScoresJson(), new TypeReference<LinkedHashMap<String, BigDecimal>>() {
+                });
+        StringBuilder metricDev = new StringBuilder();
+        for (Map.Entry<String, BigDecimal> entry : teacherMetrics.entrySet()) {
+            BigDecimal aiScore = aiMetrics.getOrDefault(entry.getKey(), BigDecimal.ZERO);
+            BigDecimal d = aiScore.subtract(entry.getValue()).abs();
+            if (metricDev.length() > 0) {
+                metricDev.append(" ");
+            }
+            metricDev.append(entry.getKey()).append(":Δ").append(d.stripTrailingZeros().toPlainString());
+        }
+
+        goldenDatasetMapper.updateById(withConsistency(sample,
+                isConsistent ? BigDecimal.ONE : BigDecimal.ZERO));
+        return String.format("%-14s | %-7s | %-6s | %-5s | %-5s | %-26s | %-5s | %-3d  | %dms",
+                label,
+                teacherTotal.stripTrailingZeros().toPlainString(),
+                aiTotal.stripTrailingZeros().toPlainString(),
+                deviation.stripTrailingZeros().toPlainString(),
+                threshold.stripTrailingZeros().toPlainString(),
+                metricDev.toString(),
+                isConsistent ? "一致" : "偏差",
+                outcome.retryCount(),
+                outcome.elapsedMs());
     }
 }

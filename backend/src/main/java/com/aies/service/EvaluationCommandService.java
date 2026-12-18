@@ -159,12 +159,19 @@ public class EvaluationCommandService {
     /** E-03 触发重评（UC-23：前置REVIEWED/FAILED；置PENDING→MQ→管道写source=RE_EVALUATE新版本） */
     @Transactional
     public void reEvaluate(long evaluationId, LoginPrincipal principal) {
-        AccessContext ctx = requireAccessible(evaluationId, principal);
+        AccessContext ctx = requireAccessible(evaluationId, principal,
+                evaluationResultMapper.selectForUpdate(evaluationId));
         EvaluationResult result = ctx.result();
         if (!EvaluationService.STATUS_REVIEWED.equals(result.getStatus())
                 && !EvaluationService.STATUS_FAILED.equals(result.getStatus())) {
             throw new BusinessException(ErrorCode.PARAM_ERROR,
                     "当前状态不允许重评（当前" + result.getStatus() + "，仅REVIEWED/FAILED）");
+        }
+        Long pending = appealMapper.selectCount(new LambdaQueryWrapper<EvaluationAppeal>()
+                .eq(EvaluationAppeal::getEvaluationId, evaluationId)
+                .eq(EvaluationAppeal::getStatus, "PENDING"));
+        if (pending != null && pending > 0) {
+            throw new BusinessException(ErrorCode.PARAM_ERROR, "申诉处理中，暂不能重新发起 AI 评价");
         }
         if (!"SUCCESS".equals(ctx.submission().getParseStatus())
                 || ctx.submission().getParsedTextKey() == null) {
@@ -347,7 +354,10 @@ public class EvaluationCommandService {
     /** 归属校验（spec决策2）：不存在→40400；STUDENT→40400同形（无命令权限，防探测同口径）；
      *  TEACHER须为task归属教师否则40400；ADMIN放行 */
     private AccessContext requireAccessible(long evaluationId, LoginPrincipal principal) {
-        EvaluationResult result = evaluationResultMapper.selectById(evaluationId);
+        return requireAccessible(evaluationId, principal, evaluationResultMapper.selectById(evaluationId));
+    }
+
+    private AccessContext requireAccessible(long evaluationId, LoginPrincipal principal, EvaluationResult result) {
         if (result == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
@@ -390,19 +400,9 @@ public class EvaluationCommandService {
 
     /** 复核响应VO（metricScores直接取校验通过的入参映射，免二次JSON解析） */
     private EvaluationVO toVo(EvaluationResult result, Map<String, BigDecimal> metricScores) {
-        EvaluationVO vo = new EvaluationVO();
-        vo.setId(result.getId());
-        vo.setSubmissionId(result.getSubmissionId());
-        vo.setStatus(result.getStatus());
-        vo.setCurrentVersionNo(result.getCurrentVersionNo());
-        vo.setTotalScore(result.getTotalScore());
-        vo.setMetricScores(metricScores);
-        vo.setAiComment(result.getAiComment());
-        vo.setAiModel(result.getAiModel());
+        EvaluationVO vo = EvaluationVO.from(result, metricScores);
         // 复核刚写入 reviewer_id，返回体必须带上审核人姓名，否则前端要等下次查询才有值
         vo.setReviewerName(reviewerName(result.getReviewerId()));
-        vo.setErrorCode(result.getErrorCode());
-        vo.setUpdateTime(result.getUpdateTime());
         vo.setTraceId(result.getTraceId());
         return vo;
     }
@@ -416,7 +416,12 @@ public class EvaluationCommandService {
         return reviewer == null ? null : reviewer.getRealName();
     }
 
-    /** 归属校验产物（result+submission一次装载，避免二次查询） */
+    /**
+     * 归属校验产物（result+submission一次装载，避免二次查询）
+     *
+     * @param result 评价结果
+     * @param submission 对应的提交记录
+     */
     private record AccessContext(EvaluationResult result, Submission submission) {
     }
 }

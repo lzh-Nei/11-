@@ -8,9 +8,6 @@ export const ADMIN_GOLDEN_THRESHOLD = 0.7
 export const ADMIN_PAGE_SIZE = 10
 /** 日志类长列表页大小 */
 export const ADMIN_PAGE_SIZE_LARGE = 20
-/** 需要一次性拉全量的下拉数据（班级等）页大小与最大页数 */
-export const ADMIN_FULL_PAGE_SIZE = 100
-export const ADMIN_FULL_MAX_PAGES = 20
 
 export const ROLE_LABEL: Record<string, string> = {
   STUDENT: '学生',

@@ -2,52 +2,29 @@ package com.aies.service;
 
 import com.aies.common.RoleCodes;
 import com.aies.common.BusinessException;
-import com.aies.common.RoleCodes;
 import com.aies.common.ErrorCode;
-import com.aies.common.RoleCodes;
 import com.aies.entity.Submission;
-import com.aies.common.RoleCodes;
 import com.aies.entity.SysClass;
-import com.aies.common.RoleCodes;
 import com.aies.entity.User;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.SubmissionMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.SysClassMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.UserMapper;
-import com.aies.common.RoleCodes;
 import com.aies.model.FileMeta;
-import com.aies.common.RoleCodes;
 import com.aies.model.FileMetaVO;
-import com.aies.common.RoleCodes;
 import com.aies.security.LoginPrincipal;
-import com.aies.common.RoleCodes;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.aies.common.RoleCodes;
 import lombok.RequiredArgsConstructor;
-import com.aies.common.RoleCodes;
 import org.springframework.stereotype.Service;
 
-import com.aies.common.RoleCodes;
 import java.io.IOException;
-import com.aies.common.RoleCodes;
 import java.util.ArrayList;
-import com.aies.common.RoleCodes;
 import java.util.HashMap;
-import com.aies.common.RoleCodes;
-import java.util.LinkedHashSet;
-import com.aies.common.RoleCodes;
+import java.util.LinkedHashMap;
 import java.util.List;
-import com.aies.common.RoleCodes;
 import java.util.Map;
-import com.aies.common.RoleCodes;
 import java.util.Objects;
-import com.aies.common.RoleCodes;
 import java.util.Set;
-import com.aies.common.RoleCodes;
 import java.util.function.Function;
-import com.aies.common.RoleCodes;
 import java.util.stream.Collectors;
 
 /**
@@ -67,25 +44,26 @@ public class FileCenterService {
     /** 已入库文件列表（仅管理员；上传者优先取上传元数据，历史文件回查提交记录）。 */
     public List<FileMetaVO> listFiles(LoginPrincipal principal) throws IOException {
         requireAdmin(principal);
-        List<FileMeta> files = store.listFiles();
-        if (files.isEmpty()) {
-            return List.of();
-        }
-
-        Set<String> fileKeys = files.stream().map(FileMeta::id)
-                .collect(Collectors.toCollection(LinkedHashSet::new));
+        Map<String, FileMeta> entries = new LinkedHashMap<>();
+        store.listFiles().forEach(file -> entries.put(file.id(), file));
+        Map<String, Long> submissionIds = new HashMap<>();
         Map<String, Long> submissionUploaders = new HashMap<>();
         List<Submission> submissions = submissionMapper.selectList(new LambdaQueryWrapper<Submission>()
-                .in(Submission::getFileKey, fileKeys));
+                .isNotNull(Submission::getFileKey));
         if (submissions != null) {
             for (Submission submission : submissions) {
-                if (submission.getFileKey() != null && submission.getStudentId() != null) {
-                    submissionUploaders.putIfAbsent(submission.getFileKey(), submission.getStudentId());
+                String key = submission.getFileKey();
+                if (key == null || store.isHidden(key)) {
+                    continue;
                 }
+                submissionUploaders.putIfAbsent(key, submission.getStudentId());
+                submissionIds.putIfAbsent(key, submission.getId());
+                entries.putIfAbsent(key, new FileMeta(key, submission.getFileName(), submission.getFileSize(),
+                        null, submission.getCreateTime().toString(), submission.getStudentId()));
             }
         }
 
-        Set<Long> uploaderIds = files.stream()
+        Set<Long> uploaderIds = entries.values().stream()
                 .map(meta -> meta.uploaderId() != null
                         ? meta.uploaderId() : submissionUploaders.get(meta.id()))
                 .filter(Objects::nonNull)
@@ -103,7 +81,7 @@ public class FileCenterService {
                                 (left, right) -> left));
 
         List<FileMetaVO> result = new ArrayList<>();
-        for (FileMeta meta : files) {
+        for (FileMeta meta : entries.values()) {
             Long uploaderId = meta.uploaderId() != null
                     ? meta.uploaderId() : submissionUploaders.get(meta.id());
             User user = uploaderId == null ? null : users.get(uploaderId);
@@ -113,7 +91,8 @@ public class FileCenterService {
                     : (user.getRealName() == null || user.getRealName().isBlank()
                             ? user.getUsername() : user.getRealName());
             result.add(new FileMetaVO(meta.id(), meta.name(), meta.size(), meta.uploadTime(),
-                    uploaderId, uploaderName, clazz == null ? null : clazz.getClassName()));
+                    uploaderId, uploaderName, clazz == null ? null : clazz.getClassName(),
+                    submissionIds.get(meta.id())));
         }
         return result;
     }

@@ -116,8 +116,8 @@ async function load() {
   loading.value = true
   error.value = null
   try {
-    const result = await taskApi.list(1, 100, undefined, undefined, 'PENDING')
-    rows.value = [...result.records].sort(
+    const records = await taskApi.listAll('PENDING')
+    rows.value = records.sort(
       (a, b) => new Date(a.deadline).getTime() - new Date(b.deadline).getTime()
     )
   } catch (e) {

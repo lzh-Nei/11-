@@ -447,7 +447,7 @@ class AdminServiceTest {
         when(userMapper.selectById(6L)).thenReturn(user(6L, "stu06", "STUDENT"));
         when(rbacMapper.selectRoleCodes(6L)).thenReturn(List.of("STUDENT"));
         UserDeletionImpactVO impact = new UserDeletionImpactVO(6L, "stu06", "测试6",
-                List.of("STUDENT"), false, "", 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1);
+                List.of("STUDENT"), false, "", 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1);
         when(userCascadeService.impact(any(), anyList(), eq(false), eq(""))).thenReturn(impact);
 
         userService.forceDelete(6L, admin);
@@ -692,7 +692,7 @@ class AdminServiceTest {
         var config = systemService.config();
 
         assertThat(config.smtpConfigured()).isFalse();
-        assertThat(config.captchaExpireSeconds()).isEqualTo(300);
+        assertThat(config.captchaExpireSeconds()).isEqualTo(60);
         assertThat(config.emailCooldownSeconds()).isEqualTo(60);
         assertThat(config.counts().users()).isZero();
     }

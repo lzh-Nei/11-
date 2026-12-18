@@ -1,7 +1,7 @@
 import type { TaskInfo } from '@/api/task'
 
 /** 是否已过截止（关闭状态或截止时间已到） */
-export function isTaskOverdue(task: TaskInfo): boolean {
+function isTaskOverdue(task: TaskInfo): boolean {
   if (task.status === 'CLOSED') return true
   return new Date(task.deadline).getTime() <= Date.now()
 }

@@ -2,46 +2,26 @@ package com.aies.service;
 
 import com.aies.common.RoleCodes;
 import com.aies.dto.admin.AdminDtos.AdminEvaluationVO;
-import com.aies.common.RoleCodes;
 import com.aies.entity.EvaluationResult;
-import com.aies.common.RoleCodes;
 import com.aies.entity.Submission;
-import com.aies.common.RoleCodes;
 import com.aies.entity.Task;
-import com.aies.common.RoleCodes;
 import com.aies.entity.User;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.EvaluationResultMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.SubmissionMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.TaskMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.UserMapper;
-import com.aies.common.RoleCodes;
 import com.aies.security.LoginPrincipal;
-import com.aies.common.RoleCodes;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.aies.common.RoleCodes;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
-import com.aies.common.RoleCodes;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.aies.common.RoleCodes;
 import lombok.RequiredArgsConstructor;
-import com.aies.common.RoleCodes;
 import org.springframework.stereotype.Service;
-import com.aies.common.RoleCodes;
 import org.springframework.util.StringUtils;
 
-import com.aies.common.RoleCodes;
 import java.util.List;
-import com.aies.common.RoleCodes;
 import java.util.Map;
-import com.aies.common.RoleCodes;
 import java.util.Objects;
-import com.aies.common.RoleCodes;
 import java.util.function.Function;
-import com.aies.common.RoleCodes;
 import java.util.stream.Collectors;
 
 /**
@@ -111,6 +91,21 @@ public class AdminEvaluationService {
         }
         Page<EvaluationResult> result = evaluationResultMapper.selectPage(Page.of(page, size), wrapper);
 
+        return toEvaluationPage(result);
+    }
+
+    private Page<AdminEvaluationVO> emptyPage(long page, long size) {
+        return new Page<>(page, size, 0);
+    }
+
+    private String displayName(User user) {
+        if (user == null) {
+            return null;
+        }
+        return StringUtils.hasText(user.getRealName()) ? user.getRealName() : user.getUsername();
+    }
+
+    private Page<AdminEvaluationVO> toEvaluationPage(Page<EvaluationResult> result) {
         List<Long> submissionIds = result.getRecords().stream()
                 .map(EvaluationResult::getSubmissionId).filter(Objects::nonNull).distinct().toList();
         Map<Long, Submission> submissions = submissionIds.isEmpty() ? Map.of()
@@ -148,16 +143,5 @@ public class AdminEvaluationService {
         Page<AdminEvaluationVO> voPage = new Page<>(result.getCurrent(), result.getSize(), result.getTotal());
         voPage.setRecords(records);
         return voPage;
-    }
-
-    private Page<AdminEvaluationVO> emptyPage(long page, long size) {
-        return new Page<>(page, size, 0);
-    }
-
-    private String displayName(User user) {
-        if (user == null) {
-            return null;
-        }
-        return StringUtils.hasText(user.getRealName()) ? user.getRealName() : user.getUsername();
     }
 }

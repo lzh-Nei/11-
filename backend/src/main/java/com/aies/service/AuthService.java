@@ -82,7 +82,9 @@ public class AuthService {
             recordLoginFailure(request.getUsername());
             throw new BusinessException(ErrorCode.AUTH_FAIL.getCode(), AUTH_FAIL_MSG);
         }
-        return doLogin(user);
+        LoginResponse result = doLogin(user);
+        rateLimiter.delete(RedisKeys.loginFail(request.getUsername()));
+        return result;
     }
 
     /**
@@ -264,7 +266,7 @@ public class AuthService {
     private LoginResponse doLogin(User user) {
         if (user.getStatus() == null || user.getStatus() != STATUS_ENABLED) {
             // UC-01 E1：账号禁用 → 40103
-            throw new BusinessException(ErrorCode.ACCOUNT_LOCKED);
+            throw new BusinessException(ErrorCode.ACCOUNT_LOCKED, "账号已被禁用，请联系管理员");
         }
         JwtService.TokenPair pair =
                 jwtService.issueTokens(user.getId(), jwtService.primaryRole(user.getId()));
@@ -290,7 +292,7 @@ public class AuthService {
 
     private void checkNotLocked(String username) {
         if (rateLimiter.exists(RedisKeys.loginLock(username))) {
-            throw new BusinessException(ErrorCode.ACCOUNT_LOCKED);
+            throw new BusinessException(ErrorCode.ACCOUNT_LOCKED, "登录失败次数过多，账号已临时锁定，请稍后再试");
         }
     }
 

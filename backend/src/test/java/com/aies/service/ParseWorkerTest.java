@@ -186,4 +186,28 @@ class ParseWorkerTest {
         verify(notificationService, never()).notify(anyLong(), anyString(), anyString(),
                 anyString(), anyString());
     }
+
+    @Test
+    void screenshotTextGoesToTheEvaluationQueue() throws Exception {
+        Submission item = submission(7L, "jpg", "PENDING");
+        when(submissionMapper.selectById(7L)).thenReturn(item);
+        when(fileStorage.openStream("f".repeat(32))).thenReturn(new ByteArrayInputStream(new byte[0]));
+        when(parseService.extractScreenshot(any(InputStream.class), eq("jpg"))).thenReturn("截图内容");
+        worker.onMessage(new ParseMessage(7L));
+        assertThat(item.getParseStatus()).isEqualTo("SUCCESS");
+        verify(commandPublisher).sendEval(new EvalMessage(7L));
+        verify(parseService, never()).extractDocx(any(InputStream.class));
+    }
+
+    @Test
+    void unreadableScreenshotDoesNotProduceAnEvaluation() throws Exception {
+        Submission item = submission(8L, "png", "PENDING");
+        when(submissionMapper.selectById(8L)).thenReturn(item);
+        when(fileStorage.openStream("f".repeat(32))).thenReturn(new ByteArrayInputStream(new byte[0]));
+        when(parseService.extractScreenshot(any(InputStream.class), eq("png")))
+                .thenThrow(new IOException("未提取到文字"));
+        worker.onMessage(new ParseMessage(8L));
+        assertThat(item.getParseStatus()).isEqualTo("FAILED");
+        verify(commandPublisher, never()).sendEval(any(EvalMessage.class));
+    }
 }

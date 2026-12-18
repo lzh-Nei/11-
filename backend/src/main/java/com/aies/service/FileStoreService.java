@@ -276,6 +276,10 @@ public class FileStoreService {
     }
 
     /** 从文件中心移除（软删除）：保留原件，避免已提交作业的下载链接失效。 */
+    public boolean isHidden(String id) {
+        return Files.exists(fileDir.resolve(id + ".hidden"));
+    }
+
     public void hide(String id) throws IOException {
         requireFile(id);
         Files.createFile(fileDir.resolve(id + ".hidden"));
@@ -283,15 +287,6 @@ public class FileStoreService {
 
     public Path resolveFile(String id) {
         return requireFile(id);
-    }
-
-    /**
-     * UC-16 提交域复用：单文件落盘+登记（UUID32 重命名，S-07 用户输入禁入 key）。
-     * 与分片合并共用 files/ 目录与 meta 结构，桶化迁移时仅需替换本层实现。
-     */
-    public FileMeta storeSingle(String name, InputStream in, long size, Long uploaderId) throws IOException {
-        ensureDirs();
-        return storeFile(name, in, size, uploaderId);
     }
 
     /* ==================== 内部工具 ==================== */

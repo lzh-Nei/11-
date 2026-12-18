@@ -4,7 +4,7 @@
     <header class="page-head">
       <div>
         <h3>被指派申诉</h3>
-        <p>学生申诉会随机改派给其他教师；请核对申诉理由后重新评分或填写驳回理由</p>
+        <p>学生申诉会随机改派给其他教师；请核对申诉理由后，在最近一次评分基础上直接调整并提交复核，或填写驳回理由</p>
       </div>
       <div class="actions">
         <el-select v-model="filter" size="small" style="width: 130px">
@@ -52,7 +52,7 @@
             <template #default="{ row }">
               <template v-if="row.status === 'PENDING'">
                 <el-button size="small" text type="primary" @click="openEvaluation(row)">
-                  去复评
+                  接手复评
                 </el-button>
                 <el-button
                   size="small"
@@ -158,8 +158,8 @@ async function load() {
   loading.value = true
   error.value = null
   try {
-    const result = await evaluationApi.assignedAppeals(1, 100)
-    rows.value = [...result.records].sort(
+    const records = await evaluationApi.assignedAppealsAll()
+    rows.value = records.sort(
       (a, b) => new Date(b.createTime).getTime() - new Date(a.createTime).getTime()
     )
   } catch (e) {

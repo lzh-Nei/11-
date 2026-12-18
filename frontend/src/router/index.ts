@@ -1,22 +1,14 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { pathScene, track } from '@/utils/track'
-import LoginView from '@/views/LoginView.vue'
-import RegisterView from '@/views/RegisterView.vue'
-import ForgotPasswordView from '@/views/ForgotPasswordView.vue'
-import AppLayout from '@/components/layout/AppLayout.vue'
-import StudentTasks from '@/views/StudentTasks.vue'
-import StudentSubmit from '@/views/StudentSubmit.vue'
-import StudentSubmissions from '@/views/StudentSubmissions.vue'
-import EvaluationReport from '@/views/EvaluationReport.vue'
 
 const router = createRouter({
   history: createWebHistory(),
   routes: [
-    { path: '/login', name: 'login', component: LoginView, meta: { public: true } },
+    { path: '/login', name: 'login', component: () => import('@/views/LoginView.vue'), meta: { public: true } },
     // W8-C3 UC-43/44：注册与找回密码（公开路由，与/login同级）
-    { path: '/register', name: 'register', component: RegisterView, meta: { public: true } },
-    { path: '/forgot-password', name: 'forgot-password', component: ForgotPasswordView, meta: { public: true } },
+    { path: '/register', name: 'register', component: () => import('@/views/RegisterView.vue'), meta: { public: true } },
+    { path: '/forgot-password', name: 'forgot-password', component: () => import('@/views/ForgotPasswordView.vue'), meta: { public: true } },
     {
       // 登录首页：全屏实时数据大屏（不套侧栏外壳）
       path: '/screen',
@@ -28,13 +20,13 @@ const router = createRouter({
        下钻页（提交作业/评价报告/复核台）同样挂在外壳下，新窗口打开时保持左右布局 ══════════ */
     {
       path: '/',
-      component: AppLayout,
+      component: () => import('@/components/layout/AppLayout.vue'),
       children: [
         { path: '', name: 'home', redirect: '/screen' },
         {
           path: 'tasks',
           name: 'student-tasks',
-          component: StudentTasks,
+          component: () => import('@/views/StudentTasks.vue'),
           meta: { roles: ['STUDENT'] }
         },
         {
@@ -46,32 +38,32 @@ const router = createRouter({
         {
           path: 'tasks/:id/submit',
           name: 'student-submit',
-          component: StudentSubmit,
+          component: () => import('@/views/StudentSubmit.vue'),
           meta: { roles: ['STUDENT'] }
         },
         {
           path: 'submissions',
           name: 'student-submissions',
-          component: StudentSubmissions,
+          component: () => import('@/views/StudentSubmissions.vue'),
           meta: { roles: ['STUDENT'] }
         },
         {
           path: 'my-evaluations',
           name: 'my-evaluations',
-          redirect: '/modules?group=study&child=submissions',
+          redirect: '/modules?group=study&child=my-evaluations',
           meta: { roles: ['STUDENT'] }
         },
         {
           // 旧版报表驾驶舱书签兼容：功能已拆分到学习/教学分析的多个业务模块
           path: 'report.html',
           name: 'legacy-report',
-          redirect: '/modules?group=analysis&child=score-overview'
+          redirect: '/modules?group=analysis'
         },
         {
           // 评价详情：需 evaluation:view；越权查看他人评价由后端 40301 兜底（页面友好提示）
           path: 'evaluations/:id',
           name: 'evaluation-report',
-          component: EvaluationReport,
+          component: () => import('@/views/EvaluationReport.vue'),
           meta: { permission: 'evaluation:view' }
         },
         {

@@ -1,3 +1,4 @@
+import { fetchAllPages } from '@/utils/pagination'
 import request from './request'
 import type { PageResult } from './task'
 
@@ -67,6 +68,12 @@ export interface ReviewPayload {
 }
 
 export const evaluationApi = {
+  myAppealsAll(): Promise<AppealVO[]> {
+    return fetchAllPages((page, size) => evaluationApi.myAppeals(page, size), row => row.id)
+  },
+  assignedAppealsAll(): Promise<AppealVO[]> {
+    return fetchAllPages((page, size) => evaluationApi.assignedAppeals(page, size), row => row.id)
+  },
   /** E-01 评价当前值查询（学生限本人，IDOR 40400同形） */
   async detail(id: number): Promise<EvaluationVO> {
     return (await request.get(`/evaluations/${id}`)) as unknown as EvaluationVO

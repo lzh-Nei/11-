@@ -1,3 +1,4 @@
+import { fetchAllPages } from '@/utils/pagination'
 import request, { fetchBlob } from './request'
 import type { PageResult } from './task'
 
@@ -34,6 +35,9 @@ export interface SubmissionVO {
 }
 
 export const submissionApi = {
+  mineAll(): Promise<SubmissionMine[]> {
+    return fetchAllPages((page, size) => submissionApi.mine(page, size), row => row.id)
+  },
   /** S-01 提交作业（multipart，onUploadProgress 提供真实上传进度回调） */
   async submit(
     taskId: number,

@@ -121,8 +121,7 @@ async function load() {
   loading.value = true
   error.value = null
   try {
-    const result = await teacherWorkflowApi.list({ page: 1, size: 100, stage: 'history' })
-    rows.value = result.records
+    rows.value = await teacherWorkflowApi.historyAll()
   } catch (e) {
     error.value = apiErrorMessage(e, '学生成绩加载失败，请稍后重试')
   } finally {

@@ -1,10 +1,11 @@
 <template>
-  <router-view />
+  <ElConfigProvider :locale="zhCn"><router-view /></ElConfigProvider>
 </template>
 
 <script setup lang="ts">
 import { onBeforeUnmount, watch } from 'vue'
-import { ElNotification } from 'element-plus'
+import { ElConfigProvider, ElNotification } from 'element-plus'
+import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import { useAuthStore } from '@/stores/auth'
 import { useChatStore } from '@/stores/chat'
 import { useNotificationStore } from '@/stores/notification'
@@ -23,6 +24,14 @@ interface ChatEvent {
   id?: number
   senderId?: number
   receiverId?: number
+  content?: string
+}
+
+interface GroupChatEvent {
+  id?: number
+  classId?: number
+  senderId?: number
+  senderName?: string
   content?: string
 }
 
@@ -62,13 +71,28 @@ const unsubscribe = onRealtimeEvent((event) => {
     }
     return
   }
+  if (event.type === 'chat.group.message') {
+    // 班级群新消息：仅他人消息计入未读并提醒，当前正在查看该群时由聊天页处理
+    const message = (event.data ?? {}) as GroupChatEvent
+    const myId = auth.me?.id
+    if (!message.id || !message.classId || !myId || message.senderId === myId) return
+    if (chatStore.activeKey === `group:${message.classId}`) return
+    chatStore.addGroupUnread(message.classId)
+    ElNotification({
+      title: '班级群聊新消息',
+      message: `${message.senderName || '同学'}：${(message.content ?? '').slice(0, 60)}`,
+      type: 'info',
+      duration: 5000
+    })
+    return
+  }
   if (event.type !== 'chat.message') return
   // 全局新消息提醒：聊天页只负责当前会话已读，未读计数与 toast 在此统一处理
   const message = (event.data ?? {}) as ChatEvent
   const myId = auth.me?.id
   if (!message.id || !myId || message.receiverId !== myId) return
   const peerId = message.senderId ?? 0
-  if (peerId === chatStore.activePeerId) return
+  if (`peer:${peerId}` === chatStore.activeKey) return
   chatStore.addUnread(peerId)
   const text = (message.content ?? '').slice(0, 60)
   ElNotification({

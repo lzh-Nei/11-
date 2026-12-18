@@ -1,49 +1,65 @@
 <template>
-  <!-- 在线聊天（V20/V21）：学生 ↔ 任课教师、管理员 ↔ 全部教师，历史走 REST，新消息走 /ws chat.message -->
+  <!-- 在线聊天（V20/V22）：班级群聊 + 学生 ↔ 任课教师、管理员 ↔ 全部教师一对一，历史走 REST，新消息走 /ws -->
   <div class="chat-page">
     <aside class="contacts">
       <header class="contacts-head">
         <div class="head-row">
           <h2>消息</h2>
-          <button type="button" class="refresh" :disabled="loadingContacts" @click="refreshContacts">
+          <button type="button" class="refresh" :disabled="loadingContacts" @click="refreshConversations">
             {{ loadingContacts ? '刷新中…' : '刷新' }}
           </button>
         </div>
         <span class="hint">{{ hintText }}</span>
       </header>
       <div v-if="loadingContacts" class="empty">加载中…</div>
-      <div v-else-if="!contacts.length" class="empty">暂无可联系人</div>
-      <button
-        v-for="item in contacts"
-        :key="item.userId"
-        class="contact"
-        :class="{ active: item.userId === activeId }"
-        @click="open(item.userId)"
-      >
-        <span class="avatar">{{ initial(item.realName) }}</span>
-        <span class="contact-meta">
-          <span class="contact-name">
-            {{ item.realName }}
-            <i>{{ roleLabel(item.role) }}</i>
+      <div v-else-if="listError" class="empty">
+        {{ listError }}
+        <button type="button" class="retry" @click="loadConversations()">重新加载</button>
+      </div>
+      <div v-else-if="!conversations.length" class="empty">暂无可聊天会话</div>
+      <template v-else>
+        <button
+          v-for="item in conversations"
+          :key="item.key"
+          class="contact"
+          :class="{ active: item.key === activeKey }"
+          @click="open(item)"
+        >
+          <span class="avatar" :class="{ group: item.kind === 'group' }">{{ initial(item.title) }}</span>
+          <span class="contact-meta">
+            <span class="contact-name">
+              {{ item.title }}
+              <i>{{ item.subtitle }}</i>
+            </span>
+            <span class="contact-preview">{{ item.preview }}</span>
           </span>
-          <span class="contact-preview">{{ item.lastContent || '暂无消息' }}</span>
-        </span>
-        <span class="contact-right">
-          <time>{{ shortTime(item.lastTime) }}</time>
-          <b v-if="unreadOf(item.userId) > 0" class="unread">
-            {{ unreadOf(item.userId) > 99 ? '99+' : unreadOf(item.userId) }}
-          </b>
-        </span>
-        <span class="online-dot" :class="{ on: item.online }" :title="item.online ? '在线' : '离线'" />
-      </button>
+          <span class="contact-right">
+            <time>{{ shortTime(item.lastTime) }}</time>
+            <b v-if="item.unread > 0" class="unread">
+              {{ item.unread > 99 ? '99+' : item.unread }}
+            </b>
+          </span>
+          <span
+            v-if="item.kind === 'peer'"
+            class="online-dot"
+            :class="{ on: item.online }"
+            :title="item.online ? '在线' : '离线'"
+          />
+        </button>
+      </template>
     </aside>
 
     <section class="panel">
-      <template v-if="activeContact">
+      <template v-if="activeConversation">
         <header class="panel-head">
-          <b>{{ activeContact.realName }}</b>
-          <span class="status" :class="{ on: activeContact.online }">
-            {{ activeContact.online ? '在线' : '离线' }}
+          <b>{{ activeConversation.title }}</b>
+          <span v-if="activeConversation.kind === 'group'" class="status">
+            {{ groupStatusText }}
+          </span>
+          <el-button v-if="activeConversation.kind === 'group'" size="small"
+            :loading="membersLoading" @click="showMembers(activeConversation.id)">群成员</el-button>
+          <span v-else class="status" :class="{ on: activeConversation.online }">
+            {{ activeConversation.online ? '在线' : '离线' }}
           </span>
         </header>
 
@@ -69,6 +85,12 @@
             class="message-row"
             :class="{ mine: message.senderId === myId }"
           >
+            <span
+              v-if="activeConversation.kind === 'group' && message.senderId !== myId"
+              class="sender"
+            >
+              {{ message.senderName || '同学' }}
+            </span>
             <div class="bubble">{{ message.content }}</div>
             <time>{{ shortTime(message.createTime) }}</time>
           </div>
@@ -83,7 +105,7 @@
             v-model="draft"
             maxlength="1000"
             rows="2"
-            placeholder="输入消息，Enter 发送，Shift + Enter 换行"
+            :placeholder="composerPlaceholder"
             @keydown.enter.exact.prevent="send"
           />
           <div class="composer-side">
@@ -95,14 +117,27 @@
           </div>
         </form>
       </template>
-      <div v-else class="empty big">选择左侧联系人开始聊天</div>
+      <div v-else class="empty big">选择左侧会话开始聊天</div>
     </section>
+    <el-dialog v-model="membersOpen" title="班级群成员" width="min(440px, 90vw)">
+      <p v-if="!members.length">暂无可私聊的成员</p>
+      <div v-for="member in members" :key="member.key" class="group-member">
+        <span>{{ member.title }} · {{ member.subtitle }}</span>
+        <el-button size="small" @click="membersOpen = false; open(member)">发起私聊</el-button>
+      </div>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { chatApi, type ChatContact, type ChatMessage } from '@/api/chat'
+import {
+  chatApi,
+  type ChatContact,
+  type ChatGroup,
+  type ChatGroupMessage,
+  type ChatMessage
+} from '@/api/chat'
 import { onRealtimeEvent, realtimeConnected, type RealtimeEvent } from '@/utils/realtime'
 import { roleLabel } from '@/constants/admin'
 import { useAuthStore } from '@/stores/auth'
@@ -112,16 +147,44 @@ const PAGE_SIZE = 30
 /** 在线状态无服务端事件，靠定时拉取会话列表刷新（60s）+ 窗口聚焦/WS 重连即时刷新 */
 const CONTACTS_REFRESH_MS = 60000
 
+type ConversationKind = 'peer' | 'group'
+
+/** 会话列表统一视图：一对一与班级群共用一套渲染，属性按 kind 取值 */
+interface Conversation {
+  key: string
+  kind: ConversationKind
+  id: number
+  title: string
+  subtitle: string
+  preview: string
+  lastTime: string | null
+  online: boolean
+  unread: number
+  memberCount: number
+  teacherName: string | null
+}
+
+/** 消息列表统一视图：一对一无发言人姓名，群消息展示发言人 */
+interface DisplayMessage {
+  id: number
+  senderId: number
+  senderName: string
+  content: string
+  createTime: string
+}
+
 const auth = useAuthStore()
 const chatStore = useChatStore()
+const groups = ref<ChatGroup[]>([])
 const contacts = ref<ChatContact[]>([])
-const messages = ref<ChatMessage[]>([])
-const activeId = ref<number | null>(null)
+const messages = ref<DisplayMessage[]>([])
+const activeKey = ref('')
 const draft = ref('')
 const loadingContacts = ref(false)
 const loadingMessages = ref(false)
 const sending = ref(false)
 const hasMore = ref(false)
+const listError = ref<string | null>(null)
 const messagesError = ref<string | null>(null)
 const sendError = ref<string | null>(null)
 const scrollRef = ref<HTMLElement | null>(null)
@@ -129,18 +192,74 @@ const showScrollButton = ref(false)
 
 const myId = computed(() => auth.me?.id ?? 0)
 const hintText = computed(() => {
-  if (auth.role === 'ADMIN') return '与全部教师沟通'
-  if (auth.role === 'TEACHER') return '与班级学生、管理员沟通'
-  return '与任课教师沟通'
+  if (auth.role === 'ADMIN') return '与全部教师一对一沟通'
+  if (auth.role === 'TEACHER') return '班级群聊 + 与班级学生、管理员沟通'
+  return '班级群聊与私聊'
 })
-const activeContact = computed(
-  () => contacts.value.find((item) => item.userId === activeId.value) ?? null
+const composerPlaceholder = computed(() =>
+  activeConversation.value?.kind === 'group' ? '在班级群里说点什么…' : '输入消息，Enter 发送，Shift + Enter 换行'
 )
 
-/** 未读数以 chat store 为唯一来源（侧栏角标同源），会话列表不再维护第二份计数 */
-function unreadOf(peerId: number): number {
-  return chatStore.unreadByPeer[peerId] ?? 0
+/** 会话列表：班级群优先，其次按最后消息时间倒序 */
+const conversations = computed<Conversation[]>(() => {
+  const groupItems = groups.value.map((group) => ({
+    key: `group:${group.classId}`,
+    kind: 'group' as const,
+    id: group.classId,
+    title: group.className,
+    subtitle: `班级群聊 · ${group.memberCount} 人`,
+    preview: group.lastContent
+      ? `${group.lastSenderName ? `${group.lastSenderName}：` : ''}${group.lastContent}`
+      : '暂无消息',
+    lastTime: group.lastTime,
+    online: false,
+    unread: chatStore.unreadByClass[group.classId] ?? 0,
+    memberCount: group.memberCount,
+    teacherName: group.teacherName
+  }))
+  const peerItems = contacts.value.map((contact) => ({
+    key: `peer:${contact.userId}`,
+    kind: 'peer' as const,
+    id: contact.userId,
+    title: contact.realName,
+    subtitle: roleLabel(contact.role),
+    preview: contact.lastContent || '暂无消息',
+    lastTime: contact.lastTime,
+    online: contact.online,
+    unread: chatStore.unreadByPeer[contact.userId] ?? 0,
+    memberCount: 0,
+    teacherName: null
+  }))
+  return [...groupItems, ...peerItems].sort(compareConversations)
+})
+
+const membersOpen = ref(false)
+const membersLoading = ref(false)
+const members = ref<Conversation[]>([])
+
+async function showMembers(classId: number) {
+  membersLoading.value = true
+  try {
+    const ids = new Set(await chatApi.groupMembers(classId))
+    if (activeConversation.value?.key !== `group:${classId}`) return
+    members.value = conversations.value.filter(item => item.kind === 'peer' && ids.has(item.id))
+    membersOpen.value = true
+  } catch {
+    // 请求层显示失败原因。
+  } finally {
+    membersLoading.value = false
+  }
 }
+
+const activeConversation = computed(
+  () => conversations.value.find((item) => item.key === activeKey.value) ?? null
+)
+const groupStatusText = computed(() => {
+  const current = activeConversation.value
+  if (!current) return ''
+  const teacher = current.teacherName ? ` · 教师 ${current.teacherName}` : ''
+  return `${current.memberCount} 人${teacher}`
+})
 
 let unsubscribe: (() => void) | null = null
 let contactsTimer: number | undefined
@@ -148,77 +267,100 @@ let disposed = false
 /** 会话切换序号：异步响应回来时校验，防止旧会话数据覆盖新会话 */
 let loadSeq = 0
 
-async function loadContacts(silent = false): Promise<void> {
+function compareConversations(a: Conversation, b: Conversation): number {
+  if (a.kind !== b.kind) return a.kind === 'group' ? -1 : 1
+  const at = a.lastTime ? new Date(a.lastTime).getTime() : 0
+  const bt = b.lastTime ? new Date(b.lastTime).getTime() : 0
+  if (at !== bt) return bt - at
+  return a.title.localeCompare(b.title, 'zh-CN')
+}
+
+async function loadConversations(silent = false): Promise<void> {
   if (!silent) loadingContacts.value = true
+  listError.value = null
   try {
-    const rows = await chatApi.contacts()
+    const [groupRows, contactRows] = await Promise.all([chatApi.groups(), chatApi.contacts()])
     if (disposed) return
-    contacts.value = rows
-    chatStore.syncContacts(rows)
-  } catch {
-    // 全局拦截器已提示；静默刷新失败时保留上次列表
+    groups.value = groupRows
+    contacts.value = contactRows
+    chatStore.syncContacts(contactRows)
+    chatStore.syncGroups(groupRows)
+    // 会话被移出可达范围（如调班）时关闭当前面板，避免看到失效会话
+    if (activeKey.value && !conversations.value.some((item) => item.key === activeKey.value)) {
+      activeKey.value = ''
+      chatStore.setActive('')
+      messages.value = []
+      hasMore.value = false
+    }
+  } catch (e) {
+    if (silent) return
+    listError.value = (e as { message?: string })?.message || '会话列表加载失败，请稍后重试'
   } finally {
     if (!silent) loadingContacts.value = false
   }
 }
 
-function refreshContacts(): void {
-  void loadContacts()
+function refreshConversations(): void {
+  void loadConversations()
 }
 
-function draftKey(peerId: number): string {
-  return `chat:draft:${peerId}`
+function draftKey(key: string): string {
+  return `chat:draft:${key}`
 }
 
-/** 草稿按联系人持久化：切换会话不丢失，发送成功后清空 */
-function restoreDraft(peerId: number): string {
+/** 草稿按会话持久化：切换会话不丢失，发送成功后清空 */
+function restoreDraft(key: string): string {
   try {
-    return localStorage.getItem(draftKey(peerId)) ?? ''
+    return localStorage.getItem(draftKey(key)) ?? ''
   } catch {
     return ''
   }
 }
 
 watch(draft, (value) => {
-  if (activeId.value === null) return
+  if (!activeKey.value) return
   try {
-    if (value) localStorage.setItem(draftKey(activeId.value), value)
-    else localStorage.removeItem(draftKey(activeId.value))
+    if (value) localStorage.setItem(draftKey(activeKey.value), value)
+    else localStorage.removeItem(draftKey(activeKey.value))
   } catch {
     // 隐私模式/配额不足时静默降级为仅内存草稿
   }
 })
 
-async function open(peerId: number): Promise<void> {
-  if (activeId.value === peerId) return
-  activeId.value = peerId
-  chatStore.setActivePeer(peerId)
+async function open(conversation: Conversation): Promise<void> {
+  if (activeKey.value === conversation.key) return
+  activeKey.value = conversation.key
+  chatStore.setActive(conversation.key)
   messages.value = []
   hasMore.value = false
   messagesError.value = null
   sendError.value = null
-  draft.value = restoreDraft(peerId)
+  draft.value = restoreDraft(conversation.key)
   showScrollButton.value = false
   loadSeq += 1
   await loadMessages()
-  await markRead(peerId)
+  await markRead(conversation.kind, conversation.id)
 }
 
 async function loadMessages(): Promise<void> {
-  const peerId = activeId.value
-  if (peerId === null) return
+  const conversation = activeConversation.value
+  if (!conversation) return
+  const key = conversation.key
   const seq = ++loadSeq
   loadingMessages.value = true
   messagesError.value = null
   try {
-    const rows = await chatApi.messages(peerId, undefined, PAGE_SIZE)
+    const rows =
+      conversation.kind === 'group'
+        ? (await chatApi.groupMessages(conversation.id, undefined, PAGE_SIZE)).map(toDisplayGroup)
+        : (await chatApi.messages(conversation.id, undefined, PAGE_SIZE)).map(toDisplayPeer)
     // 响应前校验会话未切换，避免旧响应覆盖新会话
-    if (disposed || seq !== loadSeq || activeId.value !== peerId) return
+    if (disposed || seq !== loadSeq || activeKey.value !== key) return
     messages.value = rows
     hasMore.value = rows.length === PAGE_SIZE
     await scrollToBottom()
   } catch (e) {
-    if (seq !== loadSeq || activeId.value !== peerId) return
+    if (seq !== loadSeq || activeKey.value !== key) return
     messagesError.value = (e as { message?: string })?.message || '消息加载失败，请稍后重试'
   } finally {
     if (seq === loadSeq) loadingMessages.value = false
@@ -226,14 +368,22 @@ async function loadMessages(): Promise<void> {
 }
 
 async function loadMore(): Promise<void> {
-  const peerId = activeId.value
-  if (peerId === null || !messages.value.length || loadingMessages.value) return
+  const conversation = activeConversation.value
+  if (!conversation || !messages.value.length || loadingMessages.value) return
+  const key = conversation.key
   loadingMessages.value = true
   const container = scrollRef.value
   const oldHeight = container?.scrollHeight ?? 0
   try {
-    const rows = await chatApi.messages(peerId, messages.value[0].id, PAGE_SIZE)
-    if (disposed || activeId.value !== peerId) return
+    const rows =
+      conversation.kind === 'group'
+        ? (await chatApi.groupMessages(conversation.id, messages.value[0].id, PAGE_SIZE)).map(
+            toDisplayGroup
+          )
+        : (await chatApi.messages(conversation.id, messages.value[0].id, PAGE_SIZE)).map(
+            toDisplayPeer
+          )
+    if (disposed || activeKey.value !== key) return
     messages.value = [...rows, ...messages.value]
     hasMore.value = rows.length === PAGE_SIZE
     await nextTick()
@@ -243,31 +393,39 @@ async function loadMore(): Promise<void> {
   } catch {
     // 全局拦截器已提示；保留当前已加载消息
   } finally {
-    if (activeId.value === peerId) loadingMessages.value = false
+    if (activeKey.value === key) loadingMessages.value = false
   }
 }
 
-async function markRead(peerId: number): Promise<void> {
+async function markRead(kind: ConversationKind, id: number): Promise<void> {
   try {
-    await chatApi.markRead(peerId)
+    if (kind === 'group') {
+      await chatApi.markGroupRead(id)
+    } else {
+      await chatApi.markRead(id)
+    }
   } catch {
     // 已读失败不阻断会话打开：全局提示后由下次刷新纠正
     return
   }
-  chatStore.clearPeer(peerId)
+  if (kind === 'group') chatStore.clearGroup(id)
+  else chatStore.clearPeer(id)
 }
 
 async function send(): Promise<void> {
-  const peerId = activeId.value
+  const conversation = activeConversation.value
   const text = draft.value.trim()
-  if (!text || peerId === null || sending.value) return
+  if (!conversation || !text || sending.value) return
   sending.value = true
   sendError.value = null
   try {
-    const message = await chatApi.send(peerId, text)
-    updateContactPreview(message)
+    const message =
+      conversation.kind === 'group'
+        ? toDisplayGroup(await chatApi.sendGroup(conversation.id, text))
+        : toDisplayPeer(await chatApi.send(conversation.id, text))
+    updatePreview(conversation, message)
     // 发送期间可能已切走会话：只更新预览，不污染新会话消息列表/输入框
-    if (activeId.value === peerId) {
+    if (activeKey.value === conversation.key) {
       append(message)
       draft.value = ''
       await scrollToBottom()
@@ -280,38 +438,83 @@ async function send(): Promise<void> {
   }
 }
 
-function append(message: ChatMessage): void {
+function append(message: DisplayMessage): void {
   if (messages.value.some((item) => item.id === message.id)) return
   messages.value.push(message)
 }
 
-function updateContactPreview(message: ChatMessage): void {
-  const peerId = message.senderId === myId.value ? message.receiverId : message.senderId
-  const contact = contacts.value.find((item) => item.userId === peerId)
+/** 左侧会话预览回写（最后消息 + 时间 + 群发言人） */
+function updatePreview(conversation: Conversation, message: DisplayMessage): void {
+  if (conversation.kind === 'group') {
+    const group = groups.value.find((item) => item.classId === conversation.id)
+    if (!group) return
+    group.lastContent = message.content
+    group.lastTime = message.createTime
+    group.lastSenderName = message.senderName
+    return
+  }
+  const contact = contacts.value.find((item) => item.userId === conversation.id)
   if (!contact) return
   contact.lastContent = message.content
   contact.lastTime = message.createTime
 }
 
 function onRealtime(event: RealtimeEvent): void {
-  if (event.type !== 'chat.message') return
-  const message = event.data as ChatMessage
-  if (!message?.id) return
-  const peerId = message.senderId === myId.value ? message.receiverId : message.senderId
-  const contact = contacts.value.find((item) => item.userId === peerId)
-  if (contact) {
-    contact.lastContent = message.content
-    contact.lastTime = message.createTime
-  } else {
-    void loadContacts(true)
+  if (event.type === 'chat.message') {
+    const message = event.data as ChatMessage
+    if (!message?.id) return
+    const mine = message.senderId === myId.value
+    const peerId = mine ? message.receiverId : message.senderId
+    const key = `peer:${peerId}`
+    const contact = contacts.value.find((item) => item.userId === peerId)
+    if (contact) {
+      contact.lastContent = message.content
+      contact.lastTime = message.createTime
+    } else if (!mine) {
+      void loadConversations(true)
+    }
+    if (activeKey.value !== key) return
+    append(toDisplayPeer(message))
+    if (!mine) void markRead('peer', peerId)
+    void scrollToBottom()
+    return
   }
-  // 未读计数由 App.vue 统一写入 chat store；本页只处理当前会话的追加与已读
-  if (peerId !== activeId.value) return
-  append(message)
-  if (message.receiverId === myId.value) {
-    void markRead(peerId)
+  if (event.type !== 'chat.group.message') return
+  const message = event.data as ChatGroupMessage
+  if (!message?.id || !message.classId) return
+  const key = `group:${message.classId}`
+  const group = groups.value.find((item) => item.classId === message.classId)
+  if (group) {
+    group.lastContent = message.content
+    group.lastTime = message.createTime
+    group.lastSenderName = message.senderName
+  } else if (message.senderId !== myId.value) {
+    void loadConversations(true)
   }
+  if (activeKey.value !== key) return
+  append(toDisplayGroup(message))
+  if (message.senderId !== myId.value) void markRead('group', message.classId)
   void scrollToBottom()
+}
+
+function toDisplayGroup(message: ChatGroupMessage): DisplayMessage {
+  return {
+    id: message.id,
+    senderId: message.senderId,
+    senderName: message.senderName,
+    content: message.content,
+    createTime: message.createTime
+  }
+}
+
+function toDisplayPeer(message: ChatMessage): DisplayMessage {
+  return {
+    id: message.id,
+    senderId: message.senderId,
+    senderName: '',
+    content: message.content,
+    createTime: message.createTime
+  }
 }
 
 async function scrollToBottom(): Promise<void> {
@@ -349,21 +552,20 @@ function shortTime(value: string | null): string {
 
 /** 在线状态无服务端推送：定时 + 窗口聚焦 + WS 重连三路刷新 */
 function onWindowFocus(): void {
-  void loadContacts(true)
+  void loadConversations(true)
 }
 
 watch(realtimeConnected, (connected) => {
-  if (connected) void loadContacts(true)
+  if (connected) void loadConversations(true)
 })
 
 onMounted(async () => {
   unsubscribe = onRealtimeEvent(onRealtime)
   window.addEventListener('focus', onWindowFocus)
-  contactsTimer = window.setInterval(() => void loadContacts(true), CONTACTS_REFRESH_MS)
-  await loadContacts()
-  if (contacts.value.length > 0) {
-    await open(contacts.value[0].userId)
-  }
+  contactsTimer = window.setInterval(() => void loadConversations(true), CONTACTS_REFRESH_MS)
+  await loadConversations()
+  const first = conversations.value[0]
+  if (first) await open(first)
 })
 
 onBeforeUnmount(() => {
@@ -371,11 +573,12 @@ onBeforeUnmount(() => {
   unsubscribe?.()
   window.removeEventListener('focus', onWindowFocus)
   if (contactsTimer !== undefined) window.clearInterval(contactsTimer)
-  chatStore.setActivePeer(0)
+  chatStore.setActive('')
 })
 </script>
 
 <style scoped>
+.group-member { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; }
 .chat-page {
   display: flex;
   height: calc(100vh - 48px);
@@ -464,6 +667,10 @@ onBeforeUnmount(() => {
   color: #fff;
   font-size: 14px;
   font-weight: 600;
+}
+/* 班级群用方形圆角头像与一对一区分，仅视觉区分不改变信息结构 */
+.avatar.group {
+  border-radius: 10px;
 }
 .contact-meta {
   flex: 1;
@@ -581,6 +788,10 @@ onBeforeUnmount(() => {
 .message-row.mine {
   align-self: flex-end;
   align-items: flex-end;
+}
+.sender {
+  font-size: 11px;
+  color: var(--aies-ink3);
 }
 .bubble {
   padding: 8px 12px;

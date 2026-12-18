@@ -1,7 +1,7 @@
 <template>
   <!-- 系统配置（system:config）：只读运行快照（数据规模/认证邮件/AI 运行），不暴露密钥 -->
   <section class="panel">
-    <div class="toolbar">
+    <div class="toolbar table-toolbar">
       <el-button :loading="loading" @click="load()">刷新概况</el-button>
       <span class="dim">这里展示系统运行概况；登录与 AI 参数由对应配置模块维护</span>
     </div>
@@ -100,13 +100,6 @@ onMounted(load)
 </script>
 
 <style scoped>
-.toolbar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-bottom: var(--aies-gap);
-}
 .dim {
   font-size: 12px;
   color: var(--aies-ink3);

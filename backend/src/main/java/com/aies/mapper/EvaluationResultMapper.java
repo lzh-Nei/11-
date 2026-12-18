@@ -14,6 +14,10 @@ import java.util.List;
  */
 public interface EvaluationResultMapper extends BaseMapper<EvaluationResult> {
 
+    /** 在申诉和重评事务中串行检查评价状态。 */
+    @Select("SELECT * FROM evaluation_result WHERE id = #{id} FOR UPDATE")
+    EvaluationResult selectForUpdate(@Param("id") long id);
+
     /** 定时补偿：解析已成功但评价长时间停留 PENDING（MQ 消息丢失/消费异常） */
     @Select("""
             SELECT r.* FROM evaluation_result r

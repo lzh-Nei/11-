@@ -105,6 +105,10 @@ public class EvaluationWorker {
             return;
         }
 
+        evaluateReadySubmission(submission, submissionId);
+    }
+
+    private void evaluateReadySubmission(Submission submission, long submissionId) {
         String traceId;
         EvaluationOutcome outcome;
         PromptTemplate template;

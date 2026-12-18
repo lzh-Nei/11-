@@ -18,7 +18,6 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.redis.core.Cursor;
 import org.springframework.data.redis.core.ScanOptions;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -71,7 +70,6 @@ public class ReportQueryService {
     private final SysConfigService sysConfigService;
     private final StringRedisTemplate redis;
     private final ObjectMapper objectMapper;
-    private final ApplicationEventPublisher eventPublisher;
 
     /** 教师四图聚合（任教任务范围）。 */
     public ReportOverviewDTO overviewForTeacher(long teacherId) {
@@ -251,33 +249,19 @@ public class ReportQueryService {
                 .filter(r -> SCORED_STATUS.contains(r.getStatus()) && r.getTotalScore() != null)
                 .map(EvaluationResult::getTotalScore).toList();
         List<ReportOverviewDTO.RangeCount> scoreDist = List.of(
-                new ReportOverviewDTO.RangeCount("0-59", scores.stream().filter(s -> s.compareTo(bd(60)) < 0).count()),
-                new ReportOverviewDTO.RangeCount("60-69", scores.stream().filter(s -> s.compareTo(bd(60)) >= 0 && s.compareTo(bd(70)) < 0).count()),
-                new ReportOverviewDTO.RangeCount("70-79", scores.stream().filter(s -> s.compareTo(bd(70)) >= 0 && s.compareTo(bd(80)) < 0).count()),
-                new ReportOverviewDTO.RangeCount("80-89", scores.stream().filter(s -> s.compareTo(bd(80)) >= 0 && s.compareTo(bd(90)) < 0).count()),
-                new ReportOverviewDTO.RangeCount("90-100", scores.stream().filter(s -> s.compareTo(bd(90)) >= 0).count()));
+                new ReportOverviewDTO.RangeCount("0-59",
+                        scores.stream().filter(s -> s.compareTo(bd(60)) < 0).count()),
+                new ReportOverviewDTO.RangeCount("60-69",
+                        scores.stream().filter(s -> s.compareTo(bd(60)) >= 0 && s.compareTo(bd(70)) < 0).count()),
+                new ReportOverviewDTO.RangeCount("70-79",
+                        scores.stream().filter(s -> s.compareTo(bd(70)) >= 0 && s.compareTo(bd(80)) < 0).count()),
+                new ReportOverviewDTO.RangeCount("80-89",
+                        scores.stream().filter(s -> s.compareTo(bd(80)) >= 0 && s.compareTo(bd(90)) < 0).count()),
+                new ReportOverviewDTO.RangeCount("90-100",
+                        scores.stream().filter(s -> s.compareTo(bd(90)) >= 0).count()));
 
         // 图3 指标雷达（metric_scores JSON 逐键均分；解析失败行跳过并留痕——聚合容错不阻塞报表）
-        Map<String, List<BigDecimal>> metricAgg = new LinkedHashMap<>();
-        for (EvaluationResult r : resultMap.values()) {
-            if (!SCORED_STATUS.contains(r.getStatus()) || r.getMetricScores() == null) {
-                continue;
-            }
-            try {
-                Map<String, BigDecimal> ms = objectMapper.readValue(r.getMetricScores(),
-                        new TypeReference<Map<String, BigDecimal>>() {
-                        });
-                ms.forEach((k, v) -> metricAgg.computeIfAbsent(k, x -> new ArrayList<>()).add(v));
-            } catch (Exception e) {
-                log.warn("metric_scores解析失败跳过该行: submissionId={} err={}",
-                        r.getSubmissionId(), e.getMessage());
-            }
-        }
-        List<ReportOverviewDTO.RadarPoint> radar = metricAgg.entrySet().stream()
-                .map(e -> new ReportOverviewDTO.RadarPoint(e.getKey(),
-                        e.getValue().stream().reduce(BigDecimal.ZERO, BigDecimal::add)
-                                .divide(BigDecimal.valueOf(e.getValue().size()), 1, RoundingMode.HALF_UP)))
-                .toList();
+        List<ReportOverviewDTO.RadarPoint> radar = metricRadar(resultMap);
 
         // 图4 分差分布（教师最新版 − AI_INITIAL 最新版；仅双方都存在的提交计段）
         List<ReportOverviewDTO.RangeCount> gapDist = buildGapDist(subIds);
@@ -307,8 +291,10 @@ public class ReportQueryService {
         }
         return List.of(
                 new ReportOverviewDTO.RangeCount("≤5", gaps.stream().filter(g -> g.compareTo(bd(5)) <= 0).count()),
-                new ReportOverviewDTO.RangeCount("6-10", gaps.stream().filter(g -> g.compareTo(bd(5)) > 0 && g.compareTo(bd(10)) <= 0).count()),
-                new ReportOverviewDTO.RangeCount("11-20", gaps.stream().filter(g -> g.compareTo(bd(10)) > 0 && g.compareTo(bd(20)) <= 0).count()),
+                new ReportOverviewDTO.RangeCount("6-10",
+                        gaps.stream().filter(g -> g.compareTo(bd(5)) > 0 && g.compareTo(bd(10)) <= 0).count()),
+                new ReportOverviewDTO.RangeCount("11-20",
+                        gaps.stream().filter(g -> g.compareTo(bd(10)) > 0 && g.compareTo(bd(20)) <= 0).count()),
                 new ReportOverviewDTO.RangeCount(">20", gaps.stream().filter(g -> g.compareTo(bd(20)) > 0).count()),
                 new ReportOverviewDTO.RangeCount("无复核", Math.max(subIds.size() - gaps.size(), 0)));
     }
@@ -319,5 +305,28 @@ public class ReportQueryService {
 
     private static List<Long> taskIds(List<Task> tasks) {
         return tasks.stream().map(Task::getId).toList();
+    }
+
+    private List<ReportOverviewDTO.RadarPoint> metricRadar(Map<Long, EvaluationResult> resultMap) {
+        Map<String, List<BigDecimal>> metricAgg = new LinkedHashMap<>();
+        for (EvaluationResult r : resultMap.values()) {
+            if (!SCORED_STATUS.contains(r.getStatus()) || r.getMetricScores() == null) {
+                continue;
+            }
+            try {
+                Map<String, BigDecimal> ms = objectMapper.readValue(r.getMetricScores(),
+                        new TypeReference<Map<String, BigDecimal>>() {
+                        });
+                ms.forEach((k, v) -> metricAgg.computeIfAbsent(k, x -> new ArrayList<>()).add(v));
+            } catch (Exception e) {
+                log.warn("metric_scores解析失败跳过该行: submissionId={} err={}",
+                        r.getSubmissionId(), e.getMessage());
+            }
+        }
+        return metricAgg.entrySet().stream()
+                .map(e -> new ReportOverviewDTO.RadarPoint(e.getKey(),
+                        e.getValue().stream().reduce(BigDecimal.ZERO, BigDecimal::add)
+                                .divide(BigDecimal.valueOf(e.getValue().size()), 1, RoundingMode.HALF_UP)))
+                .toList();
     }
 }

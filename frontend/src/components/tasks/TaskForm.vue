@@ -22,7 +22,6 @@
         >
           <el-option v-for="c in classes" :key="c.id" :label="c.className" :value="c.id" />
         </el-select>
-        <span v-if="classTruncated" class="hint">班级较多，仅显示前 {{ classes.length }} 个，请到班级管理中确认。</span>
       </el-form-item>
     </div>
 
@@ -129,7 +128,6 @@ const MAX_METRICS = 10
 
 const auth = useAuthStore()
 const classes = ref<AdminClass[]>([])
-const classTruncated = ref(false)
 const draft = reactive<TaskCreatePayload>({
   title: '',
   description: '',
@@ -228,16 +226,12 @@ function addMetric() {
 
 async function loadClasses() {
   try {
-    const result = await adminApi.classes(1, 100)
-    const records =
-      auth.role === 'TEACHER'
-        ? result.records.filter((c) => c.teacherId === auth.me?.id)
-        : result.records
-    classes.value = records
-    classTruncated.value = result.total > result.records.length
+    const records = await adminApi.classesAll()
+    classes.value = auth.role === 'TEACHER'
+      ? records.filter((c) => c.teacherId === auth.me?.id)
+      : records
   } catch {
     classes.value = []
-    classTruncated.value = false
   }
 }
 

@@ -84,7 +84,7 @@ const router = useRouter()
 const loading = ref(false)
 const error = ref<string | null>(null)
 const rows = ref<SubmissionMine[]>([])
-const total = ref(0)
+const total = computed(() => rows.value.length)
 const filter = ref('全部')
 
 const parseOk = computed(
@@ -117,9 +117,7 @@ async function load() {
   loading.value = true
   error.value = null
   try {
-    const result = await submissionApi.mine(1, 50)
-    rows.value = result.records
-    total.value = result.total
+    rows.value = await submissionApi.mineAll()
   } catch (e) {
     error.value = apiErrorMessage(e, '提交记录加载失败，请稍后重试')
   } finally {

@@ -29,7 +29,7 @@ public class User {
     /** 姓名（PII，日志脱敏） */
     private String realName;
 
-    /** 手机号（PII，展示脱敏），短信登录/找回依据 */
+    /** 联系手机号（PII，展示脱敏） */
     private String phone;
 
     /** 邮箱，邮箱码登录/找回前置 */

@@ -1,7 +1,7 @@
 import { ElMessageBox } from 'element-plus'
 import { submissionApi, type SubmissionMine } from '@/api/submission'
 import { evaluationApi } from '@/api/evaluation'
-import { saveBlob } from '@/utils/file'
+import { downloadSubmissionFile } from '@/utils/submissionDownload'
 import { apiErrorMessage, isForbidden } from '@/utils/error'
 import { toast } from '@/utils/toast'
 
@@ -56,8 +56,7 @@ export function useSubmissionActions() {
   /** 列表/详情统一走同源流式 Blob 下载 */
   async function downloadSubmission(id: number, fileName: string): Promise<void> {
     try {
-      const blob = await submissionApi.download(id)
-      saveBlob(blob, fileName)
+      await downloadSubmissionFile(id, fileName)
     } catch (error) {
       toast.error(apiErrorMessage(error, '下载失败'), '请稍后重试')
     }

@@ -63,7 +63,7 @@
         <template v-else>
           <!-- 上传区图形交互（upload 铁律：进度/速度/取消/失败重试） -->
           <FileUploadZone
-            accept=".docx,.pdf"
+            accept=".docx,.pdf,.jpg,.jpeg,.png"
             idle-title="选择作业文件"
             :uploading="uploading"
             :failed="failed"
@@ -95,7 +95,7 @@
                 </el-button>
               </template>
             </ConfirmAction>
-            <span v-if="!file" class="dim">请先选择文件（仅 .docx / .pdf，≤ 20MB）</span>
+            <span v-if="!file" class="dim">请先选择文件（DOCX、PDF、PNG 或 JPEG，≤ 20MB，截图 ≤ 1200 万像素）</span>
           </div>
         </template>
       </template>

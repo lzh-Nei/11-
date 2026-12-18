@@ -102,7 +102,14 @@ public class MqAlertMonitor {
         return snapshot.pending() == null ? 0L : snapshot.pending().longValue();
     }
 
-    /** 告警快照：signature 用于状态变化去重 */
+    /**
+     * 告警快照：signature 用于状态变化去重
+     *
+     * @param alert 是否触发告警
+     * @param level 告警级别
+     * @param signature 告警状态去重标识
+     * @param messages 告警详情
+     */
     public record AlertState(boolean alert, String level, String signature, List<String> messages) {
     }
 }

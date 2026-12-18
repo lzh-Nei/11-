@@ -2,7 +2,10 @@ const AT_KEY = 'aies_at'
 const RT_KEY = 'aies_rt'
 const HANDOFF_PARAM = 'handoff'
 const CHANNEL_NAME = 'aies-auth-handoff'
-const HANDOFF_TIMEOUT_MS = 1500
+/** 新窗口等待原标签页回传 token 的上限（公网首次加载主包可能数秒，3s 内到达才算正常） */
+const HANDOFF_TIMEOUT_MS = 5000
+/** nonce 存活时长：必须覆盖新窗口「下载 index + 主包 + 解析执行」的耗时，不能只按本地毫秒级估算 */
+const HANDOFF_NONCE_TTL_MS = 120000
 
 /**
  * 登录态存储：sessionStorage 是每个标签页独立的。
@@ -80,8 +83,8 @@ export function handoffUrl(path: string): string {
   }
   const nonce = newNonce()
   pendingHandoffs.add(nonce)
-  // 防止窗口被拦截时 nonce 永久残留
-  window.setTimeout(() => pendingHandoffs.delete(nonce), HANDOFF_TIMEOUT_MS * 4)
+  // 防止窗口被拦截时 nonce 永久残留（按新窗口冷加载耗时留足余量，避免 opener 先丢弃 nonce）
+  window.setTimeout(() => pendingHandoffs.delete(nonce), HANDOFF_NONCE_TTL_MS)
   const url = new URL(path, window.location.origin)
   url.searchParams.set(HANDOFF_PARAM, nonce)
   return url.pathname + url.search + url.hash

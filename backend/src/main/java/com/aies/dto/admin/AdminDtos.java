@@ -11,6 +11,7 @@ import jakarta.validation.constraints.Size;
 import lombok.Data;
 
 import java.math.BigDecimal;
+import org.springframework.format.annotation.DateTimeFormat;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -43,6 +44,7 @@ public final class AdminDtos {
                                        long ownedSubmissions, long ownedEvaluationResults,
                                        long ownedEvaluationHistories, long appeals, long auditLogs,
                                        long reportExports, long reviewReferences,
+                                       long directMessages, long groupMessages, long groupReads,
                                        long unboundStudents, long totalRecords) {
     }
 
@@ -315,7 +317,10 @@ public final class AdminDtos {
 
     /** 审计检索条件：模块/动作/关键字/操作人 + 时间窗 */
     public record AuditLogFilter(String module, String action, String keyword, String operator,
-                                 LocalDateTime start, LocalDateTime end) {
+                                 @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
+                                 LocalDateTime start,
+                                 @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
+                                 LocalDateTime end) {
     }
 
     /** 运行日志条目（采集器内存快照，detail 为异常堆栈） */

@@ -1,6 +1,6 @@
 # =====================================================================
-# AIES compose-dev：9容器一键开发环境（G1，对齐06-部署框架V0.9 §二 + 本批T7）
-#   nginx / app / mysql / redis / kafka / minio / elasticsearch / ollama / ocr
+# AIES compose-dev：8容器一键开发环境（G1，对齐06-部署框架V0.9 §二 + 本批T7）
+#   nginx / app / mysql / redis / kafka / minio / elasticsearch / ollama
 #   另含2个init一次性容器：minio-init（建bucket）、ollama-init（拉7B模型）
 # 使用：1) cp .env.example .env 并填值  2) docker compose -f compose-dev.yml up -d
 # 冒烟：compose ps 全healthy → curl localhost/api/health → app /actuator/health UP
@@ -151,22 +151,9 @@ services:
     entrypoint: >
       /bin/sh -c "echo 'pulling '$$OLLAMA_MODEL' ...' && ollama pull $$OLLAMA_MODEL && echo 'model-ready'"
 
-  # 🟡 占位：W6(A3)替换为真实PaddleOCR解析服务；当前预装依赖+占位HTTP保障G1链路冒烟
-  ocr:
-    image: python:3.11-slim
-    command: >
-      /bin/sh -c "pip install --no-cache-dir -i https://mirrors.aliyun.com/pypi/simple/ paddlepaddle==2.6.2 paddleocr==2.7.3 &&
-      python -m http.server 8868"
-    ports:
-      - "8868:8868"
-    healthcheck:
-      test: ["CMD-SHELL", "python -c \"import urllib.request;urllib.request.urlopen('http://localhost:8868/')\" || exit 1"]
-      interval: 15s
-      timeout: 5s
-      retries: 40
-
+  # OCR 随应用镜像安装，避免外传学生截图或开放额外服务端口。
   app:
-    image: eclipse-temurin:21-jre
+    build: ./docker/app
     working_dir: /app
     # dev形态：挂载宿主 mvn package 产物；生产镜像构建（06-部署框架）W11落地
     command: java -jar /app/aies-server-1.0.0.jar
@@ -184,6 +171,8 @@ services:
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_SSL_ENABLE: ${SMTP_SSL_ENABLE:-false}
+      SMTP_STARTTLS_ENABLE: ${SMTP_STARTTLS_ENABLE:-true}
       FILESTORE_MODE: minio                # D-23兑现（W7-C1）：swe-hot真实落桶
       MINIO_ENDPOINT: http://minio:9000    # 容器内网络直连
       MINIO_PUBLIC_ENDPOINT: http://localhost:9000  # 浏览器签名URL用宿主映射端口
