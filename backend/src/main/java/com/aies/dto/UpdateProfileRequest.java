@@ -1,5 +1,6 @@
 package com.aies.dto;
 
+import com.aies.security.DecryptField;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
@@ -18,6 +19,8 @@ public class UpdateProfileRequest {
     @Size(max = 32, message = "姓名最长32字")
     private String realName;
 
+    /** 手机号：允许空串清除；客户端可传 AES-GCM 密文，服务端解密后再做格式校验 */
+    @DecryptField
     @Pattern(regexp = "^$|^1[3-9]\\d{9}$", message = "手机号格式不正确")
     private String phone;
 }

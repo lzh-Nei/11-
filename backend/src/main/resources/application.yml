@@ -99,6 +99,14 @@ jwt:
   access-token-minutes: 120
   refresh-token-days: 7
 
+security:
+  # 接口参数传输加密（S-08）：敏感字段由客户端 AES-GCM 加密，服务端 @DecryptField 解密后再校验
+  payload:
+    # 演示/开发用固定值；生产必须用环境变量 PAYLOAD_SECRET 覆盖（与 ai.config-secret 一场景一密钥）
+    secret: ${PAYLOAD_SECRET:aies-dev-payload-secret-change-me}
+    # true=强制加密（带注解字段收到明文直接 400）；false=兼容期，明文与密文都接受
+    enforce: ${PAYLOAD_ENFORCE:false}
+
 aies:
   kafka:
     # Kafka 事件总线开关（默认开启；Kafka 已是主链路，事件总线与命令链共用同一 broker）
