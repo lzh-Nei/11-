@@ -23,7 +23,27 @@
         />
 
         <el-alert
-          v-if="!readonly && evaluation.status === 'REVIEWED'"
+          v-if="!readonly && appealPending"
+          type="warning"
+          show-icon
+          :closable="false"
+          class="tip"
+          title="学生已发起申诉，待你接手复评"
+          description="请在最近一次评分的基础上直接调整指标分并填写复核意见后提交，无需重新触发 AI 评价。"
+        />
+
+        <el-alert
+          v-else-if="!readonly && evaluation.status === 'REVIEWED' && evaluation.appealStatus === 'PENDING'"
+          type="info"
+          show-icon
+          :closable="false"
+          class="tip"
+          title="学生已发起申诉，正在由被指派教师复评"
+          description="该评价暂不可调整；如需重新评分请先等待申诉处理完成。"
+        />
+
+        <el-alert
+          v-else-if="!readonly && evaluation.status === 'REVIEWED'"
           type="success"
           show-icon
           :closable="false"
@@ -46,9 +66,9 @@
           </div>
           <div class="band-actions">
             <el-button size="small" @click="load">刷新</el-button>
-            <!-- 重评：已复核/失败状态可重新发起 AI 评价 -->
+            <!-- 重评：已复核/失败状态可重新发起 AI 评价；申诉处理中不提供重评入口 -->
             <ConfirmAction
-              v-if="!readonly && (evaluation.status === 'REVIEWED' || evaluation.status === 'FAILED')"
+              v-if="!readonly && evaluation.appealStatus !== 'PENDING' && (evaluation.status === 'REVIEWED' || evaluation.status === 'FAILED')"
               title="重新评价"
               message="当前评分将进入重新评价流程，旧版本保留可追溯。确认重新评价？"
               confirm-text="确认重新评价"
@@ -68,7 +88,7 @@
           <div class="origin-head">
             <h3>作业原文</h3>
             <template v-if="submission">
-              <span class="dim">{{ submission.fileName }} · v{{ submission.versionNo }}</span>
+              <span class="dim">{{ submission.fileName }}</span>
               <el-button size="small" plain :loading="downloading" @click="downloadSubmission">
                 下载原件
               </el-button>
@@ -189,7 +209,7 @@ import { evaluationApi, type EvaluationVO } from '@/api/evaluation'
 import { taskApi } from '@/api/task'
 import { submissionApi, type SubmissionDetail } from '@/api/submission'
 import { formatDateTime } from '@/utils/format'
-import { saveBlob } from '@/utils/file'
+import { downloadSubmissionFile } from '@/utils/submissionDownload'
 import { onRealtimeEvent } from '@/utils/realtime'
 import { toast } from '@/utils/toast'
 import { toMetricRecord } from '@/utils/metric'
@@ -201,6 +221,9 @@ import StatusTag from '@/components/ui/StatusTag.vue'
 import ErrorState from '@/components/ui/ErrorState.vue'
 import ScrollArea from '@/components/ui/ScrollArea.vue'
 import ConfirmAction from '@/components/ui/ConfirmAction.vue'
+import AppSkeleton from '@/components/ui/AppSkeleton.vue'
+import DimensionRadar from '@/components/ui/DimensionRadar.vue'
+import SuggestionList from '@/components/ui/SuggestionList.vue'
 import EvaluationHistoryPanel from '@/components/business/EvaluationHistoryPanel.vue'
 
 const props = withDefaults(
@@ -252,12 +275,33 @@ const canSubmit = computed(
     !scoreExceeded.value &&
     reviewCommentText.value.length >= 10
 )
-/** 仅 AI 已出分或评价失败（手动评分）时允许提交复核；已复核后表单收起，避免重复提交 */
+/** 被指派的待处理申诉（本人可受理）：直接接手最近一次评分复评，不重新走 AI */
+const appealAssignedToMe = ref(false)
+const appealPending = computed(
+  () => !props.readonly && evaluation.value?.status === 'REVIEWED' && appealAssignedToMe.value
+)
+/** 仅 AI 已出分、评价失败（手动评分）或本人被指派的申诉待复评时允许提交复核 */
 const canReview = computed(
   () =>
     !props.readonly &&
-    (evaluation.value?.status === 'AI_DONE' || evaluation.value?.status === 'FAILED')
+    (appealPending.value ||
+      evaluation.value?.status === 'AI_DONE' ||
+      evaluation.value?.status === 'FAILED')
 )
+
+/** 申诉待处理时确认是否改派给当前教师（原评教师/管理员不展示接手表单） */
+async function checkAppealAssignment() {
+  appealAssignedToMe.value = false
+  if (evaluation.value?.status !== 'REVIEWED' || evaluation.value?.appealStatus !== 'PENDING') return
+  try {
+    const appeals = await evaluationApi.assignedAppealsAll()
+    appealAssignedToMe.value = appeals.some(
+      (row) => row.evaluationId === id.value && row.status === 'PENDING'
+    )
+  } catch {
+    // 查询失败按“非本人受理”处理，保持只读更安全
+  }
+}
 
 const metricRecord = computed<Record<string, number>>(() =>
   toMetricRecord(evaluation.value?.metricScores)
@@ -324,8 +368,7 @@ async function downloadSubmission() {
   if (!submission.value) return
   downloading.value = true
   try {
-    const blob = await submissionApi.download(submission.value.id)
-    saveBlob(blob, submission.value.fileName)
+    await downloadSubmissionFile(submission.value.id, submission.value.fileName)
   } catch (e) {
     toast.error((e as { message?: string })?.message || '下载失败', '请稍后重试')
   } finally {
@@ -344,6 +387,7 @@ async function load() {
   try {
     evaluation.value = await evaluationApi.detail(id.value)
     mirrorForm()
+    await checkAppealAssignment()
     await loadSubmission()
     await ensureMetricTemplate()
     if (evaluation.value.status === 'PENDING') {

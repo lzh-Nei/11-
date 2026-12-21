@@ -113,11 +113,4 @@ onMounted(load)
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.bar-track i {
-  display: block;
-  height: 100%;
-  border-radius: 999px;
-  background: var(--aies-brand);
-  transition: width var(--aies-t);
-}
 </style>

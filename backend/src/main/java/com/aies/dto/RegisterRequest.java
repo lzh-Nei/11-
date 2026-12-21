@@ -24,6 +24,7 @@ public class RegisterRequest {
     private String password;
 
     @Size(max = 32, message = "姓名不能超过 32 个字符")
+    @Pattern(regexp = "^[^<>\\p{Cc}]*$", message = "姓名不能包含尖括号或控制字符")
     private String realName;
 
     /** 绑定邮箱（登录/找回通道，A-06/A-07/A-09前置） */

@@ -19,3 +19,7 @@ storage/
 # 本地备份与临时副本（避免误入库）
 *.bak
 *.orig
+/deploy/backup-*/
+/deploy/offline/
+/deploy/__pycache__/
+/backend/security-build.pom.xml

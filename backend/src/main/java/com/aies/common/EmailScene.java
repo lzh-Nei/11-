@@ -10,8 +10,11 @@ import lombok.Getter;
 @Getter
 public enum EmailScene {
 
+    /** 邮箱登录验证码。 */
     LOGIN("login", "邮箱登录"),
+    /** 注册验证码。 */
     REGISTER("register", "注册"),
+    /** 重置密码验证码。 */
     RESET_PASSWORD("reset", "重置密码");
 
     private final String key;

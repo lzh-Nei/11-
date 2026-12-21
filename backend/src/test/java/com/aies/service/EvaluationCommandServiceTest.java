@@ -41,6 +41,7 @@ import static org.mockito.Mockito.when;
  */
 class EvaluationCommandServiceTest {
 
+    private EvaluationAppealMapper appealMapper;
     private EvaluationResultMapper evaluationResultMapper;
     private EvaluationHistoryMapper evaluationHistoryMapper;
     private SubmissionMapper submissionMapper;
@@ -53,6 +54,7 @@ class EvaluationCommandServiceTest {
     @BeforeEach
     @SuppressWarnings("unchecked")
     void setUp() {
+        appealMapper = mock(EvaluationAppealMapper.class);
         evaluationResultMapper = mock(EvaluationResultMapper.class);
         evaluationHistoryMapper = mock(EvaluationHistoryMapper.class);
         submissionMapper = mock(SubmissionMapper.class);
@@ -61,7 +63,7 @@ class EvaluationCommandServiceTest {
         auditService = mock(AdminAuditService.class);
         commandPublisher = mock(MqCommandPublisher.class);
         service = new EvaluationCommandService(evaluationResultMapper, evaluationHistoryMapper,
-                mock(EvaluationAppealMapper.class), submissionMapper, taskMapper, taskService,
+                appealMapper, submissionMapper, taskMapper, taskService,
                 mock(com.aies.mapper.UserMapper.class),
                 auditService, commandPublisher, new ObjectMapper(),
                 mock(org.springframework.context.ApplicationEventPublisher.class),
@@ -132,6 +134,7 @@ class EvaluationCommandServiceTest {
     /** 归属链桩：result(AI_DONE)+submission(任务1)+task(教师2)+指标集+乐观锁成功 */
     private void stubReviewChain(String status, int versionNo, long teacherId) {
         when(evaluationResultMapper.selectById(7L)).thenReturn(result(status, versionNo));
+        when(evaluationResultMapper.selectForUpdate(7L)).thenReturn(result(status, versionNo));
         when(submissionMapper.selectById(5L)).thenReturn(submission(3L));
         when(taskMapper.selectById(1L)).thenReturn(task(teacherId));
         when(taskService.listMetrics(1L)).thenReturn(taskMetrics());
@@ -324,6 +327,18 @@ class EvaluationCommandServiceTest {
 
     /** 重评REVIEWED：bump版本1→2 + 置PENDING + MQ投递 + 审计行（UC-23重评次数审计） */
     @Test
+    void pendingAppealBlocksReevaluationBeforeVersionChangeOrDispatch() {
+        stubReviewChain("REVIEWED", 2, 2L);
+        when(appealMapper.selectCount(any())).thenReturn(1L);
+
+        assertThatThrownBy(() -> service.reEvaluate(7L, principal(2L, "TEACHER")))
+                .isInstanceOf(BusinessException.class).hasMessageContaining("申诉处理中");
+        verify(evaluationResultMapper).selectForUpdate(7L);
+        verify(evaluationResultMapper, never()).updateById(any(EvaluationResult.class));
+        verify(commandPublisher, never()).sendEval(any(EvalMessage.class));
+    }
+
+    @Test
     void reEvaluateOnReviewedBumpsVersionAndPublishes() {
         stubReviewChain("REVIEWED", 2, 2L);
 
@@ -369,7 +384,7 @@ class EvaluationCommandServiceTest {
     /** 重评前置：解析未SUCCESS→30000（管道无文本可用） */
     @Test
     void reEvaluateOnUnparsedSubmissionThrows30000() {
-        when(evaluationResultMapper.selectById(7L)).thenReturn(result("FAILED", 1));
+        when(evaluationResultMapper.selectForUpdate(7L)).thenReturn(result("FAILED", 1));
         Submission unparsed = submission(3L);
         unparsed.setParseStatus("QUEUED");
         when(submissionMapper.selectById(5L)).thenReturn(unparsed);
@@ -384,7 +399,7 @@ class EvaluationCommandServiceTest {
     /** 重评IDOR：学生→40400同形 */
     @Test
     void reEvaluateByStudentThrows40400() {
-        when(evaluationResultMapper.selectById(7L)).thenReturn(result("REVIEWED", 2));
+        when(evaluationResultMapper.selectForUpdate(7L)).thenReturn(result("REVIEWED", 2));
         when(submissionMapper.selectById(5L)).thenReturn(submission(9L));
 
         assertThatThrownBy(() -> service.reEvaluate(7L, principal(3L, "STUDENT")))
@@ -429,5 +444,19 @@ class EvaluationCommandServiceTest {
         service.review(7L, cmd("80", validScores(), COMMENT), principal(2L, "TEACHER"));
 
         verify(taskService).listMetrics(eq(1L));
+    }
+
+    @Test
+    void appealCannotStartOnceReevaluationIsPending() {
+        var appeals = new EvaluationAppealService(evaluationResultMapper, submissionMapper, taskMapper,
+                mock(com.aies.mapper.UserMapper.class), mock(com.aies.mapper.RbacMapper.class),
+                appealMapper, mock(NotificationService.class));
+        when(evaluationResultMapper.selectForUpdate(7L)).thenReturn(result("PENDING", 3));
+        when(submissionMapper.selectById(5L)).thenReturn(submission(3L));
+
+        assertThatThrownBy(() -> appeals.appeal(7L, "希望复核评分", principal(3L, "STUDENT")))
+                .isInstanceOf(BusinessException.class).hasMessageContaining("教师复核完成后");
+        verify(evaluationResultMapper).selectForUpdate(7L);
+        verify(appealMapper, never()).insert(any(com.aies.entity.EvaluationAppeal.class));
     }
 }

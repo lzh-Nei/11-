@@ -47,7 +47,8 @@ public class DecryptRequestBodyAdvice implements RequestBodyAdvice {
     @Override
     public boolean supports(MethodParameter methodParameter, Type targetType,
                             Class<? extends HttpMessageConverter<?>> converterType) {
-        return true;
+        // 完整信封由 ProfileEnvelope 校验并解密，避免对明文再次执行字段解密。
+        return !methodParameter.hasParameterAnnotation(EncryptedBody.class);
     }
 
     @Override

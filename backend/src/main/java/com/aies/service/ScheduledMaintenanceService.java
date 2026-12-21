@@ -23,6 +23,7 @@ public class ScheduledMaintenanceService {
 
     private final TaskService taskService;
     private final AsyncRecoveryService recoveryService;
+    private final MqAlertMonitor mqAlertMonitor;
     private final DeadlineReminderService deadlineReminderService;
 
     @Value("${schedule.parse-pending-minutes:10}")
@@ -60,9 +61,10 @@ public class ScheduledMaintenanceService {
             initialDelayString = "${schedule.recovery-initial-ms:60000}")
     public void recoverStuckAsyncTasks() {
         LocalDateTime now = LocalDateTime.now();
+        int limit = mqAlertMonitor.recoveryLimit(recoveryBatch);
         int parse = recoveryService.recoverStuckParses(
-                now, parsePendingMinutes, parseQueuedMinutes, recoveryBatch);
-        int eval = recoveryService.recoverStuckEvaluations(now, evalPendingMinutes, recoveryBatch);
+                now, parsePendingMinutes, parseQueuedMinutes, limit);
+        int eval = recoveryService.recoverStuckEvaluations(now, evalPendingMinutes, limit);
         if (parse + eval > 0) {
             log.info("定时任务：异步链补偿 parse={} eval={}", parse, eval);
         }

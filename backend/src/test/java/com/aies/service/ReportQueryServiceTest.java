@@ -72,7 +72,10 @@ class ReportQueryServiceTest {
     void setUp() {
         service = new ReportQueryService(taskMapper, submissionMapper,
                 evaluationResultMapper, evaluationHistoryMapper, userMapper, sysConfigService,
-                redis, objectMapper, null);
+                new QueryCacheService(redis, objectMapper), objectMapper);
+        org.mockito.Mockito.lenient().when(valueOps.setIfAbsent(anyString(), anyString(),
+                any(java.time.Duration.class))).thenReturn(true);
+
         lenient().when(redis.opsForValue()).thenReturn(valueOps);
         lenient().when(userMapper.countStudentsByClassIds(any())).thenReturn(List.of());
         lenient().when(sysConfigService.getInt(anyString(), anyInt())).thenReturn(10);
@@ -184,7 +187,8 @@ class ReportQueryServiceTest {
     @Test
     @DisplayName("盲点1：监听器Redis异常吞噬不传播（TTL兜底）")
     void listenerSwallowsRedisFailure() {
-        when(redis.delete(anyString())).thenThrow(new RuntimeException("redis down"));
+        when(redis.delete(org.mockito.ArgumentMatchers.<String>anyCollection()))
+                .thenThrow(new RuntimeException("redis down"));
         when(taskMapper.selectById(10L)).thenReturn(task(10L));
         ReportCacheEvictEvent event = new ReportCacheEvictEvent(10L, 3L);
 
@@ -197,19 +201,22 @@ class ReportQueryServiceTest {
         Task t = task(10L);
         t.setTeacherId(2L);
         when(taskMapper.selectById(10L)).thenReturn(t);
-        when(redis.delete(anyString())).thenReturn(true);
+        when(redis.delete(org.mockito.ArgumentMatchers.<String>anyCollection())).thenReturn(1L);
 
         service.onCacheEvict(new ReportCacheEvictEvent(10L, 3L));
 
-        verify(redis).delete(RedisKeys.reportOverview("me", 3L));
-        verify(redis).delete(RedisKeys.reportOverview("teacher", 2L));
+        verify(redis).delete(List.of(RedisKeys.reportOverview("me", 3L),
+                RedisKeys.reportOverview("me", 3L) + ":rebuild"));
+        verify(redis).delete(List.of(RedisKeys.reportOverview("teacher", 2L),
+                RedisKeys.reportOverview("teacher", 2L) + ":rebuild"));
     }
 
     @Test
     @DisplayName("refresh：删除对应scope缓存键")
     void refreshDeletesKey() {
         service.refreshTeacher(2L);
-        verify(redis).delete(RedisKeys.reportOverview("teacher", 2L));
+        verify(redis).delete(List.of(RedisKeys.reportOverview("teacher", 2L),
+                RedisKeys.reportOverview("teacher", 2L) + ":rebuild"));
     }
 
     @Test

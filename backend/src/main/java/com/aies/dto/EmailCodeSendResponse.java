@@ -11,5 +11,9 @@ package com.aies.dto;
  * @param expireSeconds 验证码有效期（秒）
  * @param mockCode      模拟模式下的验证码；真实SMTP通道或未命中时为 null
  */
-public record EmailCodeSendResponse(String username, long expireSeconds, String mockCode) {
+public record EmailCodeSendResponse(String username, long expireSeconds, String mockCode,
+                                    boolean simulated) {
+    public EmailCodeSendResponse(String username, long expireSeconds, String mockCode) {
+        this(username, expireSeconds, mockCode, mockCode != null);
+    }
 }

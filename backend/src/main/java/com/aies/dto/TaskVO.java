@@ -39,6 +39,9 @@ public class TaskVO {
     /** 学生视角：我的最新提交版本号 */
     private Integer myLatestVersion;
 
+    /** 教师打回后尚未使用的单次补交权限。 */
+    private boolean myResubmitAllowed;
+
     /** 学生视角：我的评价记录 id（报告页锚点） */
     private Long myEvaluationId;
 

@@ -9,13 +9,9 @@ import com.aies.dto.RecommendResponse;
 import com.aies.security.LoginPrincipal;
 import com.aies.security.PrincipalUtils;
 import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.data.redis.core.Cursor;
-import org.springframework.data.redis.core.ScanOptions;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.event.TransactionPhase;
@@ -32,7 +28,7 @@ import java.util.Map;
 /**
  * 规则推荐（阶段一）：学生待办、相似任务、搜索零结果兜底。
  *
- * <p>不依赖行为数据，全部由现有业务表实时计算，结果进 Redis 短缓存（TTL 可配）。
+ * <p>仅缓存有权限的候选集合，每次请求再按近期特征重排。
  * 可见性与检索同源：教师只看本人任务，学生只看本班已发布任务，管理员按班级/全量；
  * 每条结果必须携带可读 reason，空结果由前端整块隐藏。</p>
  */
@@ -50,15 +46,13 @@ public class RecommendService {
     private static final int DEFAULT_LIMIT = 5;
     private static final int MAX_LIMIT = 10;
     private static final int MAX_KEYWORD = 64;
-    /** 缓存失效 SCAN 批量，避免阻塞 Redis 单线程 */
-    private static final int SCAN_BATCH = 200;
 
     private static final DateTimeFormatter DEADLINE_FORMAT =
             DateTimeFormatter.ofPattern("MM-dd HH:mm");
 
     private final JdbcTemplate jdbc;
-    private final StringRedisTemplate redis;
-    private final ObjectMapper objectMapper;
+    private final QueryCacheService cache;
+    private final RecommendationFeatures features;
 
     @Value("${recommend.enabled:true}")
     private boolean enabled;
@@ -79,48 +73,40 @@ public class RecommendService {
      */
     public RecommendResponse recommend(String scene, Long objectId, String q, int limit) {
         String normalizedScene = scene == null ? "" : scene.trim();
-        // 推荐开关关闭、或场景不在已知三种内：直接返回空推荐，不占 Redis/DB
+        // 未知场景没有任何规则可算，直接返回，不占用 Redis/DB（前端据空列表整块隐藏）
         if (!enabled || !isKnownScene(normalizedScene)) {
             return empty(normalizedScene);
         }
         LoginPrincipal principal = PrincipalUtils.current();
-        int size = clampLimit(limit); // 条数夹紧到 1~10
-        // 缓存键：按 用户 + 场景 + 条数 + 变体（任务 id / 搜索词哈希）隔离
+        int size = clampLimit(limit);
+        int candidates = size * 3;
         String cacheKey = RedisKeys.recommendCache(
-                principal.userId(), normalizedScene, size, variantOf(normalizedScene, objectId, q));
-
-        // ① 先读缓存，命中直接返回（cached=true）
-        List<RecommendItemVO> cached = readCache(cacheKey);
-        if (cached != null) {
-            return new RecommendResponse(normalizedScene, LocalDateTime.now().toString(), true, cached);
-        }
-        List<RecommendItemVO> items;
+                principal.userId(), normalizedScene, candidates, variantOf(normalizedScene, objectId, q));
         try {
-            // ② 按场景分发到三个规则方法
-            items = switch (normalizedScene) {
-                case SCENE_STUDENT_HOME -> studentTodo(principal, size);
-                case SCENE_TASK_DETAIL -> similarTasks(principal, objectId, size);
-                case SCENE_SEARCH_EMPTY -> searchFallback(principal, q, size);
-                default -> List.of();
-            };
+            var result = cache.read(cacheKey, new TypeReference<List<RecommendItemVO>>() { },
+                    () -> switch (normalizedScene) {
+                        case SCENE_STUDENT_HOME -> studentTodo(principal, candidates);
+                        case SCENE_TASK_DETAIL -> similarTasks(principal, objectId, candidates);
+                        case SCENE_SEARCH_EMPTY -> searchFallback(principal, q, candidates);
+                        default -> List.of();
+                    }, List::isEmpty, () -> cacheTtlSeconds);
+            var ranked = features.rank(principal.userId(), result.value(), size);
+            return new RecommendResponse(normalizedScene, LocalDateTime.now().toString(), result.hit(), ranked);
         } catch (RuntimeException ex) {
-            // ③ 计算失败不落缓存：避免一次瞬时故障把空推荐固化一个 TTL
+            // 计算失败不落缓存：否则一次瞬时故障会把空推荐固化 5 分钟
             log.warn("推荐计算失败，返回空推荐 scene={}: {}", normalizedScene, ex.getMessage());
             return new RecommendResponse(normalizedScene, LocalDateTime.now().toString(), false, List.of());
         }
-        // ④ 结果写 Redis 短缓存（TTL 默认 300 秒），再返回（cached=false）
-        writeCache(cacheKey, items);
-        return new RecommendResponse(normalizedScene, LocalDateTime.now().toString(), false, items);
+
     }
 
     // ------------------------------------------------------------------ 场景实现
 
     /** 学生待办：本班已发布、本人未提交且在截止前的任务，按截止时间升序 */
     private List<RecommendItemVO> studentTodo(LoginPrincipal principal, int limit) {
-        if (!RoleCodes.STUDENT.equals(principal.role())) { // 非学生角色：不推待办
+        if (!RoleCodes.STUDENT.equals(principal.role())) {
             return List.of();
         }
-        // 本班 + 已发布 + 截止未到 + 本人无有效提交记录，按截止时间升序
         List<Map<String, Object>> rows = jdbc.queryForList("""
                 SELECT t.id, t.title, t.deadline
                 FROM task t
@@ -137,7 +123,6 @@ public class RecommendService {
         for (Map<String, Object> row : rows) {
             Long id = asLong(row.get("id"));
             LocalDateTime deadline = asDateTime(row.get("deadline"));
-            // 距截止 ≤ dueSoonHours（默认 48h）标记为“即将截止”
             boolean soon = deadline != null
                     && Duration.between(now, deadline).toHours() <= Math.max(dueSoonHours, 0);
             items.add(new RecommendItemVO("task", id, asString(row.get("title")),
@@ -293,28 +278,6 @@ public class RecommendService {
         return items;
     }
 
-    private List<RecommendItemVO> readCache(String key) {
-        try {
-            String json = redis.opsForValue().get(key);
-            if (json == null || json.isBlank()) {
-                return null;
-            }
-            return objectMapper.readValue(json, new TypeReference<List<RecommendItemVO>>() {
-            });
-        } catch (Exception ex) {
-            return null;
-        }
-    }
-
-    private void writeCache(String key, List<RecommendItemVO> items) {
-        try {
-            redis.opsForValue().set(key, objectMapper.writeValueAsString(items),
-                    Duration.ofSeconds(Math.max(cacheTtlSeconds, 1)));
-        } catch (Exception ex) {
-            log.debug("推荐结果写缓存失败（忽略）: {}", ex.getMessage());
-        }
-    }
-
     /**
      * 学习侧数据变更（提交/取消）后整片失效该用户的推荐缓存。
      *
@@ -323,7 +286,6 @@ public class RecommendService {
      */
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onLearnerActivity(RecommendCacheEvictEvent event) {
-        // 事务提交成功后，清掉该用户的推荐缓存（提交/取消提交时发出此事件）
         evictUser(event.userId());
     }
 
@@ -349,34 +311,9 @@ public class RecommendService {
         studentIds.forEach(this::evictUser);
     }
 
-    /** 按用户前缀 SCAN 失效（禁用 KEYS），失败只记日志 */
+    /** 事务提交后按用户前缀清理，并取消旧数据的在途回填。 */
     void evictUser(long userId) {
-        String prefix = RedisKeys.recommendUserPrefix(userId); // rec:rules:{userId}:
-        List<String> batch = new ArrayList<>(SCAN_BATCH);
-        long removed = 0;
-        // SCAN 游标分批遍历，避免 KEYS 阻塞 Redis 单线程
-        try (Cursor<String> cursor = redis.scan(ScanOptions.scanOptions()
-                .match(prefix + "*").count(SCAN_BATCH).build())) {
-            while (cursor.hasNext()) {
-                batch.add(cursor.next());
-                if (batch.size() >= SCAN_BATCH) { // 攒够一批就删一批
-                    redis.delete(batch);
-                    removed += batch.size();
-                    batch.clear();
-                }
-            }
-            if (!batch.isEmpty()) { // 收尾删除剩余批次
-                redis.delete(batch);
-                removed += batch.size();
-            }
-        } catch (RuntimeException ex) {
-            // 失效失败只告警，靠缓存 TTL 兜底收敛，不反噬提交主流程
-            log.warn("推荐缓存失效失败（TTL 兜底收敛）: userId={} err={}", userId, ex.getMessage());
-            return;
-        }
-        if (removed > 0) {
-            log.info("推荐缓存已失效: userId={} keys={}", userId, removed);
-        }
+        cache.evictNow(RedisKeys.recommendUserPrefix(userId), true);
     }
 
     private static boolean isKnownScene(String scene) {

@@ -1,3 +1,4 @@
+import { fetchAllPages } from '@/utils/pagination'
 import request from './request'
 
 /** 指标视图（UC-13 同形展示） */
@@ -26,6 +27,7 @@ export interface TaskInfo {
   /** 学生视角：我的提交状态（SUBMITTED/EVALUATED，无提交为 null） */
   mySubmissionStatus?: 'SUBMITTED' | 'EVALUATED' | null
   myLatestVersion?: number | null
+  myResubmitAllowed?: boolean
   myEvaluationId?: number | null
   myTotalScore?: number | null
 }
@@ -48,6 +50,12 @@ export interface TaskCreatePayload {
 }
 
 export const taskApi = {
+  listAll(submitState?: 'SUBMITTED' | 'PENDING'): Promise<TaskInfo[]> {
+    return fetchAllPages((page, size) => taskApi.list(page, size, undefined, undefined, submitState), row => row.id)
+  },
+  async archive(id: number): Promise<void> {
+    await request.post(`/tasks/${id}/archive`)
+  },
   async list(
     page = 1,
     size = 10,

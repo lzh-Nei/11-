@@ -96,11 +96,4 @@ onMounted(load)
   font-size: 12.5px;
   color: var(--aies-ink3);
 }
-.bar-track i {
-  display: block;
-  height: 100%;
-  border-radius: 999px;
-  background: var(--aies-brand);
-  transition: width var(--aies-t);
-}
 </style>

@@ -57,11 +57,14 @@ class RecommendServiceTest {
     private ValueOperations<String, String> valueOps;
 
     private RecommendService service() {
-        RecommendService service = new RecommendService(jdbc, redis, OBJECT_MAPPER);
+        RecommendService service = new RecommendService(jdbc, new QueryCacheService(redis, OBJECT_MAPPER),
+                new RecommendationFeatures(jdbc, redis, OBJECT_MAPPER));
         ReflectionTestUtils.setField(service, "enabled", true);
         ReflectionTestUtils.setField(service, "cacheTtlSeconds", 300L);
         ReflectionTestUtils.setField(service, "dueSoonHours", 48);
         when(redis.opsForValue()).thenReturn(valueOps);
+        org.mockito.Mockito.lenient().when(valueOps.setIfAbsent(anyString(), anyString(),
+                any(java.time.Duration.class))).thenReturn(true);
         return service;
     }
 
@@ -184,8 +187,8 @@ class RecommendServiceTest {
 
         service().evictUser(9L);
 
-        verify(redis).delete(List.of("rec:rules:9:student_home:5",
-                "rec:rules:9:task_detail:5:1"));
+        verify(redis).delete(List.of("rec:rules:9:student_home:5", "rec:rules:9:student_home:5:rebuild",
+                "rec:rules:9:task_detail:5:1", "rec:rules:9:task_detail:5:1:rebuild"));
     }
 
     private static Map<String, Object> taskRow(long id, String title, LocalDateTime deadline) {

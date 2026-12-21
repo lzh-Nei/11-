@@ -14,7 +14,7 @@
         autocomplete="current-password"
       />
     </el-form-item>
-    <el-form-item label="图形验证码">
+    <el-form-item label="图形验证码" :error="captchaError">
       <CaptchaInput
         v-model:code="form.captchaCode"
         :image="captcha?.image ?? null"
@@ -25,6 +25,7 @@
     <div class="remember-row">
       <el-checkbox v-model="remember">记住账号</el-checkbox>
     </div>
+    <p v-if="loginError" role="alert" class="login-error">{{ loginError }}</p>
     <el-button
       type="primary"
       class="submit-btn"
@@ -34,7 +35,7 @@
     >
       {{ cooldownSeconds > 0 ? `操作过于频繁（${cooldownSeconds}s）` : '登 录' }}
     </el-button>
-    <div class="links">
+    <div class="links auth-links">
       <router-link to="/register">注册账号</router-link>
       <router-link to="/forgot-password">忘记密码</router-link>
     </div>
@@ -58,6 +59,8 @@ const form = reactive({ username: '', password: '', captchaCode: '' })
 const remember = ref(true)
 const captcha = ref<{ captchaId: string; image: string } | null>(null)
 const loading = ref(false)
+const loginError = ref('')
+const captchaError = ref('')
 
 async function refreshCaptcha() {
   try {
@@ -70,15 +73,17 @@ async function refreshCaptcha() {
 }
 
 async function onSubmit() {
-  if (!form.username || !form.password || !form.captchaCode) {
-    toast.warning('请填写账号、密码与图形验证码')
-    return
-  }
+  if (loading.value || cooldownSeconds.value > 0) return
+  loginError.value = ''
+  captchaError.value = ''
+  if (!form.username.trim()) { loginError.value = '请输入学号或工号'; return }
+  if (!form.password) { loginError.value = '请输入密码'; return }
+  if (!form.captchaCode || !captcha.value) { captchaError.value = '请输入图形验证码'; return }
   loading.value = true
   try {
     // 登录闭环：login存双token → /me装载userStore → 进首页（D-18两步走，逻辑不变）
     const result = await authApi.login({
-      username: form.username,
+      username: form.username.trim(),
       password: form.password,
       captchaId: captcha.value?.captchaId ?? '',
       captchaCode: form.captchaCode
@@ -94,8 +99,13 @@ async function onSubmit() {
     const name = auth.me?.realName || form.username
     toast.success(`欢迎，${name}`)
     emit('success', name)
-  } catch {
-    // 登录失败（账号密码错/验证码过期）：换新码让用户直接重试
+  } catch (error) {
+    const failure = error as { code?: number; message?: string }
+    if (failure.code === 30008) {
+      captchaError.value = '图形验证码错误或已过期，请输入新验证码'
+    } else {
+      loginError.value = failure.message || '登录失败，请稍后重试'
+    }
     await refreshCaptcha()
   } finally {
     loading.value = false
@@ -117,6 +127,7 @@ onMounted(() => {
   margin: -6px 0 10px;
   font-size: 13px;
 }
+.login-error { color: var(--el-color-danger); font-size: 13px; }
 .submit-btn {
   width: 100%;
   margin-top: 4px;
@@ -126,10 +137,6 @@ onMounted(() => {
   justify-content: space-between;
   margin-top: 12px;
   font-size: 13px;
-}
-.links a {
-  color: var(--el-color-primary);
-  text-decoration: none;
 }
 .links a:hover {
   text-decoration: underline;

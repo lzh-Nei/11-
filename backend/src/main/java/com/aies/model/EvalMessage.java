@@ -11,7 +11,11 @@ package com.aies.model;
  * 避免重复 LLM 计费。由全局 CommonErrorHandler 重试 2 次（FixedBackOff(1000L, 2L)），
  * 耗尽后进入评价死信主题 aies.eval.commands.dlt 供人工重放。</p>
  *
- * @param submissionId 提交 ID
+ * @param submissionId 提交记录主键
+ * @param version 评价业务版本，旧消息允许为空
  */
-public record EvalMessage(long submissionId) {
+public record EvalMessage(long submissionId, Integer version) {
+    public EvalMessage(long submissionId) {
+        this(submissionId, null);
+    }
 }

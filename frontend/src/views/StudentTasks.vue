@@ -24,7 +24,7 @@
         <TaskCard v-for="t in tasks" :key="t.id" :task="t" @open="openTask(t)">
           <template v-if="canSubmitTask(t)">
             <el-button type="primary" size="small" @click="openSubmit(t.id)">
-              {{ t.mySubmissionStatus ? '再次提交 ↗' : '提交作业 ↗' }}
+              {{ t.myResubmitAllowed ? '补交作业 ↗' : '提交作业 ↗' }}
             </el-button>
           </template>
           <template v-else>

@@ -12,24 +12,24 @@ public final class PermissionConstants {
     private PermissionConstants() {
     }
 
-    /* ===== auth（1） ===== */
+    /** 注销当前会话。 */
     public static final String AUTH_LOGOUT = "auth:logout";
 
-    /* ===== user（3） ===== */
+    /** 读取当前账号的身份和权限。 */
     public static final String USER_ME = "user:me";
     public static final String USER_MANAGE = "user:manage";
 
-    /* ===== task（4） ===== */
+    /** 创建教学任务。 */
     public static final String TASK_CREATE = "task:create";
     public static final String TASK_PUBLISH = "task:publish";
     public static final String TASK_EDIT = "task:edit";
     public static final String TASK_VIEW = "task:view";
 
-    /* ===== submission（2） ===== */
+    /** 上传任务提交文件。 */
     public static final String SUBMISSION_UPLOAD = "submission:upload";
     public static final String SUBMISSION_VIEW = "submission:view";
 
-    /* ===== evaluation（4） ===== */
+    /** 查看评价结果。 */
     public static final String EVALUATION_VIEW = "evaluation:view";
     public static final String EVALUATION_REVIEW = "evaluation:review";
     public static final String EVALUATION_RE_EVALUATE = "evaluation:re-evaluate";
@@ -40,7 +40,7 @@ public final class PermissionConstants {
     public static final String REPORT_VIEW_STUDENT = "report:view:student";
     public static final String REPORT_REFRESH = "report:refresh";
 
-    /* ===== report（2） ===== */
+    /** 查看授权范围内的报表。 */
     public static final String REPORT_VIEW = "report:view";
     public static final String REPORT_EXPORT = "report:export";
 
@@ -48,7 +48,7 @@ public final class PermissionConstants {
     /** 在线聊天（学生 ↔ 任课教师；管理员 ↔ 全部教师） */
     public static final String CHAT_USE = "chat:use";
 
-    /* ===== system（6） ===== */
+    /** 维护角色与权限的对应关系。 */
     public static final String ROLE_MANAGE = "role:manage";
     public static final String SYSTEM_CONFIG = "system:config";
     public static final String CLASS_MANAGE = "class:manage";

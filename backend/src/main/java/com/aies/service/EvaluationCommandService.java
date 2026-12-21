@@ -3,6 +3,7 @@ package com.aies.service;
 import com.aies.common.RoleCodes;
 import com.aies.common.BusinessException;
 import com.aies.common.ErrorCode;
+
 import com.aies.dto.EvaluationVO;
 import com.aies.dto.ReviewEvaluationRequest;
 import com.aies.entity.EvaluationAppeal;
@@ -25,6 +26,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -50,6 +52,7 @@ import java.util.Map;
 @Service
 @RequiredArgsConstructor
 public class EvaluationCommandService {
+    private static final String PARSED = "SUCCESS";
 
     /** history.source 字典：教师复核/人工评分 */
     static final String SOURCE_TEACHER_REVIEW = "TEACHER_REVIEW";
@@ -74,19 +77,22 @@ public class EvaluationCommandService {
     private final RealtimeNotifier realtimeNotifier;
 
     /** E-02 教师复核改分（UC-22：前置AI_DONE；同事务history新版本+result当前值更新） */
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
+    @OperationLog(value = "TEACHER_REVIEW", module = "evaluation", target = "evaluation")
     public EvaluationVO review(long evaluationId, ReviewEvaluationRequest cmd, LoginPrincipal principal) {
         return doReview(evaluationId, cmd, principal, EvaluationService.STATUS_AI_DONE);
     }
 
     /** E-06 手动评分旁路（UC-24：前置FAILED；复用复核链，source=TEACHER_REVIEW） */
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
+    @OperationLog(value = "MANUAL_SCORE", module = "evaluation", target = "evaluation")
     public EvaluationVO manualScore(long evaluationId, ReviewEvaluationRequest cmd, LoginPrincipal principal) {
         return doReview(evaluationId, cmd, principal, EvaluationService.STATUS_FAILED);
     }
 
     /** 教师提交队列：手动触发 AI 初评（创建/重置 PENDING 后投递 MQ）。 */
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
+    @OperationLog(value = "AI_REQUEST", module = "evaluation", target = "submission")
     public void triggerAiEvaluation(long submissionId, LoginPrincipal principal) {
         Submission submission = submissionMapper.selectById(submissionId);
         if (submission == null || Integer.valueOf(1).equals(submission.getCanceled())) {
@@ -102,14 +108,13 @@ public class EvaluationCommandService {
         if (RoleCodes.STUDENT.equals(principal.role())) {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
-        if (!"SUCCESS".equals(submission.getParseStatus()) || submission.getParsedTextKey() == null) {
+        if (!PARSED.equals(submission.getParseStatus()) || submission.getParsedTextKey() == null) {
             throw new BusinessException(ErrorCode.PARAM_ERROR, "文件尚未解析完成，暂不能发起 AI 评价");
         }
         EvaluationResult existing = evaluationResultMapper.selectOne(
                 new LambdaQueryWrapper<EvaluationResult>()
                         .eq(EvaluationResult::getSubmissionId, submissionId));
-        if (existing != null && (EvaluationService.STATUS_AI_DONE.equals(existing.getStatus())
-                || EvaluationService.STATUS_REVIEWED.equals(existing.getStatus()))) {
+        if (existing != null && EvaluationService.alreadyScored(existing.getStatus())) {
             throw new BusinessException(ErrorCode.PARAM_ERROR, "该提交已完成 AI 评价，无需重复发起");
         }
         EvaluationResult result;
@@ -128,11 +133,12 @@ public class EvaluationCommandService {
             evaluationResultMapper.updateById(result);
         }
         realtimeNotifier.notifyEvaluation(submission, result, EvaluationService.SOURCE_AI_INITIAL);
-        sendEvalMessageAfterCommit(submissionId);
+        sendEvalMessageAfterCommit(submissionId, result.getCurrentVersionNo());
     }
 
     /** 教师复核队列：一键通过 AI 结果（生成教师复核版本并归档）。 */
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
+    @OperationLog(value = "AI_APPROVE", module = "evaluation", target = "evaluation")
     public EvaluationVO approveAi(long evaluationId, LoginPrincipal principal) {
         AccessContext ctx = requireAccessible(evaluationId, principal);
         EvaluationResult result = ctx.result();
@@ -155,16 +161,24 @@ public class EvaluationCommandService {
     }
 
     /** E-03 触发重评（UC-23：前置REVIEWED/FAILED；置PENDING→MQ→管道写source=RE_EVALUATE新版本） */
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
+    @OperationLog(value = "RE_EVALUATE", module = "evaluation", target = "evaluation")
     public void reEvaluate(long evaluationId, LoginPrincipal principal) {
-        AccessContext ctx = requireAccessible(evaluationId, principal);
+        AccessContext ctx = requireAccessible(evaluationId, principal,
+                evaluationResultMapper.selectForUpdate(evaluationId));
         EvaluationResult result = ctx.result();
         if (!EvaluationService.STATUS_REVIEWED.equals(result.getStatus())
                 && !EvaluationService.STATUS_FAILED.equals(result.getStatus())) {
             throw new BusinessException(ErrorCode.PARAM_ERROR,
                     "当前状态不允许重评（当前" + result.getStatus() + "，仅REVIEWED/FAILED）");
         }
-        if (!"SUCCESS".equals(ctx.submission().getParseStatus())
+        Long pending = appealMapper.selectCount(new LambdaQueryWrapper<EvaluationAppeal>()
+                .eq(EvaluationAppeal::getEvaluationId, evaluationId)
+                .eq(EvaluationAppeal::getStatus, "PENDING"));
+        if (pending != null && pending > 0) {
+            throw new BusinessException(ErrorCode.PARAM_ERROR, "申诉处理中，暂不能重新发起 AI 评价");
+        }
+        if (!PARSED.equals(ctx.submission().getParseStatus())
                 || ctx.submission().getParsedTextKey() == null) {
             throw new BusinessException(ErrorCode.PARAM_ERROR, "提交未完成解析，无法重评");
         }
@@ -181,7 +195,7 @@ public class EvaluationCommandService {
         }
         realtimeNotifier.notifyEvaluation(ctx.submission(), result, "RE_EVALUATE");
         auditReEvaluate(evaluationId, result.getSubmissionId(), principal);
-        sendEvalMessageAfterCommit(result.getSubmissionId());
+        sendEvalMessageAfterCommit(result.getSubmissionId(), result.getCurrentVersionNo());
         // 报表缓存主动失效（D-36：重评会改变分差分布/均分，教师与学生 scope 双失效）
         eventPublisher.publishEvent(new com.aies.common.ReportCacheEvictEvent(
                 ctx.submission().getTaskId(), ctx.submission().getStudentId()));
@@ -207,6 +221,7 @@ public class EvaluationCommandService {
         if (comment.length() < MIN_COMMENT_LEN) {
             throw new BusinessException(ErrorCode.REVIEW_REASON_REQUIRED);
         }
+        OperationAuditConfig.link("taskId", ctx.submission().getTaskId());
         BigDecimal total = validateScores(cmd, ctx.submission().getTaskId());
 
         int nextVersion = nextVersionNo(evaluationId);
@@ -264,9 +279,10 @@ public class EvaluationCommandService {
         }
         boolean assigned = appeal.getAssignedTeacherId() != null
                 && appeal.getAssignedTeacherId() == principal.userId();
-        if (!assigned && !"ADMIN".equals(principal.role())) {
+        if (!assigned && !com.aies.common.RoleCodes.ADMIN.equals(principal.role())) {
             return;
         }
+        OperationAuditConfig.link("appealId", appeal.getId());
         appeal.setStatus("RESOLVED");
         appeal.setResolvedTime(LocalDateTime.now());
         appealMapper.updateById(appeal);
@@ -317,22 +333,22 @@ public class EvaluationCommandService {
     }
 
     /** 事务提交后投递重评消息（与SubmissionService解析链同口径；发送失败留PENDING登记恢复） */
-    private void sendEvalMessageAfterCommit(long submissionId) {
+    private void sendEvalMessageAfterCommit(long submissionId, Integer version) {
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
                 public void afterCommit() {
-                    dispatchEvalMessage(submissionId);
+                    dispatchEvalMessage(submissionId, version);
                 }
             });
         } else {
-            dispatchEvalMessage(submissionId);
+            dispatchEvalMessage(submissionId, version);
         }
     }
 
-    private void dispatchEvalMessage(long submissionId) {
+    private void dispatchEvalMessage(long submissionId, Integer version) {
         try {
-            commandPublisher.sendEval(new EvalMessage(submissionId));
+            commandPublisher.sendEval(new EvalMessage(submissionId, version));
             log.info("重评消息已投递: submissionId={}", submissionId);
         } catch (Exception e) {
             // 与解析链同口径：不让消息故障反噬接口；PENDING留存，恢复路径登记偏差（人工/重放）
@@ -345,7 +361,10 @@ public class EvaluationCommandService {
     /** 归属校验（spec决策2）：不存在→40400；STUDENT→40400同形（无命令权限，防探测同口径）；
      *  TEACHER须为task归属教师否则40400；ADMIN放行 */
     private AccessContext requireAccessible(long evaluationId, LoginPrincipal principal) {
-        EvaluationResult result = evaluationResultMapper.selectById(evaluationId);
+        return requireAccessible(evaluationId, principal, evaluationResultMapper.selectById(evaluationId));
+    }
+
+    private AccessContext requireAccessible(long evaluationId, LoginPrincipal principal, EvaluationResult result) {
         if (result == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
@@ -388,19 +407,9 @@ public class EvaluationCommandService {
 
     /** 复核响应VO（metricScores直接取校验通过的入参映射，免二次JSON解析） */
     private EvaluationVO toVo(EvaluationResult result, Map<String, BigDecimal> metricScores) {
-        EvaluationVO vo = new EvaluationVO();
-        vo.setId(result.getId());
-        vo.setSubmissionId(result.getSubmissionId());
-        vo.setStatus(result.getStatus());
-        vo.setCurrentVersionNo(result.getCurrentVersionNo());
-        vo.setTotalScore(result.getTotalScore());
-        vo.setMetricScores(metricScores);
-        vo.setAiComment(result.getAiComment());
-        vo.setAiModel(result.getAiModel());
+        EvaluationVO vo = EvaluationVO.from(result, metricScores);
         // 复核刚写入 reviewer_id，返回体必须带上审核人姓名，否则前端要等下次查询才有值
         vo.setReviewerName(reviewerName(result.getReviewerId()));
-        vo.setErrorCode(result.getErrorCode());
-        vo.setUpdateTime(result.getUpdateTime());
         vo.setTraceId(result.getTraceId());
         return vo;
     }
@@ -417,8 +426,8 @@ public class EvaluationCommandService {
     /**
      * 归属校验产物（result+submission一次装载，避免二次查询）
      *
-     * @param result 处理结果
-     * @param submission 提交记录
+     * @param result 评价结果
+     * @param submission 对应的提交记录
      */
     private record AccessContext(EvaluationResult result, Submission submission) {
     }

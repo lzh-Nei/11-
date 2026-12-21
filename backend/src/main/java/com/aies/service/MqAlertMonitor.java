@@ -21,9 +21,18 @@ import java.util.concurrent.atomic.AtomicReference;
 @Service
 public class MqAlertMonitor {
 
+    @Value("${aies.kafka.topic:aies.submission.events}")
+    private String eventTopic = "aies.submission.events";
+    @Value("${spring.kafka.consumer.group-id:aies-event-group}")
+    private String eventGroup = KafkaTopicConfig.EVENT_GROUP;
     private final KafkaQueueMetrics queueMetrics;
     private final long dlqWarnThreshold;
     private final long backlogWarnThreshold;
+    private volatile boolean backlogged;
+
+    public int recoveryLimit(int configured) {
+        return backlogged ? Math.max(1, configured / 5) : configured;
+    }
     private final AtomicReference<String> lastAlert = new AtomicReference<>("");
 
     public MqAlertMonitor(KafkaQueueMetrics queueMetrics,
@@ -37,15 +46,14 @@ public class MqAlertMonitor {
     @Scheduled(fixedDelayString = "${mq.alert.check-ms:300000}",
             initialDelayString = "${mq.alert.initial-ms:60000}")
     public void check() {
-        AlertState state = evaluate(); // 读取四个队列水位并计算告警状态
-        String previous = lastAlert.getAndSet(state.signature()); // 记下上次告警签名
-        if (state.signature().isEmpty()) { // 当前正常
-            if (!previous.isEmpty()) { // 之前在告警、现在恢复了，打一条 INFO
+        AlertState state = evaluate();
+        String previous = lastAlert.getAndSet(state.signature());
+        if (state.signature().isEmpty()) {
+            if (!previous.isEmpty()) {
                 log.info("MQ队列告警已恢复: {}", previous);
             }
             return;
         }
-        // 告警内容和上次不同才打日志，避免同一告警每轮重复刷屏
         if (!state.signature().equals(previous)) {
             log.warn("MQ队列告警: {}", String.join("；", state.messages()));
         }
@@ -54,17 +62,43 @@ public class MqAlertMonitor {
     /** 读取 broker 水位并计算告警；broker 不可用时降级为一条 ERROR 告警 */
     public AlertState evaluate() {
         try {
-            return evaluate(pending(KafkaTopicConfig.PARSE_TOPIC, KafkaTopicConfig.PARSE_GROUP, false),
-                    pending(KafkaTopicConfig.EVAL_TOPIC, KafkaTopicConfig.EVAL_GROUP, false),
+            long parse = pending(KafkaTopicConfig.PARSE_TOPIC, KafkaTopicConfig.PARSE_GROUP, false);
+            long eval = pending(KafkaTopicConfig.EVAL_TOPIC, KafkaTopicConfig.EVAL_GROUP, false);
+            backlogged = Math.max(parse, eval) > backlogWarnThreshold;
+            AlertState core = evaluate(parse, eval,
                     pending(KafkaTopicConfig.PARSE_DLT_TOPIC, KafkaTopicConfig.PARSE_GROUP, true),
                     pending(KafkaTopicConfig.EVAL_DLT_TOPIC, KafkaTopicConfig.EVAL_GROUP, true));
+            return extra(core, pending(eventTopic, eventGroup, false),
+                    pending(BehaviorFeatureFlow.TOPIC, "aies-behavior-feature-v1", false),
+                    pending(eventTopic + ".dlt", eventGroup, true),
+                    pending(BehaviorFeatureFlow.TOPIC + ".dlt", "aies-behavior-feature-v1", true));
         } catch (RuntimeException e) {
+            backlogged = true;
             List<String> messages = List.of("队列水位读取失败: " + e.getMessage());
             return new AlertState(true, "ERROR", String.join("|", messages), messages);
         }
     }
 
     /** broker 完全不可达时的告警快照（监控页复用，避免把断开误报成 OK） */
+    public AlertState extra(AlertState core, long events, long features, long eventDlt, long featureDlt) {
+        List<String> messages = new ArrayList<>(core.messages());
+        if (events > backlogWarnThreshold) {
+            messages.add("提交事件积压 " + events + " 条");
+        }
+        if (features > backlogWarnThreshold) {
+            messages.add("行为特征积压 " + features + " 条");
+        }
+        if (eventDlt >= dlqWarnThreshold) {
+            messages.add("提交事件死信 " + eventDlt + " 条");
+        }
+        if (featureDlt >= dlqWarnThreshold) {
+            messages.add("行为特征死信 " + featureDlt + " 条");
+        }
+        boolean error = "ERROR".equals(core.level()) || Math.max(eventDlt, featureDlt) >= dlqWarnThreshold;
+        return new AlertState(!messages.isEmpty(), messages.isEmpty() ? "OK" : error ? "ERROR" : "WARN",
+                String.join("|", messages), List.copyOf(messages));
+    }
+
     public AlertState brokerDown() {
         List<String> messages = List.of("无法连接消息队列服务");
         return new AlertState(true, "ERROR", String.join("|", messages), messages);
@@ -106,10 +140,10 @@ public class MqAlertMonitor {
     /**
      * 告警快照：signature 用于状态变化去重
      *
-     * @param alert 告警内容
-     * @param level 级别
-     * @param signature 签名
-     * @param messages 消息列表
+     * @param alert 是否触发告警
+     * @param level 告警级别
+     * @param signature 告警状态去重标识
+     * @param messages 告警详情
      */
     public record AlertState(boolean alert, String level, String signature, List<String> messages) {
     }

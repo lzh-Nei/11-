@@ -4,11 +4,9 @@
     <div class="login-card">
       <div class="brand-mark">A</div>
       <div class="title">AIES 教学AI检查评价系统</div>
-      <p class="subtitle">登录后进入你的教学 / 学习工作台</p>
       <LoginForm @success="goHome" />
     </div>
     <p class="foot-hint">
-      登录需要图形验证码 ·
       <span class="health" :class="healthClass" :title="healthTitle" @click="probe">
         <i class="dot"></i>{{ healthText }}
       </span>
@@ -108,12 +106,7 @@ onBeforeUnmount(() => {
   font-size: 17px;
   font-weight: 600;
   color: var(--aies-ink);
-}
-.subtitle {
-  text-align: center;
-  font-size: 12.5px;
-  color: var(--aies-ink3);
-  margin: 4px 0 20px;
+  margin-bottom: 20px;
 }
 .foot-hint {
   font-size: 12px;

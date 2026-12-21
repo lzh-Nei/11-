@@ -2,7 +2,6 @@ import axios, { type InternalAxiosRequestConfig } from 'axios'
 import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 import type { LoginResult } from '@/api/auth'
-import router from '@/router'
 
 /** 统一响应体形状（02-02 §九：Result{code,message,data}） */
 interface ApiBody<T = unknown> {
@@ -25,7 +24,7 @@ function isRefreshRequest(config?: InternalAxiosRequestConfig): boolean {
   return (config?.url ?? '').includes(REFRESH_URL)
 }
 
-function refreshAccessToken(): Promise<string> {
+export function refreshAccessToken(): Promise<string> {
   const auth = useAuthStore()
   if (!auth.refreshToken) {
     return Promise.reject(new Error('missing refresh token'))
@@ -51,7 +50,9 @@ function forceLogout(message = '登录已过期，请重新登录'): void {
   const hadSession = Boolean(auth.accessToken || auth.refreshToken)
   auth.clear()
   if (!hadSession) return
-  if (router.currentRoute.value.path !== '/login') router.push('/login')
+  void import('@/router').then(({ default: router }) => {
+    if (!auth.accessToken && router.currentRoute.value.path !== '/login') void router.push('/login')
+  })
   ElMessage.error(message)
 }
 
@@ -103,6 +104,7 @@ request.interceptors.response.use(
     if (body.code === 0) {
       return body.data as never
     }
+    if (resp.config.url === '/auth/login' && body.code !== 30010) return Promise.reject(body)
     if (body.code === 40101) {
       return handleUnauthorized(resp.config, body.message) as never
     }
@@ -127,6 +129,7 @@ request.interceptors.response.use(
     }
     const status = error.response?.status
     const body = error.response?.data as ApiBody | undefined
+    if (error.config?.url === '/auth/login' && body) return Promise.reject(body)
     if (status === 401) {
       return handleUnauthorized(error.config, body?.message || '未登录或登录已过期')
     } else if (status === 403) {
@@ -156,6 +159,7 @@ export async function fetchBlob(url: string): Promise<Blob> {
     const body = (await resp.json()) as { message?: string }
     throw new Error(body.message || '下载失败')
   }
+  if (!resp.ok) throw new Error('下载失败，请稍后重试')
   return await resp.blob()
 }
 

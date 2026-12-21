@@ -1,6 +1,6 @@
 <template>
   <!-- 表格壳：四态齐全（骨架/空/错误/数据）+ 分页 + 行点击进详情（列表铁律） -->
-  <div class="data-table-shell">
+  <div class="data-table-shell" :class="{ fill }">
     <!-- 仅首次加载（无数据）显示骨架；刷新时保留表格实例，
          避免 el-table 卸载重建导致表头排序/选择状态被重置（排序第二次点击失效） -->
     <AppSkeleton v-if="loading && !rows.length" :rows="4" />
@@ -13,7 +13,7 @@
     />
     <template v-else>
       <div class="table-card" :style="{ '--table-scroll-max': scrollMaxHeight }">
-        <ScrollArea :max-height="scrollMaxHeight">
+        <ScrollArea :fill="fill" :max-height="scrollMaxHeight" :padded="!fill">
           <slot />
         </ScrollArea>
       </div>
@@ -38,6 +38,7 @@ import ScrollArea from './ScrollArea.vue'
 
 withDefaults(
   defineProps<{
+    fill?: boolean
     loading?: boolean
     error?: string | null
     rows: unknown[]
@@ -49,6 +50,7 @@ withDefaults(
     scrollMaxHeight?: string
   }>(),
   {
+    fill: false,
     loading: false,
     error: null,
     total: 0,
@@ -63,6 +65,15 @@ const emit = defineEmits<{ retry: []; pageChange: [p: number]; emptyAction: [] }
 </script>
 
 <style scoped>
+.data-table-shell.fill,
+.fill .table-card {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+.fill .pager { flex-shrink: 0; }
+.fill :deep(.el-scrollbar__wrap) { max-height: none; }
 .table-card {
   background: var(--aies-surface);
   border: 1px solid var(--aies-border);

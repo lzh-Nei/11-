@@ -58,7 +58,7 @@ public class AsyncRecoveryService {
                 continue;
             }
             try {
-                commandPublisher.sendEval(new EvalMessage(result.getSubmissionId()));
+                commandPublisher.sendEval(new EvalMessage(result.getSubmissionId(), result.getCurrentVersionNo()));
                 sent++;
                 log.warn("评价任务超时补偿投递: submissionId={} resultId={}",
                         result.getSubmissionId(), result.getId());

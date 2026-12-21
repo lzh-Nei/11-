@@ -9,7 +9,7 @@ package com.aies.model;
  * 由全局 CommonErrorHandler 重试 2 次（FixedBackOff(1000L, 2L)），
  * 耗尽或不可重试异常进入解析死信主题 aies.parse.commands.dlt。</p>
  *
- * @param submissionId 提交 ID
+ * @param submissionId 提交记录主键
  */
 public record ParseMessage(long submissionId) {
 }

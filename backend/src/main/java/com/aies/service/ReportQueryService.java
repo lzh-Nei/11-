@@ -18,10 +18,6 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.data.redis.core.Cursor;
-import org.springframework.data.redis.core.ScanOptions;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -60,8 +56,6 @@ public class ReportQueryService {
     static final Duration DEFAULT_CACHE_TTL = Duration.ofMinutes(10);
     /** result 计入均分/分布的状态集（FAILED/PENDING 排除） */
     static final List<String> SCORED_STATUS = List.of("AI_DONE", "REVIEWED");
-    /** 全量失效时的 SCAN 单批条数（避免一次性拉全库键） */
-    private static final int SCAN_BATCH = 500;
 
     private final TaskMapper taskMapper;
     private final SubmissionMapper submissionMapper;
@@ -69,9 +63,8 @@ public class ReportQueryService {
     private final EvaluationHistoryMapper evaluationHistoryMapper;
     private final UserMapper userMapper;
     private final SysConfigService sysConfigService;
-    private final StringRedisTemplate redis;
+    private final QueryCacheService cache;
     private final ObjectMapper objectMapper;
-    private final ApplicationEventPublisher eventPublisher;
 
     /** 教师四图聚合（任教任务范围）。 */
     public ReportOverviewDTO overviewForTeacher(long teacherId) {
@@ -82,7 +75,8 @@ public class ReportQueryService {
                 return ReportOverviewDTO.empty();
             }
             List<Submission> subs = submissionMapper.selectList(
-                    new LambdaQueryWrapper<Submission>().in(Submission::getTaskId, taskIds(tasks)));
+                    new LambdaQueryWrapper<Submission>().in(Submission::getTaskId, taskIds(tasks))
+                            .eq(Submission::getCanceled, 0).apply(SubmissionMapper.LATEST_ACTIVE));
             Map<Long, Integer> expectedByClass = expectedByClass(tasks);
             return aggregate(tasks, subs,
                     task -> task.getClassId() == null ? 0
@@ -94,7 +88,8 @@ public class ReportQueryService {
     public ReportOverviewDTO overviewForMe(long studentId) {
         return cached(SCOPE_ME, studentId, () -> {
             List<Submission> subs = submissionMapper.selectList(
-                    new LambdaQueryWrapper<Submission>().eq(Submission::getStudentId, studentId));
+                    new LambdaQueryWrapper<Submission>().eq(Submission::getStudentId, studentId)
+                            .eq(Submission::getCanceled, 0).apply(SubmissionMapper.LATEST_ACTIVE));
             if (subs.isEmpty()) {
                 return ReportOverviewDTO.empty();
             }
@@ -116,7 +111,7 @@ public class ReportQueryService {
     }
 
     private void evict(String scope, long userId) {
-        redis.delete(RedisKeys.reportOverview(scope, userId));
+        cache.invalidate(RedisKeys.reportOverview(scope, userId), false);
         log.info("报表缓存已强制失效: scope={} userId={}", scope, userId);
     }
 
@@ -127,24 +122,7 @@ public class ReportQueryService {
      * 报表缓存键随用户量线性增长时会把整实例卡住。</p>
      */
     public void evictAll() {
-        List<String> batch = new ArrayList<>(SCAN_BATCH);
-        long removed = 0;
-        try (Cursor<String> cursor = redis.scan(ScanOptions.scanOptions()
-                .match(RedisKeys.REPORT_OVERVIEW + "*").count(SCAN_BATCH).build())) {
-            while (cursor.hasNext()) {
-                batch.add(cursor.next());
-                if (batch.size() >= SCAN_BATCH) {
-                    redis.delete(batch);
-                    removed += batch.size();
-                    batch.clear();
-                }
-            }
-        }
-        if (!batch.isEmpty()) {
-            redis.delete(batch);
-            removed += batch.size();
-        }
-        log.info("报表缓存已全量失效: keys={}", removed);
+        cache.invalidate(RedisKeys.REPORT_OVERVIEW, true);
     }
 
     /**
@@ -156,10 +134,10 @@ public class ReportQueryService {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onCacheEvict(ReportCacheEvictEvent event) {
         try {
-            redis.delete(RedisKeys.reportOverview(SCOPE_ME, event.studentId()));
+            cache.evictNow(RedisKeys.reportOverview(SCOPE_ME, event.studentId()), false);
             Task task = taskMapper.selectById(event.taskId());
             if (task != null && task.getTeacherId() != null) {
-                redis.delete(RedisKeys.reportOverview(SCOPE_TEACHER, task.getTeacherId()));
+                cache.evictNow(RedisKeys.reportOverview(SCOPE_TEACHER, task.getTeacherId()), false);
             }
             log.info("报表缓存事件失效完成: taskId={} studentId={}", event.taskId(), event.studentId());
         } catch (Exception e) {
@@ -169,30 +147,20 @@ public class ReportQueryService {
     }
 
     private interface DtoBuilder {
+        /**
+         * 构建报表概览。
+         *
+         * @return 本次构建的报表概览
+         */
         ReportOverviewDTO build();
     }
 
     private ReportOverviewDTO cached(String scope, long userId, DtoBuilder builder) {
         String key = RedisKeys.reportOverview(scope, userId);
-        String cached = redis.opsForValue().get(key);
-        if (cached != null) {
-            try {
-                return objectMapper.readValue(cached, ReportOverviewDTO.class);
-            } catch (Exception e) {
-                log.warn("报表缓存反序列化失败，重建: key={} err={}", key, e.getMessage());
-            }
-        }
-        ReportOverviewDTO dto = builder.build();
-        try {
-            int ttlMinutes = sysConfigService.getInt(
-                    SysConfigService.KEY_REPORT_CACHE_TTL_MINUTES,
-                    (int) DEFAULT_CACHE_TTL.toMinutes());
-            redis.opsForValue().set(key, objectMapper.writeValueAsString(dto),
-                    Duration.ofMinutes(ttlMinutes));
-        } catch (Exception e) {
-            log.warn("报表缓存写入失败（TTL 兜底不受影响）: key={} err={}", key, e.getMessage());
-        }
-        return dto;
+        return cache.read(key, new TypeReference<ReportOverviewDTO>() { }, builder::build,
+                dto -> dto.tasks().isEmpty(), () -> Duration.ofMinutes(sysConfigService.getInt(
+                        SysConfigService.KEY_REPORT_CACHE_TTL_MINUTES,
+                        (int) DEFAULT_CACHE_TTL.toMinutes())).toSeconds()).value();
     }
 
     /** 班级应交学生数（role=STUDENT 且启用；无班级任务不入分母）。 */
@@ -212,38 +180,18 @@ public class ReportQueryService {
     private ReportOverviewDTO aggregate(List<Task> tasks, List<Submission> subs,
                                         ToIntFunction<Task> expectedResolver) {
         List<Long> subIds = subs.stream().map(Submission::getId).toList();
-        Map<Long, EvaluationResult> resultMap = loadResults(subIds);
+        Map<Long, EvaluationResult> resultMap = subIds.isEmpty() ? Map.of()
+                : evaluationResultMapper.selectList(
+                        new LambdaQueryWrapper<EvaluationResult>()
+                                .in(EvaluationResult::getSubmissionId, subIds))
+                        .stream()
+                        .collect(Collectors.toMap(EvaluationResult::getSubmissionId, r -> r, (a, b) -> a));
         Map<Long, List<Submission>> subsByTask = subs.stream()
                 .filter(s -> s.getTaskId() != null)
                 .collect(Collectors.groupingBy(Submission::getTaskId));
 
-        List<ReportOverviewDTO.TaskStat> taskStats = buildTaskStats(tasks, subsByTask, resultMap,
-                expectedResolver);
-        List<BigDecimal> scores = resultMap.values().stream()
-                .filter(r -> SCORED_STATUS.contains(r.getStatus()) && r.getTotalScore() != null)
-                .map(EvaluationResult::getTotalScore).toList();
-        return new ReportOverviewDTO(taskStats, buildScoreDist(scores), buildRadar(resultMap),
-                buildGapDist(subIds));
-    }
-
-    /** 批量取提交对应的评价当前值（无提交时返回空表）。 */
-    private Map<Long, EvaluationResult> loadResults(List<Long> subIds) {
-        if (subIds.isEmpty()) {
-            return Map.of();
-        }
-        return evaluationResultMapper.selectList(
-                        new LambdaQueryWrapper<EvaluationResult>()
-                                .in(EvaluationResult::getSubmissionId, subIds))
-                .stream()
-                .collect(Collectors.toMap(EvaluationResult::getSubmissionId, r -> r, (a, b) -> a));
-    }
-
-    /** 图1 任务级统计：submitted=提交记录数；rate=去重提交学生数/应交学生数（无应交=0）。 */
-    private List<ReportOverviewDTO.TaskStat> buildTaskStats(List<Task> tasks,
-                                                            Map<Long, List<Submission>> subsByTask,
-                                                            Map<Long, EvaluationResult> resultMap,
-                                                            ToIntFunction<Task> expectedResolver) {
-        return tasks.stream().map(t -> {
+        // 图1 任务级统计：submitted=提交记录数；rate=去重提交学生数/应交学生数（无应交=0）
+        List<ReportOverviewDTO.TaskStat> taskStats = tasks.stream().map(t -> {
             List<Submission> taskSubs = subsByTask.getOrDefault(t.getId(), List.of());
             List<BigDecimal> taskScores = taskSubs.stream()
                     .map(s -> resultMap.get(s.getId()))
@@ -265,51 +213,30 @@ public class ReportQueryService {
             return new ReportOverviewDTO.TaskStat(t.getId(), t.getTitle(),
                     taskSubs.size(), taskScores.size(), avg, rate);
         }).toList();
-    }
 
-    /** 图2 均分分布（0-59/60-69/70-79/80-89/90-100）。 */
-    private List<ReportOverviewDTO.RangeCount> buildScoreDist(List<BigDecimal> scores) {
-        return List.of(
+        // 图2 均分分布（0-59/60-69/70-79/80-89/90-100）
+        List<BigDecimal> scores = resultMap.values().stream()
+                .filter(r -> SCORED_STATUS.contains(r.getStatus()) && r.getTotalScore() != null)
+                .map(EvaluationResult::getTotalScore).toList();
+        List<ReportOverviewDTO.RangeCount> scoreDist = List.of(
                 new ReportOverviewDTO.RangeCount("0-59",
                         scores.stream().filter(s -> s.compareTo(bd(60)) < 0).count()),
                 new ReportOverviewDTO.RangeCount("60-69",
-                        scores.stream()
-                                .filter(s -> s.compareTo(bd(60)) >= 0 && s.compareTo(bd(70)) < 0)
-                                .count()),
+                        scores.stream().filter(s -> s.compareTo(bd(60)) >= 0 && s.compareTo(bd(70)) < 0).count()),
                 new ReportOverviewDTO.RangeCount("70-79",
-                        scores.stream()
-                                .filter(s -> s.compareTo(bd(70)) >= 0 && s.compareTo(bd(80)) < 0)
-                                .count()),
+                        scores.stream().filter(s -> s.compareTo(bd(70)) >= 0 && s.compareTo(bd(80)) < 0).count()),
                 new ReportOverviewDTO.RangeCount("80-89",
-                        scores.stream()
-                                .filter(s -> s.compareTo(bd(80)) >= 0 && s.compareTo(bd(90)) < 0)
-                                .count()),
+                        scores.stream().filter(s -> s.compareTo(bd(80)) >= 0 && s.compareTo(bd(90)) < 0).count()),
                 new ReportOverviewDTO.RangeCount("90-100",
                         scores.stream().filter(s -> s.compareTo(bd(90)) >= 0).count()));
-    }
 
-    /** 图3 指标雷达（metric_scores JSON 逐键均分；解析失败行跳过并留痕——聚合容错不阻塞报表）。 */
-    private List<ReportOverviewDTO.RadarPoint> buildRadar(Map<Long, EvaluationResult> resultMap) {
-        Map<String, List<BigDecimal>> metricAgg = new LinkedHashMap<>();
-        for (EvaluationResult r : resultMap.values()) {
-            if (!SCORED_STATUS.contains(r.getStatus()) || r.getMetricScores() == null) {
-                continue;
-            }
-            try {
-                Map<String, BigDecimal> ms = objectMapper.readValue(r.getMetricScores(),
-                        new TypeReference<Map<String, BigDecimal>>() {
-                        });
-                ms.forEach((k, v) -> metricAgg.computeIfAbsent(k, x -> new ArrayList<>()).add(v));
-            } catch (Exception e) {
-                log.warn("metric_scores解析失败跳过该行: submissionId={} err={}",
-                        r.getSubmissionId(), e.getMessage());
-            }
-        }
-        return metricAgg.entrySet().stream()
-                .map(e -> new ReportOverviewDTO.RadarPoint(e.getKey(),
-                        e.getValue().stream().reduce(BigDecimal.ZERO, BigDecimal::add)
-                                .divide(BigDecimal.valueOf(e.getValue().size()), 1, RoundingMode.HALF_UP)))
-                .toList();
+        // 图3 指标雷达（metric_scores JSON 逐键均分；解析失败行跳过并留痕——聚合容错不阻塞报表）
+        List<ReportOverviewDTO.RadarPoint> radar = metricRadar(resultMap);
+
+        // 图4 分差分布（教师最新版 − AI_INITIAL 最新版；仅双方都存在的提交计段）
+        List<ReportOverviewDTO.RangeCount> gapDist = buildGapDist(subIds);
+
+        return new ReportOverviewDTO(taskStats, scoreDist, radar, gapDist);
     }
 
     /** 分差段：≤5 / 6-10 / 11-20 / >20 / 无复核对（教师未复核不计段）。 */
@@ -335,13 +262,9 @@ public class ReportQueryService {
         return List.of(
                 new ReportOverviewDTO.RangeCount("≤5", gaps.stream().filter(g -> g.compareTo(bd(5)) <= 0).count()),
                 new ReportOverviewDTO.RangeCount("6-10",
-                        gaps.stream()
-                                .filter(g -> g.compareTo(bd(5)) > 0 && g.compareTo(bd(10)) <= 0)
-                                .count()),
+                        gaps.stream().filter(g -> g.compareTo(bd(5)) > 0 && g.compareTo(bd(10)) <= 0).count()),
                 new ReportOverviewDTO.RangeCount("11-20",
-                        gaps.stream()
-                                .filter(g -> g.compareTo(bd(10)) > 0 && g.compareTo(bd(20)) <= 0)
-                                .count()),
+                        gaps.stream().filter(g -> g.compareTo(bd(10)) > 0 && g.compareTo(bd(20)) <= 0).count()),
                 new ReportOverviewDTO.RangeCount(">20", gaps.stream().filter(g -> g.compareTo(bd(20)) > 0).count()),
                 new ReportOverviewDTO.RangeCount("无复核", Math.max(subIds.size() - gaps.size(), 0)));
     }
@@ -352,5 +275,28 @@ public class ReportQueryService {
 
     private static List<Long> taskIds(List<Task> tasks) {
         return tasks.stream().map(Task::getId).toList();
+    }
+
+    private List<ReportOverviewDTO.RadarPoint> metricRadar(Map<Long, EvaluationResult> resultMap) {
+        Map<String, List<BigDecimal>> metricAgg = new LinkedHashMap<>();
+        for (EvaluationResult r : resultMap.values()) {
+            if (!SCORED_STATUS.contains(r.getStatus()) || r.getMetricScores() == null) {
+                continue;
+            }
+            try {
+                Map<String, BigDecimal> ms = objectMapper.readValue(r.getMetricScores(),
+                        new TypeReference<Map<String, BigDecimal>>() {
+                        });
+                ms.forEach((k, v) -> metricAgg.computeIfAbsent(k, x -> new ArrayList<>()).add(v));
+            } catch (Exception e) {
+                log.warn("metric_scores解析失败跳过该行: submissionId={} err={}",
+                        r.getSubmissionId(), e.getMessage());
+            }
+        }
+        return metricAgg.entrySet().stream()
+                .map(e -> new ReportOverviewDTO.RadarPoint(e.getKey(),
+                        e.getValue().stream().reduce(BigDecimal.ZERO, BigDecimal::add)
+                                .divide(BigDecimal.valueOf(e.getValue().size()), 1, RoundingMode.HALF_UP)))
+                .toList();
     }
 }

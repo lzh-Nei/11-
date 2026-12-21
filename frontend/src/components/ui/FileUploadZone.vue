@@ -25,7 +25,7 @@
         <el-progress :percentage="percent" :show-text="false" :stroke-width="10" />
         <div class="uz-meta">
           <span>{{ sentLabel }} / {{ totalLabel }} · {{ speed }}</span>
-          <el-button size="small" text type="danger" @click="emit('cancel')">取消</el-button>
+          <el-button v-if="!committing" size="small" text type="danger" @click="emit('cancel')">取消</el-button>
         </div>
         <el-button
           v-if="failed"
@@ -51,6 +51,7 @@ const props = withDefaults(
     accept?: string
     idleTitle?: string
     uploading?: boolean
+    committing?: boolean
     failed?: boolean
     fileName?: string
     percent?: number
@@ -59,7 +60,7 @@ const props = withDefaults(
     bytesPerSecond?: number
   }>(),
   {
-    accept: '.doc,.docx,.pdf,.zip',
+    accept: '.docx,.pdf,.jpg,.jpeg,.png',
     idleTitle: '上传作业文件',
     uploading: false,
     failed: false,

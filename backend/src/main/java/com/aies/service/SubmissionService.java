@@ -39,7 +39,6 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -58,19 +57,16 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class SubmissionService {
 
-    private static final String STATUS_PUBLISHED = "PUBLISHED";
     private static final String STATUS_CLOSED = "CLOSED";
 
     /** S-07 扩展名→MIME 双重白名单（两个键必须同时命中同一类型） */
     private static final Map<String, String> MIME_WHITELIST = Map.of(
             "docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            "pdf", "application/pdf");
+            "pdf", "application/pdf",
+            "png", "image/png", "jpg", "image/jpeg", "jpeg", "image/jpeg");
 
     /** UC-16 E2：默认 ≤20MB（可经 sys_config.upload.maxFileMb 调整；先校验后落盘 S-07） */
     private static final long DEFAULT_MAX_FILE_BYTES = 20L * 1024 * 1024;
-    /** 图片/扫描件：当前无可用 OCR 服务，上传即明确拒绝（避免落入 docx 解析分支） */
-    private static final Set<String> IMAGE_EXTENSIONS = Set.of(
-            "png", "jpg", "jpeg", "bmp", "tif", "tiff", "webp");
     /** DB file_name varchar(128) 上限（超长截断防插入失败） */
     private static final int MAX_FILE_NAME_LEN = 128;
     /** 解析状态机（V3 §7.1 四态） */
@@ -107,82 +103,43 @@ public class SubmissionService {
      * <p>UC-16 基本流第5步已接入（W7-C1）：落库 PENDING → 事务提交后发解析消息 →
      * ParseWorker 推进 QUEUED→SUCCESS/FAILED（三级解析的 OCR 级属后续扩展）。</p>
      */
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
+    @OperationLog(value = "SUBMIT_WORK", module = "submission", target = "task")
     public SubmissionVO submit(long taskId, MultipartFile file, LoginPrincipal principal) {
-        requireOpenTask(taskId, principal);
-        String originalName = validateFile(taskId, file, principal);
-        // 版本号自增（uk_task_student_version 唯一键兜底并发重复提交）
-        int version = submissionMapper.selectMaxVersion(taskId, principal.userId()) + 1;
-        String fileKey = storeFile(file);
-        Submission submission = saveSubmission(taskId, principal, file, originalName,
-                extensionOf(originalName), version, fileKey);
-        // 推荐缓存失效（事务内发布，AFTER_COMMIT 才真正清理；失败由 TTL 兜底）
-        eventPublisher.publishEvent(new RecommendCacheEvictEvent(principal.userId()));
-        // UC-16 基本流第5步：事务提交后再发解析消息（避免 worker 先于提交可见读到空）
-        sendParseMessageAfterCommit(submission.getId(), principal.userId(), taskId);
-        return SubmissionVO.from(submission);
-    }
-
-    /** 角色、任务可见性与截止校验（S-05 IDOR / UC-16 E3）。 */
-    private void requireOpenTask(long taskId, LoginPrincipal principal) {
         // 权限点 submission:upload 仅学生组（@PreAuthorize 已拦教师/管理员），防御兜底
         if (!RoleCodes.STUDENT.equals(principal.role())) {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
         // S-05 IDOR：任务可见性复用 task 域同形规则（学生=本班+PUBLISHED，否则40400防探测）
+        taskMapper.lockForSubmission(taskId);
         Task task = taskService.requireVisible(taskId, principal);
-        // UC-16 E3：已截止（或已关闭）→40002；以应用服务器当前时间为基准（DB create_time 为落库时刻）
-        if (STATUS_CLOSED.equals(task.getStatus())
-                || task.getDeadline().isBefore(LocalDateTime.now())) {
+        if (taskMapper.activeSubmissionCount(taskId, principal.userId()) > 0) {
+            throw new BusinessException(ErrorCode.PARAM_ERROR, "已经提交，请先申请教师打回");
+        }
+        Long returnId = taskMapper.availableReturn(taskId, principal.userId());
+        if (returnId == null && submissionClosed(task)) {
             throw new BusinessException(ErrorCode.TASK_NOT_OPEN);
         }
-    }
-
-    /** 大小/扩展名/MIME/安全扫描四道校验，返回原始文件名（UC-16 E1/E2 + R-02）。 */
-    private String validateFile(long taskId, MultipartFile file, LoginPrincipal principal) {
-        if (file == null || file.isEmpty()) {
-            throw new BusinessException(ErrorCode.PARAM_ERROR.getCode(), "文件为空");
-        }
-        // UC-16 E2：≤20MB（可配置）→30003（S-07：先校验后落盘）
-        if (file.getSize() > maxFileBytes()) {
-            throw new BusinessException(ErrorCode.FILE_TOO_LARGE);
-        }
-        // UC-16 E1：扩展名+MIME 双重白名单 →30001（S-07：禁只信扩展名或只信 Content-Type）
-        String originalName = file.getOriginalFilename() == null ? "" : file.getOriginalFilename();
-        String ext = extensionOf(originalName);
-        if (IMAGE_EXTENSIONS.contains(ext)) {
-            throw new BusinessException(ErrorCode.FILE_TYPE_UNSUPPORTED.getCode(),
-                    "暂不支持图片/扫描件解析，请上传 docx 或可复制文本的 PDF");
-        }
-        String expectedMime = MIME_WHITELIST.get(ext);
-        if (expectedMime == null || !expectedMime.equalsIgnoreCase(file.getContentType())) {
-            throw new BusinessException(ErrorCode.FILE_TYPE_UNSUPPORTED);
-        }
+        String ext = validateFile(file);
+        String originalName = java.util.Objects.toString(file.getOriginalFilename(), "");
         // R-02 病毒扫描钩子（W7 接真实实现；查杀命中→同径 30001 拒绝）
         if (!virusScanHook.clean(file)) {
             log.warn("病毒扫描命中，拒绝落盘: taskId={}, student={}, name={}",
                     taskId, principal.userId(), originalName);
             throw new BusinessException(ErrorCode.FILE_TYPE_UNSUPPORTED.getCode(), "文件未通过安全扫描");
         }
-        return originalName;
-    }
 
-    /** 落对象存储，返回文件 key（UUID32 与 MinIO 对象 key 同形，D-23 桶化零迁移）。 */
-    private String storeFile(MultipartFile file) {
-        // key=UUID32（S-07 用户输入禁入 key）
+        // 版本号自增（uk_task_student_version 唯一键兜底并发重复提交）
+        int version = submissionMapper.selectMaxVersion(taskId, principal.userId()) + 1;
+        // key=UUID32（S-07 用户输入禁入 key），与 MinIO 对象 key 同形（D-23 桶化零迁移）
         String fileKey = UUID.randomUUID().toString().replace("-", "");
         try (InputStream in = file.getInputStream()) {
             fileStorage.store(fileKey, in, file.getSize());
         } catch (IOException e) {
             throw new BusinessException(ErrorCode.SYSTEM_ERROR.getCode(), "文件落盘失败，请重试");
         }
-        return fileKey;
-    }
 
-    /** 组装并写入提交记录（PENDING），唯一键冲突就地转 30004。 */
-    private Submission saveSubmission(long taskId, LoginPrincipal principal, MultipartFile file,
-                                      String originalName, String ext, int version,
-                                      String fileKey) {
+        cleanupOnRollback(fileKey);
         Submission submission = new Submission();
         submission.setTaskId(taskId);
         submission.setStudentId(principal.userId());
@@ -198,21 +155,43 @@ public class SubmissionService {
             // 并发撞唯一键：全局处理器把 DuplicateKey 映射为 30004（学号语义），此处就地纠正
             throw new BusinessException(ErrorCode.PARAM_ERROR.getCode(), "提交冲突，请重试");
         }
-        return submission;
+        if (returnId != null && taskMapper.consumeReturn(returnId) != 1) {
+            throw new BusinessException(ErrorCode.PARAM_ERROR, "补交机会已使用");
+        }
+        // 推荐缓存失效（事务内发布，AFTER_COMMIT 才真正清理；失败由 TTL 兜底）
+        eventPublisher.publishEvent(new RecommendCacheEvictEvent(principal.userId()));
+        // UC-16 基本流第5步：事务提交后再发解析消息（避免 worker 先于提交可见读到空）
+        sendParseMessageAfterCommit(submission.getId(), principal.userId(), taskId);
+        return SubmissionVO.from(submission);
+    }
+
+    private void cleanupOnRollback(String fileKey) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCompletion(int status) {
+                    if (status != STATUS_COMMITTED) {
+                        try {
+                            fileStorage.deleteHot(fileKey);
+                        } catch (RuntimeException ex) {
+                            log.warn("回滚提交文件清理失败: {}", ex.getClass().getSimpleName());
+                        }
+                    }
+                }
+            });
+        }
     }
 
     /** S-02 我的提交列表（UC-17）：仅本人服务端过滤，task_id 可选筛选，按任务分组+版本倒序 */
     public Page<SubmissionMineVO> mine(long studentId, Long taskId, long page, long size) {
         Page<Submission> result = submissionMapper.selectPage(
-                new Page<>(Math.min(Math.max(page, 1), MAX_PAGE_SIZE), Math.min(Math.max(size, 1), MAX_PAGE_SIZE)),
+                new Page<>(Math.max(page, 1), Math.min(Math.max(size, 1), MAX_PAGE_SIZE)),
                 new LambdaQueryWrapper<Submission>()
                         .eq(Submission::getStudentId, studentId)
                         .eq(taskId != null, Submission::getTaskId, taskId)
                         .and(w -> w.eq(Submission::getCanceled, 0)
                                 .or().isNull(Submission::getCanceled))
-                        // 解析失败的文件不对外展示（历史失败记录兜底，新失败已软取消）
-                        .and(w -> w.ne(Submission::getParseStatus, "FAILED")
-                                .or().isNull(Submission::getParseStatus))
+                        .apply(SubmissionMapper.LATEST_ACTIVE)
                         .orderByAsc(Submission::getTaskId)
                         .orderByDesc(Submission::getVersionNo));
         Map<Long, EvaluationResult> evalMap = evaluationResultMap(result.getRecords());
@@ -228,26 +207,11 @@ public class SubmissionService {
         return vos;
     }
 
-    /** 取消提交：本人且尚未完成 AI/教师评价；仅软取消，保留原始证据链。 */
-    @Transactional
+    /** 旧取消接口仅保留明确提示，提交必须经教师打回。 */
+    @OperationLog(value = "SUBMISSION_CANCEL", module = "submission", target = "submission")
     public void cancel(long submissionId, LoginPrincipal principal) {
-        Submission submission = requireOwned(submissionId, principal);
-        if (Integer.valueOf(1).equals(submission.getCanceled())) {
-            return;
-        }
-        EvaluationResult eval = evaluationResultMapper.selectOne(
-                new LambdaQueryWrapper<EvaluationResult>()
-                        .eq(EvaluationResult::getSubmissionId, submissionId));
-        if (eval != null && ("AI_DONE".equals(eval.getStatus())
-                || "REVIEWED".equals(eval.getStatus()))) {
-            throw new BusinessException(ErrorCode.PARAM_ERROR,
-                    "该提交已进入评价或已归档，不能取消；如对结果有异议请申请复核");
-        }
-        submission.setCanceled(1);
-        submission.setCancelTime(LocalDateTime.now());
-        submissionMapper.updateById(submission);
-        // 取消后该任务重新变为"未提交"，推荐缓存同步失效
-        eventPublisher.publishEvent(new RecommendCacheEvictEvent(principal.userId()));
+        requireOwned(submissionId, principal);
+        throw new BusinessException(ErrorCode.PARAM_ERROR, "请提交打回申请，由任务发布教师确认");
     }
 
     /** S-03 提交详情（UC-18）：归属校验(40400同形) + 签名URL(5min) + 提取文本预览 + 评价状态 */
@@ -301,8 +265,8 @@ public class SubmissionService {
      * 下载流元信息（调用方负责关闭 stream）
      *
      * @param fileName 文件名
-     * @param size 大小
-     * @param stream 输出流
+     * @param size 字节数
+     * @param stream 调用方负责关闭的下载流
      */
     public record SubmissionFile(String fileName, long size, InputStream stream) {
     }
@@ -424,5 +388,38 @@ public class SubmissionService {
     private String truncateName(String originalName) {
         return originalName.length() <= MAX_FILE_NAME_LEN
                 ? originalName : originalName.substring(0, MAX_FILE_NAME_LEN);
+    }
+
+    private boolean submissionClosed(Task task) {
+        return STATUS_CLOSED.equals(task.getStatus()) || task.getDeadline().isBefore(LocalDateTime.now());
+    }
+
+    private String validateFile(MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            throw new BusinessException(ErrorCode.PARAM_ERROR.getCode(), "文件为空");
+        }
+        // UC-16 E2：≤20MB（可配置）→30003（S-07：先校验后落盘）
+        if (file.getSize() > maxFileBytes()) {
+            throw new BusinessException(ErrorCode.FILE_TOO_LARGE);
+        }
+        // UC-16 E1：扩展名+MIME 双重白名单 →30001（S-07：禁只信扩展名或只信 Content-Type）
+        String originalName = file.getOriginalFilename() == null ? "" : file.getOriginalFilename();
+        String ext = extensionOf(originalName);
+        String expectedMime = MIME_WHITELIST.get(ext);
+        if (expectedMime == null || !expectedMime.equalsIgnoreCase(file.getContentType())) {
+            throw new BusinessException(ErrorCode.FILE_TYPE_UNSUPPORTED);
+        }
+        if (ScreenshotOcr.supports(ext)) {
+            if (file.getSize() > ScreenshotOcr.MAX_BYTES) {
+                throw new BusinessException(ErrorCode.FILE_TOO_LARGE);
+            }
+            try (InputStream stream = file.getInputStream()) {
+                ScreenshotOcr.validate(stream, ext);
+            } catch (IOException e) {
+                throw new BusinessException(ErrorCode.FILE_TYPE_UNSUPPORTED.getCode(),
+                        "截图格式错误或分辨率过高，请上传不超过 1200 万像素的 PNG 或 JPEG");
+            }
+        }
+        return ext;
     }
 }

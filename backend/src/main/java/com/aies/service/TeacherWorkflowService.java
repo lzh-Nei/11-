@@ -38,6 +38,7 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class TeacherWorkflowService {
+    private static final String ALL_STAGES = "all";
 
 
     private final TaskMapper taskMapper;
@@ -55,186 +56,46 @@ public class TeacherWorkflowService {
         }
         List<Task> ownTasks = taskMapper.selectList(new LambdaQueryWrapper<Task>()
                 .eq(Task::getTeacherId, principal.userId()));
-        Map<Long, Task> taskMap = new HashMap<>();
+        Map<Long, Task> taskMap = new HashMap<>(ownTasks.size());
         ownTasks.forEach(task -> taskMap.put(task.getId(), task));
 
-        Map<Long, EvaluationAppeal> appealsByEvaluation = loadAssignedAppeals(principal.userId());
-        List<Submission> submissions = loadSubmissions(ownTasks, appealsByEvaluation);
-        if (submissions.isEmpty()) {
-            return new Page<>(page, size, 0);
+        List<Submission> submissions = new ArrayList<>();
+        if (!ownTasks.isEmpty()) {
+            submissions.addAll(submissionMapper.selectList(new LambdaQueryWrapper<Submission>()
+                    .in(Submission::getTaskId, ownTasks.stream().map(Task::getId).toList())
+                    .apply(SubmissionMapper.LATEST_ACTIVE)));
         }
-        loadMissingTasks(submissions, taskMap);
-        Map<Long, SysClass> classes = loadClasses(taskMap);
-        Map<Long, EvaluationResult> evaluations = loadEvaluations(submissions);
-        mergeEvaluationsAppeals(evaluations, appealsByEvaluation);
-        Map<Long, User> users = loadUsers(submissions, evaluations, appealsByEvaluation);
-        RowContext ctx = new RowContext(taskMap, evaluations, appealsByEvaluation, classes, users);
-        List<TeacherWorkflowVO> rows = filterRows(submissions, ctx,
-                new RowFilter(classId, keyword, stage));
-        return paginate(rows, page, size);
-    }
 
-    /**
-     * 行装配依赖的批量查询结果。
-     *
-     * @param taskMap 任务表
-     * @param evaluations 提交对应的评价当前值
-     * @param appeals 评价对应的申诉
-     * @param classes 班级表
-     * @param users 用户表
-     */
-    private record RowContext(Map<Long, Task> taskMap, Map<Long, EvaluationResult> evaluations,
-                              Map<Long, EvaluationAppeal> appeals, Map<Long, SysClass> classes,
-                              Map<Long, User> users) {
-    }
-
-    /**
-     * 列表过滤条件。
-     *
-     * @param classId 班级 ID，null 表示不限
-     * @param keyword 关键字，空表示不限
-     * @param stage 阶段，空表示不限
-     */
-    private record RowFilter(Long classId, String keyword, String stage) {
-    }
-
-    /** 申诉改派：即使不是自己任务，也进入当前教师的待复核/历史。 */
-    private Map<Long, EvaluationAppeal> loadAssignedAppeals(long teacherId) {
+        // 申诉改派：即使不是自己任务，也进入当前教师的待复核/历史。
         List<EvaluationAppeal> assignedAppeals = appealMapper.selectList(
                 new LambdaQueryWrapper<EvaluationAppeal>()
-                        .eq(EvaluationAppeal::getAssignedTeacherId, teacherId)
+                        .eq(EvaluationAppeal::getAssignedTeacherId, principal.userId())
                         .orderByDesc(EvaluationAppeal::getId));
         Map<Long, EvaluationAppeal> appealsByEvaluation = new LinkedHashMap<>();
         for (EvaluationAppeal appeal : assignedAppeals) {
             appealsByEvaluation.putIfAbsent(appeal.getEvaluationId(), appeal);
         }
-        return appealsByEvaluation;
-    }
-
-    /** 本人任务下的提交 + 被改派申诉涉及的提交；剔除已取消与解析失败。 */
-    private List<Submission> loadSubmissions(List<Task> ownTasks,
-                                             Map<Long, EvaluationAppeal> appealsByEvaluation) {
-        List<Submission> submissions = new ArrayList<>();
-        if (!ownTasks.isEmpty()) {
-            submissions.addAll(submissionMapper.selectList(new LambdaQueryWrapper<Submission>()
-                    .in(Submission::getTaskId, ownTasks.stream().map(Task::getId).toList())));
-        }
-        for (EvaluationAppeal appeal : appealsByEvaluation.values()) {
-            if (submissions.stream().noneMatch(s -> Objects.equals(s.getId(), appeal.getSubmissionId()))) {
-                Submission s = submissionMapper.selectById(appeal.getSubmissionId());
-                if (s != null) {
-                    submissions.add(s);
-                }
-            }
+        Set<Long> loaded = submissions.stream().map(Submission::getId).collect(Collectors.toSet());
+        List<Long> missing = assignedAppeals.stream().map(EvaluationAppeal::getSubmissionId)
+                .filter(Objects::nonNull).filter(id -> !loaded.contains(id)).distinct().toList();
+        if (!missing.isEmpty()) {
+            submissions.addAll(submissionMapper.selectBatchIds(missing));
         }
         // 已取消与解析失败的提交不进入教师工作流（失败文件对学生已提示并取消）
         submissions.removeIf(s -> Integer.valueOf(1).equals(s.getCanceled())
                 || "FAILED".equals(s.getParseStatus()));
-        return submissions;
-    }
-
-    /** 补齐申诉带来但不在本人任务列表里的任务。 */
-    private void loadMissingTasks(List<Submission> submissions, Map<Long, Task> taskMap) {
-        Set<Long> allTaskIds = submissions.stream().map(Submission::getTaskId)
-                .filter(Objects::nonNull).collect(Collectors.toSet());
-        if (!allTaskIds.isEmpty()) {
-            taskMapper.selectBatchIds(allTaskIds)
-                    .forEach(task -> taskMap.putIfAbsent(task.getId(), task));
+        if (submissions.isEmpty()) {
+            return new Page<>(page, size, 0);
         }
-    }
 
-    private Map<Long, SysClass> loadClasses(Map<Long, Task> taskMap) {
-        Set<Long> classIds = taskMap.values().stream().map(Task::getClassId)
-                .filter(Objects::nonNull).collect(Collectors.toSet());
-        return classIds.isEmpty() ? Map.of()
-                : classMapper.selectBatchIds(classIds).stream()
-                .collect(Collectors.toMap(SysClass::getId, c -> c, (a, b) -> a));
-    }
+        Map<Long, SysClass> classes = loadClasses(submissions, taskMap);
 
-    private Map<Long, EvaluationResult> loadEvaluations(List<Submission> submissions) {
-        List<Long> submissionIds = submissions.stream().map(Submission::getId).toList();
-        return evaluationResultMapper.selectList(
-                        new LambdaQueryWrapper<EvaluationResult>()
-                                .in(EvaluationResult::getSubmissionId, submissionIds))
-                .stream()
-                .collect(Collectors.toMap(EvaluationResult::getSubmissionId, e -> e, (a, b) -> a));
-    }
+        Map<Long, EvaluationResult> evaluations = loadEvaluations(submissions, appealsByEvaluation);
 
-    /** 合并评价上的申诉（PENDING 优先覆盖已 RESOLVED 的旧记录）。 */
-    private void mergeEvaluationsAppeals(Map<Long, EvaluationResult> evaluations,
-                                         Map<Long, EvaluationAppeal> appealsByEvaluation) {
-        Set<Long> evaluationIds = evaluations.values().stream().map(EvaluationResult::getId)
-                .collect(Collectors.toSet());
-        if (evaluationIds.isEmpty()) {
-            return;
-        }
-        appealMapper.selectList(new LambdaQueryWrapper<EvaluationAppeal>()
-                        .in(EvaluationAppeal::getEvaluationId, evaluationIds))
-                .forEach(appeal -> {
-                    EvaluationAppeal existing = appealsByEvaluation.get(appeal.getEvaluationId());
-                    if (existing == null
-                            || ("RESOLVED".equals(existing.getStatus())
-                            && "PENDING".equals(appeal.getStatus()))) {
-                        appealsByEvaluation.put(appeal.getEvaluationId(), appeal);
-                    }
-                });
-    }
+        Map<Long, User> users = loadUsers(submissions, evaluations, assignedAppeals);
 
-    private Map<Long, User> loadUsers(List<Submission> submissions,
-                                      Map<Long, EvaluationResult> evaluations,
-                                      Map<Long, EvaluationAppeal> appealsByEvaluation) {
-        Set<Long> userIds = new java.util.HashSet<>();
-        submissions.forEach(s -> userIds.add(s.getStudentId()));
-        evaluations.values().forEach(e -> {
-            if (e.getReviewerId() != null) {
-                userIds.add(e.getReviewerId());
-            }
-        });
-        appealsByEvaluation.values().forEach(a -> {
-            if (a.getAssignedTeacherId() != null) {
-                userIds.add(a.getAssignedTeacherId());
-            }
-        });
-        return userIds.isEmpty() ? Map.of()
-                : userMapper.selectBatchIds(userIds).stream()
-                .collect(Collectors.toMap(User::getId, u -> u, (a, b) -> a));
-    }
-
-    /** 逐条装配并按班级/关键字/阶段过滤，最后按提交时间倒序。 */
-    private List<TeacherWorkflowVO> filterRows(List<Submission> submissions, RowContext ctx,
-                                               RowFilter filter) {
-        List<TeacherWorkflowVO> rows = new ArrayList<>();
-        for (Submission submission : submissions) {
-            Task task = ctx.taskMap().get(submission.getTaskId());
-            EvaluationResult evaluation = ctx.evaluations().get(submission.getId());
-            EvaluationAppeal appeal = evaluation == null ? null
-                    : ctx.appeals().get(evaluation.getId());
-            TeacherWorkflowVO vo = buildRow(submission, task, evaluation, appeal,
-                    ctx.classes(), ctx.users());
-            if (filter.classId() != null && !Objects.equals(vo.getClassId(), filter.classId())) {
-                continue;
-            }
-            if (!matchesKeyword(vo, filter.keyword())) {
-                continue;
-            }
-            if (!matchesStage(vo, filter.stage())) {
-                continue;
-            }
-            rows.add(vo);
-        }
-        rows.sort(Comparator.comparing(TeacherWorkflowVO::getSubmitTime,
-                Comparator.nullsLast(Comparator.reverseOrder())));
-        return rows;
-    }
-
-    private Page<TeacherWorkflowVO> paginate(List<TeacherWorkflowVO> rows, long page, long size) {
-        long total = rows.size();
-        long from = Math.max(0, (page - 1) * size);
-        int start = (int) Math.min(from, total);
-        int end = (int) Math.min(start + size, total);
-        Page<TeacherWorkflowVO> result = new Page<>(page, size, total);
-        result.setRecords(rows.subList(start, end));
-        return result;
+        return workflowPage(rowsFor(submissions, taskMap, evaluations, appealsByEvaluation, classes, users),
+                page, size, classId, keyword, stage);
     }
 
     public void triggerAi(long submissionId, LoginPrincipal principal) {
@@ -328,7 +189,7 @@ public class TeacherWorkflowService {
     }
 
     private boolean matchesStage(TeacherWorkflowVO vo, String stage) {
-        if (stage == null || stage.isBlank() || "all".equals(stage)) {
+        if (stage == null || stage.isBlank() || ALL_STAGES.equals(stage)) {
             return true;
         }
         String status = vo.getEvaluationStatus();
@@ -341,5 +202,91 @@ public class TeacherWorkflowService {
             case "history" -> EvaluationService.STATUS_REVIEWED.equals(status) && !appealPending;
             default -> true;
         };
+    }
+
+    private Map<Long, SysClass> loadClasses(List<Submission> submissions, Map<Long, Task> taskMap) {
+        Set<Long> allTaskIds = submissions.stream().map(Submission::getTaskId)
+                .filter(Objects::nonNull).collect(Collectors.toSet());
+        if (!allTaskIds.isEmpty()) {
+            taskMapper.selectBatchIds(allTaskIds).forEach(task -> taskMap.putIfAbsent(task.getId(), task));
+        }
+        Set<Long> classIds = taskMap.values().stream().map(Task::getClassId)
+                .filter(Objects::nonNull).collect(Collectors.toSet());
+        return classIds.isEmpty() ? Map.of()
+                : classMapper.selectBatchIds(classIds).stream()
+                .collect(Collectors.toMap(SysClass::getId, c -> c, (a, b) -> a));
+    }
+
+    private Map<Long, EvaluationResult> loadEvaluations(List<Submission> submissions,
+                                                      Map<Long, EvaluationAppeal> appealsByEvaluation) {
+        List<Long> submissionIds = submissions.stream().map(Submission::getId).toList();
+        Map<Long, EvaluationResult> evaluations = evaluationResultMapper.selectList(
+                        new LambdaQueryWrapper<EvaluationResult>()
+                                .in(EvaluationResult::getSubmissionId, submissionIds))
+                .stream().collect(Collectors.toMap(EvaluationResult::getSubmissionId, e -> e, (a, b) -> a));
+
+        Set<Long> evaluationIds = evaluations.values().stream().map(EvaluationResult::getId)
+                .collect(Collectors.toSet());
+        if (!evaluationIds.isEmpty()) {
+            appealMapper.selectList(new LambdaQueryWrapper<EvaluationAppeal>()
+                            .in(EvaluationAppeal::getEvaluationId, evaluationIds))
+                    .forEach(appeal -> {
+                        EvaluationAppeal existing = appealsByEvaluation.get(appeal.getEvaluationId());
+                        boolean pending = "PENDING".equals(appeal.getStatus());
+                        boolean usePending = existing != null && "RESOLVED".equals(existing.getStatus()) && pending;
+                        if (existing == null || usePending) {
+                            appealsByEvaluation.put(appeal.getEvaluationId(), appeal);
+                        }
+                    });
+        }
+        return evaluations;
+    }
+
+    private Map<Long, User> loadUsers(List<Submission> submissions, Map<Long, EvaluationResult> evaluations,
+                                      List<EvaluationAppeal> assignedAppeals) {
+        Set<Long> userIds = new java.util.HashSet<>();
+        submissions.forEach(s -> userIds.add(s.getStudentId()));
+        evaluations.values().forEach(e -> {
+            if (e.getReviewerId() != null) {
+                userIds.add(e.getReviewerId());
+            }
+        });
+        assignedAppeals.forEach(a -> {
+            if (a.getAssignedTeacherId() != null) {
+                userIds.add(a.getAssignedTeacherId());
+            }
+        });
+        return userIds.isEmpty() ? Map.of()
+                : userMapper.selectBatchIds(userIds).stream()
+                .collect(Collectors.toMap(User::getId, u -> u, (a, b) -> a));
+    }
+
+    private Page<TeacherWorkflowVO> workflowPage(List<TeacherWorkflowVO> rows, long page, long size,
+                                                  Long classId, String keyword, String stage) {
+        rows.removeIf(vo -> (classId != null && !Objects.equals(vo.getClassId(), classId))
+                || !matchesKeyword(vo, keyword) || !matchesStage(vo, stage));
+        rows.sort(Comparator.comparing(TeacherWorkflowVO::getSubmitTime,
+                Comparator.nullsLast(Comparator.reverseOrder())));
+
+        long total = rows.size();
+        long from = Math.max(0, (page - 1) * size);
+        int start = (int) Math.min(from, total);
+        int end = (int) Math.min(start + size, total);
+        Page<TeacherWorkflowVO> result = new Page<>(page, size, total);
+        result.setRecords(rows.subList(start, end));
+        return result;
+    }
+
+    private List<TeacherWorkflowVO> rowsFor(List<Submission> submissions, Map<Long, Task> tasks,
+                                            Map<Long, EvaluationResult> evaluations,
+                                            Map<Long, EvaluationAppeal> appeals,
+                                            Map<Long, SysClass> classes, Map<Long, User> users) {
+        List<TeacherWorkflowVO> rows = new ArrayList<>();
+        for (Submission submission : submissions) {
+            EvaluationResult evaluation = evaluations.get(submission.getId());
+            EvaluationAppeal appeal = evaluation == null ? null : appeals.get(evaluation.getId());
+            rows.add(buildRow(submission, tasks.get(submission.getTaskId()), evaluation, appeal, classes, users));
+        }
+        return rows;
     }
 }

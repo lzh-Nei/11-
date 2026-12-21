@@ -13,6 +13,9 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties(prefix = "ai")
 public class AiProperties {
 
+    /** 自定义模型的可信来源，按协议、主机和端口匹配。 */
+    private java.util.List<String> allowedOrigins = java.util.List.of();
+
     private final Ollama ollama = new Ollama();
     private final Semaphore semaphore = new Semaphore();
     private final Prompt prompt = new Prompt();

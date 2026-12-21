@@ -6,6 +6,8 @@ import com.aies.dto.admin.AdminDtos.AdminClassVO;
 import com.aies.dto.admin.AdminDtos.AdminEvaluationVO;
 import com.aies.dto.admin.AdminDtos.AdminPermissionVO;
 import com.aies.dto.admin.AdminDtos.AdminRoleVO;
+import com.aies.dto.admin.AdminDtos.CreateRoleRequest;
+import com.aies.dto.admin.AdminDtos.RenameRoleRequest;
 import com.aies.dto.admin.AdminDtos.AdminTeacherVO;
 import com.aies.dto.admin.AdminDtos.AdminUserVO;
 import com.aies.dto.admin.AdminDtos.AuditLogFilter;
@@ -190,6 +192,27 @@ public class AdminController {
     }
 
     /* ==================== 角色权限管理（role:manage） ==================== */
+
+    @PreAuthorize("hasAuthority('" + PermissionConstants.ROLE_MANAGE + "')")
+    @PostMapping("/roles")
+    public Result<Long> createRole(@Valid @RequestBody CreateRoleRequest request) {
+        return Result.success(rbacService.createRole(request.roleCode(), request.roleName(), PrincipalUtils.current()));
+    }
+
+    @PreAuthorize("hasAuthority('" + PermissionConstants.ROLE_MANAGE + "')")
+    @PutMapping("/roles/{id}")
+    public Result<Void> renameRole(@PathVariable("id") @Positive long id,
+                                   @Valid @RequestBody RenameRoleRequest request) {
+        rbacService.renameRole(id, request.roleName(), PrincipalUtils.current());
+        return Result.success();
+    }
+
+    @PreAuthorize("hasAuthority('" + PermissionConstants.ROLE_MANAGE + "')")
+    @DeleteMapping("/roles/{id}")
+    public Result<Void> deleteRole(@PathVariable("id") @Positive long id) {
+        rbacService.deleteRole(id, PrincipalUtils.current());
+        return Result.success();
+    }
 
     @PreAuthorize("hasAuthority('" + PermissionConstants.ROLE_MANAGE + "')")
     @GetMapping("/roles")

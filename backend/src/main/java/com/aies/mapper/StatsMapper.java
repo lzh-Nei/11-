@@ -12,7 +12,11 @@ import org.apache.ibatis.annotations.Select;
 @Mapper
 public interface StatsMapper {
 
-    /** 账号/班级/任务/提交/评价总量 */
+    /**
+     * 账号/班级/任务/提交/评价总量
+     *
+     * @return 各业务对象的数量汇总
+     */
     @Select("""
             SELECT (SELECT COUNT(*) FROM sys_user) AS users,
                    (SELECT COUNT(*) FROM `class`) AS classes,

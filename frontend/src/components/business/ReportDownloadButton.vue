@@ -15,7 +15,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { submissionApi } from '@/api/submission'
-import { saveBlob } from '@/utils/file'
+import { downloadSubmissionFile } from '@/utils/submissionDownload'
 import { toast } from '@/utils/toast'
 
 defineProps<{ submissionId: number | null | undefined }>()
@@ -26,8 +26,7 @@ async function download(submissionId: number | null | undefined) {
   loading.value = true
   try {
     const detail = await submissionApi.detail(submissionId)
-    const blob = await submissionApi.download(submissionId)
-    saveBlob(blob, detail.fileName)
+    await downloadSubmissionFile(submissionId, detail.fileName)
   } catch (e) {
     toast.error((e as { message?: string })?.message || '下载失败', '请稍后重试')
   } finally {

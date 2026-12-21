@@ -82,8 +82,8 @@ async function load() {
   loading.value = true
   error.value = null
   try {
-    const result = await evaluationApi.myAppeals(1, 50)
-    rows.value = [...result.records].sort(
+    const records = await evaluationApi.myAppealsAll()
+    rows.value = records.sort(
       (a, b) => new Date(b.createTime).getTime() - new Date(a.createTime).getTime()
     )
   } catch (e) {

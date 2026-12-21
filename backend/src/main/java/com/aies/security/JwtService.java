@@ -37,6 +37,7 @@ import java.util.UUID;
 @Service
 @RequiredArgsConstructor
 public class JwtService {
+    private static final int MIN_SECRET_BYTES = 64;
 
     /** 主角色优先级（签发AT的role claim与登录响应共用） */
     private static final List<String> ROLE_PRIORITY = List.of("ADMIN", "TEACHER", "STUDENT");
@@ -59,7 +60,7 @@ public class JwtService {
     /** 启动即校验密钥（S-14：零明文入库，.env 注入；HS512 需 ≥64 字节） */
     @PostConstruct
     void init() {
-        if (!StringUtils.hasText(secret) || secret.getBytes(StandardCharsets.UTF_8).length < 64) {
+        if (!StringUtils.hasText(secret) || secret.getBytes(StandardCharsets.UTF_8).length < MIN_SECRET_BYTES) {
             throw new IllegalStateException(
                     "JWT密钥缺失或不足64字节：请在 .env 配置 JWT_SECRET（HS512要求≥64字节）");
         }
@@ -69,8 +70,8 @@ public class JwtService {
     /**
      * 登录成功后的双 Token 对（role 随签发一并返回，避免刷新链路二次查库）
      *
-     * @param userId 用户 ID
-     * @param role 角色
+     * @param userId 用户主键
+     * @param role 角色代码
      * @param accessToken 访问令牌
      * @param refreshToken 刷新令牌
      */

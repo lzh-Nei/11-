@@ -111,10 +111,9 @@ async function load() {
   loading.value = true
   error.value = null
   try {
-    const [drafts, ai, review, appeals, recent] = await Promise.all([
+    const [drafts, ai, appeals, review] = await Promise.all([
       taskApi.list(1, 1, 'DRAFT'),
       teacherWorkflowApi.list({ page: 1, size: 1, stage: 'ai' }),
-      teacherWorkflowApi.list({ page: 1, size: 1, stage: 'review' }),
       evaluationApi.assignedAppeals(1, 1),
       teacherWorkflowApi.list({ page: 1, size: 5, stage: 'review' })
     ])
@@ -124,7 +123,7 @@ async function load() {
       review: review.total,
       appeal: appeals.total
     }
-    pendingReview.value = recent.records
+    pendingReview.value = review.records
   } catch (e) {
     error.value = apiErrorMessage(e, '待办数据加载失败，请稍后重试')
   } finally {

@@ -3,6 +3,9 @@
   <section class="panel">
     <div class="role-layout">
       <aside class="role-list">
+        <el-button type="primary" plain :disabled="dirty || saving || loading" @click="openEditor()">
+          新增角色
+        </el-button>
         <button
           v-for="r in roles"
           :key="r.id"
@@ -12,8 +15,8 @@
           :aria-pressed="r.id === selectedId"
           @click="selectRole(r)"
         >
-          <span class="role-code">{{ roleLabel(r.roleCode) }}</span>
-          <small>{{ r.userCount }} 个账号</small>
+          <span class="role-code">{{ r.builtIn ? roleLabel(r.roleCode) : r.roleName }}</span>
+          <small>{{ r.roleCode }} · {{ r.userCount }} 个账号</small>
           <el-tag v-if="r.roleCode === 'ADMIN'" size="small" type="danger">只读</el-tag>
         </button>
       </aside>
@@ -28,8 +31,13 @@
           class="mb"
         />
         <div class="matrix-head">
-          <h3>{{ selected ? `${roleLabel(selected.roleCode)} · 权限设置` : '选择角色' }}</h3>
+          <h3>{{ selected ? `${selected.roleName} · 权限设置` : '选择角色' }}</h3>
           <div class="actions">
+            <template v-if="selected?.builtIn === 0">
+              <el-button size="small" :disabled="dirty || saving" @click="openEditor(selected)">改名</el-button>
+              <el-button size="small" type="danger" plain :disabled="dirty || saving || selected.userCount > 0"
+                :title="selected.userCount ? '请先解除用户关联' : '删除角色'" @click="removeRole(selected)">删除</el-button>
+            </template>
             <el-button size="small" :disabled="!dirty" @click="resetDraft">重置</el-button>
             <el-button
               size="small"
@@ -75,6 +83,21 @@
         <p v-if="dirty" class="dirty-hint">有未保存的变更（保存后立即生效）</p>
       </div>
     </div>
+    <el-dialog v-model="editing" :title="editId === null ? '新增角色' : '角色改名'" width="min(440px, 92vw)">
+      <el-form label-position="top" @submit.prevent="submitRole">
+        <el-form-item label="角色编码（创建后固定）">
+          <el-input v-model="code" :disabled="editId !== null" maxlength="20" placeholder="例如 HELPER" />
+        </el-form-item>
+        <el-form-item label="角色名称">
+          <el-input v-model="name" maxlength="32" show-word-limit />
+        </el-form-item>
+        <p>新角色默认无权限。保存后请勾选权限，再到用户管理中与学生或教师角色一起分配。</p>
+      </el-form>
+      <template #footer>
+        <el-button @click="editing = false">取消</el-button>
+        <el-button type="primary" :loading="saving" @click="submitRole">保存</el-button>
+      </template>
+    </el-dialog>
   </section>
 </template>
 
@@ -199,7 +222,7 @@ async function save() {
   if (!selected.value) return
   try {
     await ElMessageBox.confirm(
-      `保存后，${roleLabel(selected.value.roleCode)}角色的用户权限将立即更新。`,
+      `保存后，${selected.value.roleName}角色的用户权限将立即更新。`,
       '保存权限设置',
       { type: 'warning', confirmButtonText: '确认保存', cancelButtonText: '取消' }
     )
@@ -213,6 +236,57 @@ async function save() {
     await load()
   } catch {
     // 拦截器已提示
+  } finally {
+    saving.value = false
+  }
+}
+
+const editing = ref(false)
+const editId = ref<number | null>(null)
+const code = ref('')
+const name = ref('')
+
+function openEditor(role?: AdminRole) {
+  editId.value = role?.id ?? null
+  code.value = role?.roleCode ?? ''
+  name.value = role?.roleName ?? ''
+  editing.value = true
+}
+
+async function submitRole() {
+  if (saving.value) return
+  const key = code.value.trim().toUpperCase()
+  if (!/^[A-Z][A-Z0-9_]{1,19}$/.test(key)) {
+    return toast.warning('编码需以字母开头，使用 2 至 20 位英文字母、数字或下划线')
+  }
+  if (!name.value.trim()) return toast.warning('请输入角色名称')
+  saving.value = true
+  try {
+    if (editId.value === null) selectedId.value = await adminApi.createRole(key, name.value.trim())
+    else await adminApi.renameRole(editId.value, name.value.trim())
+    editing.value = false
+    toast.success('角色已保存')
+    await load()
+  } catch (e) {
+    toast.warning(apiErrorMessage(e, '角色保存失败'))
+  } finally {
+    saving.value = false
+  }
+}
+
+async function removeRole(role: AdminRole) {
+  try {
+    await ElMessageBox.confirm('确认删除「' + role.roleName + '」及其权限配置？', '删除角色', { type: 'warning' })
+  } catch { return }
+  saving.value = true
+  try {
+    await adminApi.deleteRole(role.id)
+    selectedId.value = null
+    draftPerms.value = []
+    await load()
+    toast.success('角色已删除')
+  } catch (e) {
+    toast.warning(apiErrorMessage(e, '角色删除失败'))
   } finally {
     saving.value = false
   }

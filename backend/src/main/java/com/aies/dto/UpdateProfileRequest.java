@@ -17,6 +17,7 @@ public class UpdateProfileRequest {
 
     @NotBlank(message = "姓名不能为空")
     @Size(max = 32, message = "姓名最长32字")
+    @Pattern(regexp = "^[^<>\\p{Cc}]*$", message = "姓名不能包含尖括号或控制字符")
     private String realName;
 
     /** 手机号：允许空串清除；客户端可传 AES-GCM 密文，服务端解密后再做格式校验 */

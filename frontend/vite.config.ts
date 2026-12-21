@@ -10,6 +10,16 @@ export default defineConfig({
   resolve: {
     alias: { '@': path.resolve(process.cwd(), 'src') }
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          vue: ['vue', 'vue-router', 'pinia'],
+          http: ['axios']
+        }
+      }
+    }
+  },
   server: {
     port: 5173,
     proxy: {

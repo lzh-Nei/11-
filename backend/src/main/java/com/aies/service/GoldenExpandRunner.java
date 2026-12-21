@@ -42,14 +42,14 @@ public class GoldenExpandRunner implements CommandLineRunner {
     /**
      * 样本规格：学号/姓名/项目名/教师总分/三指标分/档位
      *
-     * @param no 编号
-     * @param name 名称
-     * @param project 项目名
-     * @param total 总数
-     * @param m1 指标一得分
-     * @param m2 指标二得分
-     * @param m3 指标三得分
-     * @param tier 档位
+     * @param no 样本学号
+     * @param name 学生姓名
+     * @param project 实训项目名称
+     * @param total 教师评定总分
+     * @param m1 第一项指标得分
+     * @param m2 第二项指标得分
+     * @param m3 第三项指标得分
+     * @param tier 样本质量档位
      */
     private record SampleSpec(String no, String name, String project,
                               int total, int m1, int m2, int m3, String tier) {
@@ -106,18 +106,21 @@ public class GoldenExpandRunner implements CommandLineRunner {
              ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             para(doc, "软件工程实训任务2作业——" + s.project());
             para(doc, "学号：" + s.no() + "  姓名：" + s.name() + "  班级：软件工程11班");
-            appendRequirement(doc, s);
-            appendFeatureList(doc, s);
-            appendCodeSection(doc, s);
-            appendTestSection(doc, s);
-            appendSummary(doc, s);
+
+            describeRequirements(doc, s);
+            describeImplementation(doc, s);
+            describeTesting(doc, s);
             doc.write(out);
             return out.toByteArray();
         }
     }
 
-    /** 一、任务理解与需求分析（按档位差异化表述）。 */
-    private void appendRequirement(XWPFDocument doc, SampleSpec s) throws Exception {
+    private void para(XWPFDocument doc, String text) {
+        XWPFParagraph p = doc.createParagraph();
+        p.createRun().setText(text);
+    }
+
+    private void describeRequirements(XWPFDocument doc, SampleSpec s) {
         para(doc, "一、任务理解与需求分析");
         switch (s.tier()) {
             case "excellent" -> {
@@ -135,10 +138,7 @@ public class GoldenExpandRunner implements CommandLineRunner {
                         + "设计文档撰写不完整，需求分析阶段没有形成正式文档。");
             }
         }
-    }
 
-    /** 二、功能实现清单。 */
-    private void appendFeatureList(XWPFDocument doc, SampleSpec s) throws Exception {
         para(doc, "二、功能实现清单");
         switch (s.tier()) {
             case "excellent" -> {
@@ -162,15 +162,16 @@ public class GoldenExpandRunner implements CommandLineRunner {
                         + "4.测试：未编写测试，功能验证不充分。");
             }
         }
+
     }
 
-    /** 三、核心代码说明（附代码片段与说明）。 */
-    private void appendCodeSection(XWPFDocument doc, SampleSpec s) throws Exception {
+    private void describeImplementation(XWPFDocument doc, SampleSpec s) {
         para(doc, "三、核心代码说明");
         switch (s.tier()) {
             case "excellent" -> {
                 para(doc, "服务层采用事务模板包裹业务操作，关键代码如下：");
-                para(doc, "@Transactional\npublic Result submit(OrderDTO dto) {\n"
+                para(doc, "@Transactional\n"
+                        + "public Result submit(OrderDTO dto) {\n"
                         + "    validate(dto);\n"
                         + "    Order order = mapper.selectForUpdate(dto.getId());\n"
                         + "    if (!\"DRAFT\".equals(order.getStatus())) {\n"
@@ -179,7 +180,8 @@ public class GoldenExpandRunner implements CommandLineRunner {
                         + "    order.setStatus(\"SUBMITTED\");\n"
                         + "    mapper.updateById(order);\n"
                         + "    eventPublisher.publish(new OrderEvent(order));\n"
-                        + "    return Result.ok(order.getId());\n}");
+                        + "    return Result.ok(order.getId());\n"
+                        + "}");
                 para(doc, "说明：参数校验前置，状态检查使用条件更新避免并发覆盖，事件发布置于事务提交后（TransactionSynchronization），"
                         + "异常统一上抛由全局处理器转换为错误码。");
             }
@@ -189,7 +191,8 @@ public class GoldenExpandRunner implements CommandLineRunner {
                         + "    Order order = mapper.selectById(dto.getId());\n"
                         + "    order.setStatus(\"SUBMITTED\");\n"
                         + "    mapper.updateById(order);\n"
-                        + "    return Result.ok();\n}");
+                        + "    return Result.ok();\n"
+                        + "}");
                 para(doc, "说明：实现了基本提交逻辑，未处理并发与异常场景，参数校验依赖前端。");
             }
             default -> {
@@ -197,10 +200,10 @@ public class GoldenExpandRunner implements CommandLineRunner {
                 para(doc, "// TODO: 提交接口未实现\npublic Result submit(OrderDTO dto) {\n    return null;\n}");
             }
         }
+
     }
 
-    /** 四、测试与问题记录。 */
-    private void appendTestSection(XWPFDocument doc, SampleSpec s) throws Exception {
+    private void describeTesting(XWPFDocument doc, SampleSpec s) {
         para(doc, "四、测试与问题记录");
         switch (s.tier()) {
             case "excellent" -> {
@@ -216,10 +219,7 @@ public class GoldenExpandRunner implements CommandLineRunner {
                 para(doc, "未进行系统测试。已知问题：登录不可用、提交无响应、列表分页报错。");
             }
         }
-    }
 
-    /** 五、总结与反思。 */
-    private void appendSummary(XWPFDocument doc, SampleSpec s) throws Exception {
         para(doc, "五、总结与反思");
         switch (s.tier()) {
             case "excellent" -> {
@@ -236,10 +236,5 @@ public class GoldenExpandRunner implements CommandLineRunner {
                         + "文档与测试均未完成，代码质量自知不足。");
             }
         }
-    }
-
-    private void para(XWPFDocument doc, String text) {
-        XWPFParagraph p = doc.createParagraph();
-        p.createRun().setText(text);
     }
 }

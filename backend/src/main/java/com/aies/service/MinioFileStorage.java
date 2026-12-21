@@ -8,6 +8,7 @@ import io.minio.GetPresignedObjectUrlArgs;
 import io.minio.MinioClient;
 import io.minio.ObjectWriteArgs;
 import io.minio.PutObjectArgs;
+import io.minio.RemoveObjectArgs;
 import io.minio.StatObjectArgs;
 import io.minio.StatObjectResponse;
 import io.minio.http.Method;
@@ -29,6 +30,8 @@ import java.util.concurrent.TimeUnit;
 @Service
 @ConditionalOnProperty(name = "filestorage.mode", havingValue = "minio")
 public class MinioFileStorage implements FileStorage {
+    private static final String MISSING_OBJECT = "Object does not exist";
+    private static final String MISSING_KEY = "NoSuchKey";
 
     private final MinioClient client;
     private final MinioClient presignClient;
@@ -128,10 +131,29 @@ public class MinioFileStorage implements FileStorage {
         }
     }
 
+    @Override
+    public void deleteHot(String key) {
+        deleteObject(bucketHot, key);
+    }
+
+    @Override
+    public void deleteCold(String key) {
+        deleteObject(bucketCold, key);
+    }
+
+    private void deleteObject(String bucket, String key) {
+        validateKey(key);
+        try {
+            client.removeObject(RemoveObjectArgs.builder().bucket(bucket).object(key).build());
+        } catch (Exception e) {
+            throw new BusinessException(ErrorCode.SYSTEM_ERROR.getCode(), "对象文件删除失败");
+        }
+    }
+
     /** MinIO SDK 异常归一：对象不存在→40400 同形，其余→50000 */
     private BusinessException notFoundOrSystem(String key, Exception e) {
         String msg = String.valueOf(e.getMessage());
-        if (msg.contains("Object does not exist") || msg.contains("NoSuchKey")
+        if (msg.contains(MISSING_OBJECT) || msg.contains(MISSING_KEY)
                 || msg.contains("404") || msg.contains("does not exist")) {
             return new BusinessException(ErrorCode.NOT_FOUND);
         }

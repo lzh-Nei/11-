@@ -21,6 +21,13 @@ import org.springframework.web.bind.annotation.RestController;
 public class RecommendController {
 
     private final RecommendService recommendService;
+    private final com.aies.service.RecommendationFeatures features;
+
+    @PreAuthorize("isAuthenticated()")
+    @GetMapping("/features/me")
+    public Result<java.util.Map<String, Number>> myFeatures() {
+        return Result.success(features.summary(com.aies.security.PrincipalUtils.current().userId()));
+    }
 
     /** scene 必填；task_detail 需 objectId，search_empty 可带 q */
     @PreAuthorize("isAuthenticated()") // 必须登录才能访问

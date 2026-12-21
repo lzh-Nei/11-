@@ -55,48 +55,31 @@ public class AdminEvaluationService {
     /** 列表排序：sortBy 仅接受白名单字段，非法值退回默认（更新时间倒序）。 */
     public Page<AdminEvaluationVO> list(long page, long size, String status,
                                         String sortBy, String sortOrder, LoginPrincipal principal) {
-        List<Long> scope = visibleSubmissionIds(principal);
-        if (scope != null && scope.isEmpty()) {
-            return emptyPage(page, size);
-        }
         LambdaQueryWrapper<EvaluationResult> wrapper = new LambdaQueryWrapper<>();
-        if (scope != null) {
-            wrapper.in(EvaluationResult::getSubmissionId, scope);
+        if (principal != null && !RoleCodes.ADMIN.equals(principal.role())) {
+            if (!RoleCodes.TEACHER.equals(principal.role())) {
+                return emptyPage(page, size);
+            }
+            List<Long> ownTaskIds = taskMapper.selectList(new QueryWrapper<Task>()
+                            .select("id")
+                            .eq("teacher_id", principal.userId()))
+                    .stream().map(Task::getId).toList();
+            if (ownTaskIds.isEmpty()) {
+                return emptyPage(page, size);
+            }
+            List<Long> ownSubmissionIds = submissionMapper.selectList(
+                            new QueryWrapper<Submission>()
+                                    .select("id")
+                                    .in("task_id", ownTaskIds))
+                    .stream().map(Submission::getId).toList();
+            if (ownSubmissionIds.isEmpty()) {
+                return emptyPage(page, size);
+            }
+            wrapper.in(EvaluationResult::getSubmissionId, ownSubmissionIds);
         }
         if (StringUtils.hasText(status)) {
             wrapper.eq(EvaluationResult::getStatus, status.trim());
         }
-        applySort(wrapper, sortBy, sortOrder);
-        Page<EvaluationResult> result = evaluationResultMapper.selectPage(Page.of(page, size),
-                wrapper);
-        return toVoPage(result);
-    }
-
-    /** 角色可见范围：null=全局（管理员/未登录）；空列表=无权；否则为可查看的提交 ID。 */
-    private List<Long> visibleSubmissionIds(LoginPrincipal principal) {
-        if (principal == null || RoleCodes.ADMIN.equals(principal.role())) {
-            return null;
-        }
-        if (!RoleCodes.TEACHER.equals(principal.role())) {
-            return List.of();
-        }
-        List<Long> ownTaskIds = taskMapper.selectList(new QueryWrapper<Task>()
-                        .select("id")
-                        .eq("teacher_id", principal.userId()))
-                .stream().map(Task::getId).toList();
-        if (ownTaskIds.isEmpty()) {
-            return List.of();
-        }
-        return submissionMapper.selectList(
-                        new QueryWrapper<Submission>()
-                                .select("id")
-                                .in("task_id", ownTaskIds))
-                .stream().map(Submission::getId).toList();
-    }
-
-    /** 排序：sortBy 仅接受白名单字段，非法值退回默认（更新时间倒序）。 */
-    private void applySort(LambdaQueryWrapper<EvaluationResult> wrapper, String sortBy,
-                           String sortOrder) {
         boolean asc = "asc".equalsIgnoreCase(sortOrder);
         switch (sortBy == null ? "" : sortBy) {
             case "totalScore" -> wrapper.orderBy(true, asc, EvaluationResult::getTotalScore);
@@ -106,10 +89,23 @@ public class AdminEvaluationService {
             default -> wrapper.orderByDesc(EvaluationResult::getUpdateTime)
                     .orderByDesc(EvaluationResult::getId);
         }
+        Page<EvaluationResult> result = evaluationResultMapper.selectPage(Page.of(page, size), wrapper);
+
+        return toEvaluationPage(result);
     }
 
-    /** 批量装配学生/教师/任务名称，转 VO 分页。 */
-    private Page<AdminEvaluationVO> toVoPage(Page<EvaluationResult> result) {
+    private Page<AdminEvaluationVO> emptyPage(long page, long size) {
+        return new Page<>(page, size, 0);
+    }
+
+    private String displayName(User user) {
+        if (user == null) {
+            return null;
+        }
+        return StringUtils.hasText(user.getRealName()) ? user.getRealName() : user.getUsername();
+    }
+
+    private Page<AdminEvaluationVO> toEvaluationPage(Page<EvaluationResult> result) {
         List<Long> submissionIds = result.getRecords().stream()
                 .map(EvaluationResult::getSubmissionId).filter(Objects::nonNull).distinct().toList();
         Map<Long, Submission> submissions = submissionIds.isEmpty() ? Map.of()
@@ -144,20 +140,8 @@ public class AdminEvaluationService {
                             evaluation.getUpdateTime());
                 })
                 .toList();
-        Page<AdminEvaluationVO> voPage = new Page<>(result.getCurrent(), result.getSize(),
-                result.getTotal());
+        Page<AdminEvaluationVO> voPage = new Page<>(result.getCurrent(), result.getSize(), result.getTotal());
         voPage.setRecords(records);
         return voPage;
-    }
-
-    private Page<AdminEvaluationVO> emptyPage(long page, long size) {
-        return new Page<>(page, size, 0);
-    }
-
-    private String displayName(User user) {
-        if (user == null) {
-            return null;
-        }
-        return StringUtils.hasText(user.getRealName()) ? user.getRealName() : user.getUsername();
     }
 }

@@ -11,6 +11,7 @@ import jakarta.validation.constraints.Size;
 import lombok.Data;
 
 import java.math.BigDecimal;
+import org.springframework.format.annotation.DateTimeFormat;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -22,6 +23,16 @@ import java.util.Map;
  * Bean Validation。所有接口权限点取自 V1 预留的 system 段，未新增权限点。</p>
  */
 public final class AdminDtos {
+
+    /** 新增附加角色。 */
+    public record CreateRoleRequest(
+            @NotBlank @Pattern(regexp = "[A-Z][A-Z0-9_]{1,19}") String roleCode,
+            @NotBlank @Size(max = 32) String roleName) {
+    }
+
+    /** 仅修改显示名称。 */
+    public record RenameRoleRequest(@NotBlank @Size(max = 32) String roleName) {
+    }
 
     private AdminDtos() {
     }
@@ -43,6 +54,7 @@ public final class AdminDtos {
                                        long ownedSubmissions, long ownedEvaluationResults,
                                        long ownedEvaluationHistories, long appeals, long auditLogs,
                                        long reportExports, long reviewReferences,
+                                       long directMessages, long groupMessages, long groupReads,
                                        long unboundStudents, long totalRecords) {
     }
 
@@ -86,6 +98,7 @@ public final class AdminDtos {
 
         @NotBlank(message = "姓名不能为空")
         @Size(max = 32, message = "姓名最长32字")
+        @Pattern(regexp = "^[^<>\\p{Cc}]*$", message = "姓名不能包含尖括号或控制字符")
         private String realName;
 
         @NotBlank(message = "初始密码不能为空")
@@ -115,6 +128,7 @@ public final class AdminDtos {
 
         @NotBlank(message = "姓名不能为空")
         @Size(max = 32, message = "姓名最长32字")
+        @Pattern(regexp = "^[^<>\\p{Cc}]*$", message = "姓名不能包含尖括号或控制字符")
         private String realName;
 
         @Pattern(regexp = "^$|^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$",
@@ -315,12 +329,15 @@ public final class AdminDtos {
 
     /** 审计检索条件：模块/动作/关键字/操作人 + 时间窗 */
     public record AuditLogFilter(String module, String action, String keyword, String operator,
-                                 LocalDateTime start, LocalDateTime end) {
+                                 @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
+                                 LocalDateTime start,
+                                 @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
+                                 LocalDateTime end) {
     }
 
     /** 运行日志条目（采集器内存快照，detail 为异常堆栈） */
     public record RuntimeLogVO(long seq, LocalDateTime time, String level, String logger,
-                               String thread, String message, String detail) {
+                               String thread, String message, String detail, String traceId) {
     }
 
     /** 运行日志采集指标 */

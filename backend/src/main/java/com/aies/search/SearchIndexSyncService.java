@@ -1,6 +1,7 @@
 package com.aies.search;
 
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.core.task.TaskExecutor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
@@ -32,7 +33,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class SearchIndexSyncService implements ApplicationRunner {
 
     private static final int BULK_BATCH = 200;
@@ -63,7 +63,7 @@ public class SearchIndexSyncService implements ApplicationRunner {
             FROM sys_user u
             """;
 
-    // 增量轮询：submission 无 update_time 列，按 create_time 取变更
+    /** 任务以更新时间为增量水位，提交记录则按创建时间读取。 */
     private static final String TASK_INC_SQL = TASK_SQL + " WHERE t.update_time > ?";
     private static final String SUBMISSION_INC_SQL = SUBMISSION_SQL + " WHERE s.create_time > ?";
     private static final String EVALUATION_INC_SQL = EVALUATION_SQL + " WHERE er.update_time > ?";
@@ -97,6 +97,15 @@ public class SearchIndexSyncService implements ApplicationRunner {
     private final SearchProperties properties;
     private final EsSearchGateway gateway;
     private final JdbcTemplate jdbc;
+    private final TaskExecutor reindexExecutor;
+
+    public SearchIndexSyncService(SearchProperties properties, EsSearchGateway gateway, JdbcTemplate jdbc,
+            @Qualifier("searchReindexExecutor") TaskExecutor reindexExecutor) {
+        this.properties = properties;
+        this.gateway = gateway;
+        this.jdbc = jdbc;
+        this.reindexExecutor = reindexExecutor;
+    }
 
     /** 索引已知文档 uid（type:id），用于增量轮询时移除库内已删除的行 */
     private final Set<String> knownIds = ConcurrentHashMap.newKeySet();
@@ -105,41 +114,65 @@ public class SearchIndexSyncService implements ApplicationRunner {
     private volatile Instant watermark = Instant.EPOCH;
 
     private final AtomicBoolean reindexing = new AtomicBoolean();
+    private volatile Instant lastAudit = Instant.now();
+    private org.springframework.data.redis.core.StringRedisTemplate redis;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setRedis(org.springframework.data.redis.core.StringRedisTemplate template) {
+        redis = template;
+    }
 
     @Override
     public void run(ApplicationArguments args) {
-        Thread thread = new Thread(this::reindexAll, "search-reindex");
-        thread.setDaemon(true);
-        thread.start();
+        reindexExecutor.execute(this::incrementalSync);
     }
 
     /** 定时增量同步；尚未全量重建成功时（ES 启动较慢）每个周期重试一次重建 */
     @Scheduled(fixedDelayString = "${search.sync-ms:30000}",
             initialDelayString = "${search.sync-ms:30000}")
     public void incrementalSync() {
-        // 水位仍是初始值 EPOCH：首次全量重建还没成功，本轮先做全量重建
-        if (watermark.equals(Instant.EPOCH)) {
+        if (redis == null) {
+            synchronizeIndex();
+            return;
+        }
+        String key = "aies:search:v2:sync";
+        String token = java.util.UUID.randomUUID().toString();
+        if (Boolean.TRUE.equals(redis.opsForValue().setIfAbsent(key, token, java.time.Duration.ofMinutes(3)))) {
+            try {
+                synchronizeIndex();
+            } finally {
+                var release = new org.springframework.data.redis.core.script.DefaultRedisScript<>(
+                        "if redis.call('get',KEYS[1])==ARGV[1] then return redis.call('del',KEYS[1]) else return 0 end",
+                        Long.class);
+                redis.execute(release, List.of(key), token);
+            }
+        }
+    }
+
+    private void synchronizeIndex() {
+        // 水位还是初始值（EPOCH），说明全量重建还没成功，先重试重建
+        if (watermark.equals(Instant.EPOCH) || lastAudit.plusSeconds(120).isBefore(Instant.now())) {
             reindexAll();
             return;
         }
-        // 已有重建在跑，跳过本轮避免并发写
+        // 正在全量重建中，跳过本轮，避免并发写
         if (reindexing.get()) {
             return;
         }
         Instant cycleStart = Instant.now();
-        // 回看窗口：水位往前多取 overlap 秒，覆盖“提交时间”和“上次轮询时间”之间的缝隙，防漏数据
+        // 回看窗口：往前多取一点时间，覆盖"事务提交时间"和"上次轮询时间"之间的缝隙，防漏数据
         Instant since = watermark.minusSeconds(Math.max(properties.getOverlapSeconds(), 0));
         try {
-            // 四类实体（任务/提交/评价/用户）各做一次增量同步
+            // 四类实体各做一次增量同步
             for (EntitySpec entity : ENTITIES) {
                 syncChanged(entity.incSql(), since, entity.mapper());
             }
-            // 同步完再清一遍库内已删除的文档
+            // 同步完再清一遍已删除的行
             removeDeleted();
             // 把水位推进到本轮开始时间
             watermark = cycleStart;
         } catch (Exception ex) {
-            log.warn("ES 增量同步失败: {}", ex.getMessage()); // 失败只告警，下一轮重试
+            log.warn("ES 增量同步失败: {}", ex.getMessage());
         }
     }
 
@@ -154,10 +187,18 @@ public class SearchIndexSyncService implements ApplicationRunner {
         try {
             // 第 1 步：从数据库一次性查出四类全部数据
             List<SearchDocument> documents = loadAllDocuments();
-            // 第 2 步：清空旧索引（保留 mapping），避免残留已删除的文档
-            gateway.deleteAll();
-            // 第 3 步：分批写入 ES
-            bulkAll(documents);
+            var indexed = new java.util.HashMap<>(gateway.snapshot());
+            List<SearchDocument> changed = new ArrayList<>();
+            for (SearchDocument doc : documents) {
+                if (!doc.equals(indexed.remove(doc.getUid()))) {
+                    changed.add(doc);
+                }
+            }
+            bulkAll(changed);
+            for (String orphan : indexed.keySet()) {
+                gateway.delete(orphan);
+            }
+            lastAudit = startedAt;
             // 记录索引里"已知有哪些文档"，供后续删除清理时对比
             knownIds.clear();
             for (SearchDocument document : documents) {

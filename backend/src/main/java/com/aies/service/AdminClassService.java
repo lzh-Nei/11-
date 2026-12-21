@@ -56,7 +56,8 @@ public class AdminClassService {
         return voPage;
     }
 
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
+    @OperationLog("CREATE_CLASS")
     public AdminClassVO create(ClassCreateRequest request, LoginPrincipal principal) {
         String classCode = request.getClassCode().trim();
         String className = request.getClassName().trim();
@@ -81,7 +82,8 @@ public class AdminClassService {
         return toVO(entity, teacherNames(List.of(entity)));
     }
 
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
+    @OperationLog("UPDATE_CLASS")
     public AdminClassVO update(long id, ClassUpdateRequest request, LoginPrincipal principal) {
         SysClass entity = requireClass(id);
         requireTeacher(request.getTeacherId());
@@ -103,7 +105,8 @@ public class AdminClassService {
         return toVO(entity, teacherNames(List.of(entity)));
     }
 
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
+    @OperationLog("DELETE_CLASS")
     public void delete(long id, LoginPrincipal principal) {
         SysClass entity = requireClass(id);
         long students = userMapper.selectCount(new LambdaQueryWrapper<User>()
@@ -118,7 +121,11 @@ public class AdminClassService {
             throw new BusinessException(ErrorCode.PARAM_ERROR,
                     "班级下仍有 " + tasks + " 个任务，不能删除");
         }
-        classMapper.deleteById(id);
+        try {
+            classMapper.deleteById(id);
+        } catch (org.springframework.dao.DataIntegrityViolationException ex) {
+            throw new BusinessException(ErrorCode.PARAM_ERROR, "班级仍有关联数据（如群聊记录），不能删除");
+        }
 
         Map<String, Object> detail = new LinkedHashMap<>();
         detail.put("className", entity.getClassName());

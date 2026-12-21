@@ -5,6 +5,7 @@ import com.aies.exception.ApiExceptionHandler;
 import com.aies.security.DecryptRequestBodyAdvice;
 import com.aies.security.LoginPrincipal;
 import com.aies.security.PayloadCipher;
+import com.aies.security.ProfileEnvelope;
 import com.aies.service.ProfileService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -42,7 +43,7 @@ class ProfileDecryptControllerTest {
     @BeforeEach
     void setUp() {
         profileService = mock(ProfileService.class);
-        mockMvc = MockMvcBuilders.standaloneSetup(new ProfileController(profileService))
+        mockMvc = MockMvcBuilders.standaloneSetup(new ProfileController(profileService, mock(ProfileEnvelope.class)))
                 .setControllerAdvice(new ApiExceptionHandler(), new DecryptRequestBodyAdvice(cipher, false))
                 .setMessageConverters(new MappingJackson2HttpMessageConverter())
                 .build();

@@ -78,7 +78,7 @@ public class PromptAssembler {
      * 组装产物：prompt 全文。模板版本号由调用方从 {@code PromptTemplate.versionNo}
      * 落痕（规范§四：随 trace_id 写入留痕），不混入Prompt文本。
      *
-     * @param text 文本
+     * @param text 组装后的提示词正文
      */
     public record AssembledPrompt(String text) {
     }

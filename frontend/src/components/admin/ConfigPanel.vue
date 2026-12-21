@@ -1,7 +1,7 @@
 <template>
   <!-- 系统配置（system:config）：只读运行快照（数据规模/认证邮件/AI 运行），不暴露密钥 -->
   <section class="panel">
-    <div class="toolbar">
+    <div class="toolbar table-toolbar">
       <el-button :loading="loading" @click="load()">刷新概况</el-button>
       <span class="dim">这里展示系统运行概况；登录与 AI 参数由对应配置模块维护</span>
     </div>
@@ -17,6 +17,23 @@
             <small>{{ item.label }}</small>
           </div>
         </div>
+      </section>
+
+      <section class="card cache-card">
+        <h3>Redis 查询缓存</h3>
+        <template v-if="stats">
+          <div class="counts">
+            <div v-for="item in cacheCounts" :key="item.label" class="count">
+              <b>{{ item.value }}</b>
+              <small>{{ item.label }}</small>
+            </div>
+          </div>
+          <p class="dim">
+            实例 {{ stats.instance }} 启动以来的统计，刷新可能切换实例。待补偿 {{ stats.pending }}，
+            已重试 {{ stats.retried }}，重试耗尽或队列已满 {{ stats.dropped }}，过载拒绝 {{ stats.rejected }}。
+          </p>
+        </template>
+        <span v-else class="dim">查询缓存统计暂不可用</span>
       </section>
 
       <section class="card">
@@ -62,7 +79,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { adminApi, type AdminSystemConfig } from '@/api/admin'
+import { adminApi, type AdminSystemConfig, type CacheStats } from '@/api/admin'
 import { apiErrorMessage } from '@/utils/error'
 import AppSkeleton from '@/components/ui/AppSkeleton.vue'
 import ErrorState from '@/components/ui/ErrorState.vue'
@@ -71,6 +88,19 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 const loading = ref(false)
 const error = ref<string | null>(null)
 const config = ref<AdminSystemConfig | null>(null)
+
+const stats = ref<CacheStats | null>(null)
+const cacheCounts = computed(() => {
+  const m = stats.value
+  if (!m) return []
+  return [
+    { label: '首次查询命中率', value: m.hits + m.misses ? (100 * m.hitRate).toFixed(1) + '%' : '—' },
+    { label: '命中', value: m.hits },
+    { label: '未命中', value: m.misses },
+    { label: '数据加载', value: m.loads },
+    { label: '缓存异常', value: m.errors }
+  ]
+})
 
 const counts = computed(() => {
   const c = config.value?.counts
@@ -88,7 +118,12 @@ async function load() {
   loading.value = true
   error.value = null
   try {
-    config.value = await adminApi.systemConfig()
+    const [snapshot, metrics] = await Promise.all([
+      adminApi.systemConfig(),
+      adminApi.cacheStats().catch(() => null)
+    ])
+    config.value = snapshot
+    stats.value = metrics
   } catch (e) {
     error.value = apiErrorMessage(e, '系统概况加载失败，请稍后重试')
   } finally {
@@ -100,13 +135,6 @@ onMounted(load)
 </script>
 
 <style scoped>
-.toolbar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-bottom: var(--aies-gap);
-}
 .dim {
   font-size: 12px;
   color: var(--aies-ink3);
@@ -127,6 +155,7 @@ onMounted(load)
   border-radius: var(--aies-radius-lg);
   padding: var(--aies-gap-lg);
 }
+.cache-card,
 .card:first-child {
   grid-column: 1 / -1;
 }

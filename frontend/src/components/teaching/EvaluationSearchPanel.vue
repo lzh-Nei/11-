@@ -158,12 +158,12 @@ async function load() {
   loading.value = true
   error.value = null
   try {
-    const [history, classPage] = await Promise.all([
-      teacherWorkflowApi.list({ page: 1, size: 100, stage: 'history' }),
-      adminApi.classes(1, 100)
+    const [history, classList] = await Promise.all([
+      teacherWorkflowApi.historyAll(),
+      adminApi.classesAll()
     ])
-    rows.value = history.records
-    classes.value = classPage.records.filter((item) => item.teacherId === auth.me?.id)
+    rows.value = history
+    classes.value = classList.filter((item) => item.teacherId === auth.me?.id)
   } catch (e) {
     error.value = apiErrorMessage(e, '评价记录加载失败，请稍后重试')
   } finally {

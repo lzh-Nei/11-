@@ -6,7 +6,7 @@
         <h3>运行日志</h3>
         <p class="hint">
           由后端 Logback 内存采集器实时收集，最多保留
-          {{ stats?.capacity ?? 2000 }} 条，写满后自动淘汰最旧记录；不落盘、不外发。
+          {{ stats?.capacity ?? 2000 }} 条，写满后自动淘汰最旧记录；文件日志另行保留，清空缓冲不影响文件。
         </p>
       </div>
       <div class="tools">
@@ -16,6 +16,7 @@
       </div>
     </div>
 
+    <LogArchive />
     <div v-if="stats" class="stat-grid">
       <div class="stat">
         <b>{{ stats.total }}</b>
@@ -43,7 +44,7 @@
       </div>
     </div>
 
-    <div class="toolbar">
+    <div class="toolbar table-toolbar">
       <el-select v-model="levelFilter" placeholder="全部级别" style="width: 140px" @change="reload">
         <el-option label="全部级别" value="" />
         <el-option label="ERROR 及以上" value="ERROR" />
@@ -100,6 +101,9 @@
             </el-tag>
           </template>
         </el-table-column>
+        <el-table-column label="TraceId" width="200" show-overflow-tooltip>
+          <template #default="{ row }"><span class="mono">{{ row.traceId || '—' }}</span></template>
+        </el-table-column>
         <el-table-column label="Logger" min-width="200" show-overflow-tooltip>
           <template #default="{ row }"><span class="mono">{{ row.logger }}</span></template>
         </el-table-column>
@@ -121,6 +125,7 @@ import { adminApi, type AdminRuntimeLog, type AdminRuntimeLogStats } from '@/api
 import { ADMIN_PAGE_SIZE_LARGE, ADMIN_REFRESH_MS } from '@/constants/admin'
 import { apiErrorMessage } from '@/utils/error'
 import { formatDateTime } from '@/utils/format'
+import LogArchive from './LogArchive.vue'
 import DataTableShell from '@/components/ui/DataTableShell.vue'
 
 const loading = ref(false)
@@ -283,13 +288,6 @@ onUnmounted(stopTimer)
 }
 .stat.warn b {
   color: var(--aies-brand);
-}
-.toolbar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-bottom: var(--aies-gap);
 }
 .filter {
   width: 180px;

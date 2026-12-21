@@ -41,6 +41,7 @@ spring:
       retries: 3
       properties:
         enable.idempotence: true
+        interceptor.classes: com.aies.config.TracePropagation$Sender
         # 写入类型头：消费端据此还原 ParseMessage / EvalMessage / SubmissionEvent
         spring.json.add.type.headers: true
     consumer:
@@ -50,7 +51,9 @@ spring:
       auto-offset-reset: earliest
       # 手动提交：业务处理成功才 ack，失败可重试/进死信主题
       enable-auto-commit: false
+      max-poll-records: 2
       properties:
+        max.poll.interval.ms: 900000
         spring.json.trusted.packages: com.aies.model
     listener:
       ack-mode: manual_immediate
@@ -84,8 +87,15 @@ spring:
       mail:
         smtp:
           auth: true
+          connectiontimeout: 10000
+          timeout: 15000
+          writetimeout: 15000
+          ssl:
+            enable: ${SMTP_SSL_ENABLE:false}
+            checkserveridentity: true
           starttls:
-            enable: true
+            enable: ${SMTP_STARTTLS_ENABLE:true}
+            required: ${SMTP_STARTTLS_ENABLE:true}
 
 mybatis-plus:
   mapper-locations: classpath:mapper/*.xml
@@ -147,7 +157,7 @@ schedule:
 
 auth:
   captcha:
-    expire-seconds: 300
+    expire-seconds: 60
     width: 120
     height: 40
     code-count: 4
@@ -159,7 +169,7 @@ auth:
     hourly-limit: 5
     max-attempts: 5
     # 未配置SMTP_HOST时模拟发送（验证码打日志，R-06账号申请中）；expose-code仅模拟模式生效
-    expose-code: true
+    expose-code: false
 
 filestore:
   # 本地 FileStoreService 根目录（分片上传演示域沿用本地实现）

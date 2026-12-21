@@ -50,10 +50,23 @@ class BehaviorEventServiceTest {
     @Mock
     private ValueOperations<String, String> valueOps;
 
+    @Mock
+    private BehaviorFeatureFlow flow;
+
+    @Test
+    void studentTasksPublishesOnceAndIgnoresDuplicate() {
+        var svc = service();
+        when(jdbc.batchUpdate(anyString(), anyList())).thenReturn(new int[]{1}, new int[]{0});
+        var batch = new BehaviorBatchRequest(List.of(event("TASK_VIEW", "student_tasks", "task", 5L, null)));
+        assertEquals(1, svc.record(batch, principal()).accepted());
+        assertEquals(1, svc.record(batch, principal()).duplicated());
+        verify(flow).publish(new com.aies.model.BehaviorSignal(9L, true));
+    }
+
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     private BehaviorEventService service() {
-        BehaviorEventService service = new BehaviorEventService(jdbc, redis, objectMapper);
+        BehaviorEventService service = new BehaviorEventService(jdbc, redis, objectMapper, flow);
         ReflectionTestUtils.setField(service, "enabled", true);
         ReflectionTestUtils.setField(service, "sampleRate", 1.0);
         ReflectionTestUtils.setField(service, "maxBatch", 50);
