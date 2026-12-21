@@ -112,6 +112,7 @@ class AdminServiceTest {
         userRoleMapper = mock(SysUserRoleMapper.class);
         classMapper = mock(SysClassMapper.class);
         rbacMapper = mock(RbacMapper.class);
+        when(rbacMapper.insertUserRole(anyLong(), anyString())).thenReturn(1);
         jwtService = mock(JwtService.class);
         permissionCache = mock(PermissionCache.class);
         auditService = mock(AdminAuditService.class);
@@ -135,7 +136,8 @@ class AdminServiceTest {
                 submissionMapper, evaluationHistoryMapper, evaluationResultMapper,
                 userCascadeService, passwordEncoder);
         rbacService = new AdminRbacService(roleMapper, permissionMapper, rolePermMapper,
-                userRoleMapper, permissionCache, auditService);
+                userRoleMapper, permissionCache, auditService,
+                com.aies.service.CacheFixture.create());
         classService = new AdminClassService(classMapper, userMapper, taskMapper, rbacMapper, auditService);
         aiService = new AdminAiService(llmConfigMapper, promptMapper, goldenMapper,
                 new ObjectMapper(), auditService, mock(ApiKeyCipher.class), llmClient,
@@ -447,7 +449,7 @@ class AdminServiceTest {
         when(userMapper.selectById(6L)).thenReturn(user(6L, "stu06", "STUDENT"));
         when(rbacMapper.selectRoleCodes(6L)).thenReturn(List.of("STUDENT"));
         UserDeletionImpactVO impact = new UserDeletionImpactVO(6L, "stu06", "测试6",
-                List.of("STUDENT"), false, "", 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1);
+                List.of("STUDENT"), false, "", 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1);
         when(userCascadeService.impact(any(), anyList(), eq(false), eq(""))).thenReturn(impact);
 
         userService.forceDelete(6L, admin);
@@ -461,8 +463,38 @@ class AdminServiceTest {
     /* ==================== 角色权限 ==================== */
 
     @Test
+    void customRoleLifecycle() {
+        rbacService.createRole("HELPER", "助教", admin);
+        verify(roleMapper).insert(org.mockito.ArgumentMatchers.<SysRole>argThat(r ->
+                r.getBuiltIn() == 0 && "HELPER".equals(r.getRoleCode()) && "助教".equals(r.getRoleName())));
+        SysRole custom = role(9L, "HELPER");
+        custom.setRoleName("助教");
+        custom.setBuiltIn(0);
+        when(roleMapper.lockRole(9L)).thenReturn(custom);
+        rbacService.renameRole(9L, "助教组", admin);
+        assertThat(custom.getRoleName()).isEqualTo("助教组");
+        verify(roleMapper).updateById(custom);
+        rbacService.deleteRole(9L, admin);
+        verify(rolePermMapper).delete(any());
+        verify(roleMapper).deleteById(9L);
+    }
+
+    @Test
+    void protectBuiltInAndAssignedRoles() {
+        SysRole custom = role(9L, "HELPER");
+        custom.setBuiltIn(0);
+        when(roleMapper.lockRole(9L)).thenReturn(custom);
+        when(userRoleMapper.selectCount(any())).thenReturn(1L);
+        when(roleMapper.lockRole(1L)).thenReturn(role(1L, "STUDENT"));
+        assertThatThrownBy(() -> rbacService.deleteRole(1L, admin)).isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> rbacService.renameRole(1L, "学生组", admin)).isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> rbacService.deleteRole(9L, admin)).isInstanceOf(BusinessException.class);
+        verify(rolePermMapper, never()).delete(any());
+    }
+
+    @Test
     void updateRolePermissionsAdminRoleShouldReject() {
-        when(roleMapper.selectById(3L)).thenReturn(role(3L, "ADMIN"));
+        when(roleMapper.lockRole(3L)).thenReturn(role(3L, "ADMIN"));
 
         assertThatThrownBy(() -> rbacService.updateRolePermissions(3L, List.of("task:view"), admin))
                 .isInstanceOf(BusinessException.class)
@@ -472,7 +504,7 @@ class AdminServiceTest {
 
     @Test
     void updateRolePermissionsSuccessShouldRebuildMatrixAndEvictUsers() {
-        when(roleMapper.selectById(2L)).thenReturn(role(2L, "TEACHER"));
+        when(roleMapper.lockRole(2L)).thenReturn(role(2L, "TEACHER"));
         SysPermission perm = new SysPermission();
         perm.setId(7L);
         perm.setPermCode("task:view");
@@ -692,7 +724,7 @@ class AdminServiceTest {
         var config = systemService.config();
 
         assertThat(config.smtpConfigured()).isFalse();
-        assertThat(config.captchaExpireSeconds()).isEqualTo(300);
+        assertThat(config.captchaExpireSeconds()).isEqualTo(60);
         assertThat(config.emailCooldownSeconds()).isEqualTo(60);
         assertThat(config.counts().users()).isZero();
     }

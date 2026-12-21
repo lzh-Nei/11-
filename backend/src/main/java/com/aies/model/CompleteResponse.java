@@ -6,6 +6,14 @@ import java.util.List;
  * 合并结果。
  * success=false 且 badChunks 非空：服务端校验发现损坏/缺失分片，客户端只需重传这些分片。
  * success=false 且 badChunks 为空：其他错误，message 说明原因。
+ *
+ * @param success 合并是否成功
+ * @param fileId 文件标识
+ * @param name 文件名
+ * @param size 字节数
+ * @param md5 内容校验值
+ * @param badChunks 需要重传的分片序号
+ * @param message 操作结果说明
  */
 public record CompleteResponse(
         boolean success,

@@ -62,7 +62,7 @@ class AuthControllerTest {
     @Test
     void loginReturnsTokenPairWithRole() throws Exception {
         when(authService.login(any(), eq("203.0.113.9")))
-                .thenReturn(new LoginResponse("at-token", "rt-token", "STUDENT", true));
+                .thenReturn(new LoginResponse("at-token", "rt-token", "STUDENT", true, java.util.List.of("task:view")));
 
         mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -76,6 +76,7 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.data.accessToken").value("at-token"))
                 .andExpect(jsonPath("$.data.refreshToken").value("rt-token"))
                 .andExpect(jsonPath("$.data.role").value("STUDENT"))
+                .andExpect(jsonPath("$.data.permissions[0]").value("task:view"))
                 .andExpect(jsonPath("$.data.firstLogin").value(true));
     }
 
@@ -83,7 +84,7 @@ class AuthControllerTest {
     @Test
     void refreshReturnsRotatedTokenPair() throws Exception {
         when(authService.refresh("rt-old"))
-                .thenReturn(new LoginResponse("at-new", "rt-new", "STUDENT", false));
+                .thenReturn(new LoginResponse("at-new", "rt-new", "STUDENT", false, java.util.List.of()));
 
         mockMvc.perform(post("/api/auth/refresh")
                         .contentType(MediaType.APPLICATION_JSON)

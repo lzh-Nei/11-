@@ -166,7 +166,9 @@ class AuthServiceTest {
         when(passwordEncoder.matches("Passw0rd", "$2a$10$hash")).thenReturn(true);
         stubTokens();
 
+        when(permissionCache.load(1L)).thenReturn(List.of("task:view"));
         LoginResponse response = authService.login(loginRequest(), "1.2.3.4");
+        assertThat(response.permissions()).containsExactly("task:view");
 
         assertThat(response.accessToken()).isEqualTo("at-token");
         assertThat(response.refreshToken()).isEqualTo("rt-token");

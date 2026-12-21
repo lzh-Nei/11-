@@ -72,7 +72,7 @@ class EvaluationServiceTest {
                 fileStorage, llmClient, new PromptAssembler(new AiProperties()),
                 new SchemaValidator(new ObjectMapper()),
                 evaluationResultMapper, evaluationHistoryMapper,
-                new ObjectMapper(), new AiProperties());
+                new ObjectMapper());
         svc = spy(service);
         // 指数退避归零（真实节奏1s/2s/4s，单测不能真睡）
         doNothing().when(svc).backoff(anyInt());

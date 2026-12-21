@@ -58,8 +58,13 @@ public class MqMonitorService {
     @Value("${spring.kafka.bootstrap-servers:localhost:9092}")
     private String bootstrapServers;
 
+    @Value("${aies.kafka.topic:aies.submission.events}")
+    private String eventTopic = "aies.submission.events";
+    @Value("${spring.kafka.consumer.group-id:aies-event-group}")
+    private String eventGroup = KafkaTopicConfig.EVENT_GROUP;
+
     public MqMonitorVO status() {
-        List<MqQueueVO> queues = new ArrayList<>(4);
+        List<MqQueueVO> queues = new ArrayList<>(8);
         queues.add(queueInfo("parse", "文件解析主题", KafkaTopicConfig.PARSE_TOPIC,
                 KafkaTopicConfig.PARSE_GROUP, false));
         queues.add(queueInfo("eval", "AI 评价主题", KafkaTopicConfig.EVAL_TOPIC,
@@ -69,6 +74,12 @@ public class MqMonitorService {
                 KafkaTopicConfig.PARSE_GROUP, true));
         queues.add(queueInfo("evalDlq", "评价死信主题", KafkaTopicConfig.EVAL_DLT_TOPIC,
                 KafkaTopicConfig.EVAL_GROUP, true));
+        String group = "aies-behavior-feature-v1";
+        String feature = BehaviorFeatureFlow.TOPIC;
+        queues.add(queueInfo("event", "作业提交事件", eventTopic, eventGroup, false));
+        queues.add(queueInfo("feature", "行为特征计算", feature, group, false));
+        queues.add(queueInfo("eventDlq", "提交事件死信", eventTopic + ".dlt", eventGroup, true));
+        queues.add(queueInfo("featureDlq", "行为特征死信", feature + ".dlt", group, true));
         boolean connected = queues.stream().anyMatch(MqQueueVO::available);
         // broker 断开时不能被当成「无积压 → OK」：直接升级为 ERROR 告警
         MqAlertMonitor.AlertState alert = connected
@@ -76,6 +87,13 @@ public class MqMonitorService {
                         readyCount(queues, "parse"), readyCount(queues, "eval"),
                         readyCount(queues, "parseDlq"), readyCount(queues, "evalDlq"))
                 : alertMonitor.brokerDown();
+        alert = alertMonitor.extra(alert, readyCount(queues, "event"), readyCount(queues, "feature"),
+                readyCount(queues, "eventDlq"), readyCount(queues, "featureDlq"));
+        if (connected && queues.stream().anyMatch(q -> !q.available())) {
+            var messages = new ArrayList<>(alert.messages());
+            messages.add("部分主题不可用，请检查分区和消费组");
+            alert = new MqAlertMonitor.AlertState(true, "ERROR", String.join("|", messages), messages);
+        }
         // 队列无积压但评价持续失败（LLM不可达/指标缺失等）时，监控页必须给出告警
         long recentFailed = recentEvaluationFailures();
         if (recentFailed > 0) {
@@ -109,7 +127,7 @@ public class MqMonitorService {
     private MqQueueVO queueInfo(String key, String label, String topic,
                                 String groupId, boolean deadLetter) {
         KafkaQueueMetrics.Snapshot snapshot = queueMetrics.snapshot(topic, groupId, deadLetter);
-        return new MqQueueVO(key, label, topic, groupId, PARTITION_KEY,
+        return new MqQueueVO(key, label, topic, groupId, key.startsWith("feature") ? "userId" : PARTITION_KEY,
                 snapshot.available(), snapshot.pending(), snapshot.consumers(), snapshot.error());
     }
 

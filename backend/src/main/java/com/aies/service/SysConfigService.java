@@ -36,9 +36,30 @@ public class SysConfigService {
             KEY_REPORT_CACHE_TTL_MINUTES, 10);
 
     private final SysConfigMapper sysConfigMapper;
+    private final QueryCacheService cache;
+    private static final String PREFIX = "aies:catalog:config:";
+
+    @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class)
+    public void warmup() {
+        for (String key : DEFAULTS.keySet()) {
+            try {
+                getInt(key, DEFAULTS.get(key));
+            } catch (RuntimeException ex) {
+                log.warn("系统配置预热失败，首次读取时重试: {}", key);
+            }
+        }
+    }
 
     /** 读取整型配置；缺失/非法时回退默认值（读取路径不抛异常） */
     public int getInt(String key, int defaultValue) {
+        if (!DEFAULTS.containsKey(key)) {
+            return loadInt(key, defaultValue);
+        }
+        return cache.read(PREFIX + key, new com.fasterxml.jackson.core.type.TypeReference<Integer>() { },
+                () -> loadInt(key, DEFAULTS.get(key)), value -> false, () -> 300L).value();
+    }
+
+    private int loadInt(String key, int defaultValue) {
         SysConfig config = sysConfigMapper.selectById(key);
         if (config == null || config.getConfigValue() == null) {
             return defaultValue;
@@ -63,6 +84,7 @@ public class SysConfigService {
     }
 
     /** 白名单键校验 + 整数范围校验后落库（调用方负责审计与缓存刷新） */
+    @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class)
     public void apply(Map<String, String> values) {
         if (values == null || values.isEmpty()) {
             throw new BusinessException(ErrorCode.PARAM_ERROR, "没有可更新的配置项");
@@ -75,6 +97,7 @@ public class SysConfigService {
             }
             int value = parseInRange(key, entry.getValue(), range[0], range[1]);
             upsert(key, value);
+            cache.invalidate(PREFIX + key, false);
         }
     }
 

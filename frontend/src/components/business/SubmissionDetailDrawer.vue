@@ -13,7 +13,6 @@
         <el-descriptions-item label="文件名" :span="2">
           <FileLink :name="detail.fileName" :size="detail.fileSize" @download="download" />
         </el-descriptions-item>
-        <el-descriptions-item label="版本">v{{ detail.versionNo }}</el-descriptions-item>
         <el-descriptions-item label="类型">{{ fileKind(detail.fileName) }}</el-descriptions-item>
         <el-descriptions-item label="文件处理">
           <StatusTag :status="detail.parseStatus" />
@@ -49,7 +48,7 @@
 import { ref, watch } from 'vue'
 import { submissionApi, type SubmissionDetail } from '@/api/submission'
 import { apiErrorMessage } from '@/utils/error'
-import { saveBlob } from '@/utils/file'
+import { downloadSubmissionFile } from '@/utils/submissionDownload'
 import { toast } from '@/utils/toast'
 import AppSkeleton from '@/components/ui/AppSkeleton.vue'
 import ErrorState from '@/components/ui/ErrorState.vue'
@@ -90,8 +89,7 @@ async function download(): Promise<void> {
   if (!props.submissionId || !detail.value) return
   downloading.value = true
   try {
-    const blob = await submissionApi.download(props.submissionId)
-    saveBlob(blob, detail.value.fileName)
+    await downloadSubmissionFile(props.submissionId, detail.value.fileName)
   } catch (e) {
     toast.error(apiErrorMessage(e, '下载失败'), '请稍后重试')
   } finally {

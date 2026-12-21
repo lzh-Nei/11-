@@ -15,14 +15,17 @@ import java.io.InputStream;
  * 文档文本提取（UC-16 基本流第5步"异步三级解析"的第一级：文本提取）。
  *
  * <p>docx → POI XWPF（黄金集生成时已验证能力）；pdf → PDFBox 3.x Loader。
- * compose 的 ocr 容器仅为 http.server 占位（无 OCR API），故图片/扫描件不进入解析链：
- * 上传层明确拒绝，解析层空文本置 FAILED，避免静默产出空内容。</p>
+ * PNG/JPEG 截图由本地 Tesseract 识别中英文，扫描 PDF 仍须先转换为可复制文本。</p>
  *
  * <p>口径：提取成功返回非空全文；空文本/损坏/无法读取一律抛异常（worker 置 FAILED）。</p>
  */
 @Slf4j
 @Service
 public class ParseService {
+
+    public String extractScreenshot(InputStream in, String type) throws IOException {
+        return requireText(ScreenshotOcr.read(in, type));
+    }
 
     /** docx 全文提取（段落+表格，POI XWPFWordExtractor 已含表格文本） */
     public String extractDocx(InputStream in) throws IOException {

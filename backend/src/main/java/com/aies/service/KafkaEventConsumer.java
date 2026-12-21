@@ -47,12 +47,9 @@ public class KafkaEventConsumer {
         }
 
         String lockKey = "kafka:event:" + event.eventId();
-        String token = processingGuard.tryLock(lockKey, Duration.ofSeconds(lockSeconds));
+        String token = processingGuard.tryLockStrict(lockKey, Duration.ofSeconds(lockSeconds));
         if (token == null) {
-            eventStore.recordDuplicate();
-            log.info("Kafka重复事件已跳过（Redis单飞锁命中）: eventId={}", event.eventId());
-            ack.acknowledge();
-            return;
+            throw new IllegalStateException("事件仍在处理中，等待重新投递");
         }
         try {
             eventStore.recordConsumed(event, record.partition(), record.offset());

@@ -3,8 +3,18 @@
   <section v-if="items.length" ref="root" class="rec">
     <header class="rec-head">
       <h3 class="rec-title">{{ title }}</h3>
-      <span class="rec-hint">基于当前课程数据生成</span>
+      <el-button link type="primary" :aria-expanded="showStats" @click="toggleStats">
+        {{ showStats ? '收起推荐依据' : '查看推荐依据' }}
+      </el-button>
     </header>
+    <div v-if="showStats" class="rec-hint">
+      本人近 24 小时最多 500 条行为。临期任务优先，结合任务互动、搜索匹配和热度排序。
+      <p v-if="stats">
+        浏览 {{ stats.views }} 次 · 搜索 {{ stats.searches }} 次 · 推荐曝光 {{ stats.impressions }} 次 ·
+        点击 {{ stats.clicks }} 次 · 点击率 {{ stats.impressions ? (stats.ctr * 100).toFixed(1) + '%' : '—' }}
+      </p>
+      <p v-else>{{ statsError ? '统计暂不可用' : '正在读取统计…' }}</p>
+    </div>
     <ul class="rec-list">
       <li v-for="(item, index) in items" :key="`${item.objectType}:${item.objectId}`">
         <button class="rec-item" type="button" @click="open(item, index)">
@@ -22,7 +32,8 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { recommendApi, type RecommendItem, type RecommendScene } from '@/api/recommend'
+import { recommendApi, type RecommendItem, type RecommendScene, type MyFeatures } from '@/api/recommend'
+import { onRealtimeEvent, realtimeConnected } from '@/utils/realtime'
 import { track } from '@/utils/track'
 
 const props = withDefaults(
@@ -43,7 +54,39 @@ let observer: IntersectionObserver | null = null
 let impressionTimer: ReturnType<typeof setTimeout> | null = null
 let impressed = false
 
+const showStats = ref(false)
+const stats = ref<MyFeatures | null>(null)
+const statsError = ref(false)
+async function refreshStats() {
+  if (!showStats.value) return
+  statsError.value = false
+  try {
+    stats.value = await recommendApi.myFeatures()
+  } catch {
+    stats.value = null
+    statsError.value = true
+  }
+}
+function toggleStats() {
+  showStats.value = !showStats.value
+  void refreshStats()
+}
+let version = 0
+let refresh: number | undefined
+function scheduleUpdate() {
+  if (refresh !== undefined) return
+  refresh = window.setTimeout(() => {
+    refresh = undefined
+    void refreshStats()
+    void load()
+  }, 600)
+}
+const unsubscribe = onRealtimeEvent(event => {
+  if (event.type === 'recommend.updated') scheduleUpdate()
+})
+watch(realtimeConnected, online => { if (online) scheduleUpdate() })
 async function load(): Promise<void> {
+  const request = ++version
   clearImpression()
   observer?.disconnect()
   try {
@@ -53,11 +96,16 @@ async function load(): Promise<void> {
       q: props.q,
       limit: props.limit
     })
-    items.value = result.items ?? []
-    impressed = false
+    if (request !== version) return
+    const next = result.items ?? []
+    if (next.map(item => item.objectId).join() !== items.value.map(item => item.objectId).join()) {
+      impressed = false
+    }
+    items.value = next
     await nextTick()
-    observe()
+    if (request === version) observe()
   } catch {
+    if (request !== version) return
     items.value = []
     observer?.disconnect()
     observer = null
@@ -78,7 +126,7 @@ function observe(): void {
   if (!root.value || !items.value.length) return
   observer = new IntersectionObserver(
     (entries) => {
-      const visible = entries.some((entry) => entry.isIntersecting)
+      const visible = entries.some((entry) => entry.isIntersecting && entry.intersectionRatio >= 0.5)
       if (visible && !impressed && !impressionTimer) {
         impressionTimer = setTimeout(() => {
           impressionTimer = null
@@ -117,6 +165,9 @@ function open(item: RecommendItem, index: number): void {
 watch(() => [props.scene, props.objectId, props.q, props.limit], () => void load())
 onMounted(load)
 onBeforeUnmount(() => {
+  version++
+  unsubscribe()
+  window.clearTimeout(refresh)
   observer?.disconnect()
   clearImpression()
 })

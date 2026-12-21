@@ -2,46 +2,26 @@ package com.aies.service;
 
 import com.aies.common.RoleCodes;
 import com.aies.common.BusinessException;
-import com.aies.common.RoleCodes;
 import com.aies.common.ErrorCode;
-import com.aies.common.RoleCodes;
 import com.aies.dto.admin.AdminDtos.AuditBucketVO;
-import com.aies.common.RoleCodes;
 import com.aies.dto.admin.AdminDtos.AuditStatsVO;
-import com.aies.common.RoleCodes;
 import com.aies.dto.admin.AdminDtos.AuditTrendVO;
-import com.aies.common.RoleCodes;
 import com.aies.dto.admin.AdminDtos.RuntimeLogPageVO;
-import com.aies.common.RoleCodes;
 import com.aies.dto.admin.AdminDtos.RuntimeLogStatsVO;
-import com.aies.common.RoleCodes;
 import com.aies.dto.admin.AdminDtos.RuntimeLogVO;
-import com.aies.common.RoleCodes;
 import com.aies.entity.AuditLog;
-import com.aies.common.RoleCodes;
 import com.aies.log.RuntimeLogCollector;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.AuditLogMapper;
-import com.aies.common.RoleCodes;
 import com.aies.model.AuditCountRow;
-import com.aies.common.RoleCodes;
 import com.aies.security.LoginPrincipal;
-import com.aies.common.RoleCodes;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
-import com.aies.common.RoleCodes;
 import lombok.RequiredArgsConstructor;
-import com.aies.common.RoleCodes;
 import org.springframework.stereotype.Service;
 
-import com.aies.common.RoleCodes;
 import java.time.LocalDate;
-import com.aies.common.RoleCodes;
 import java.util.ArrayList;
-import com.aies.common.RoleCodes;
 import java.util.HashMap;
-import com.aies.common.RoleCodes;
 import java.util.List;
-import com.aies.common.RoleCodes;
 import java.util.Map;
 
 /**
@@ -68,13 +48,14 @@ public class AdminLogService {
         RuntimeLogCollector.LogPage result = logCollector.query(page, size, level, keyword, logger);
         List<RuntimeLogVO> records = result.records().stream()
                 .map(entry -> new RuntimeLogVO(entry.seq(), entry.time(), entry.level(),
-                        entry.logger(), entry.thread(), entry.message(), entry.detail()))
+                        entry.logger(), entry.thread(), entry.message(), entry.detail(), entry.traceId()))
                 .toList();
         return new RuntimeLogPageVO(toStatsVO(logCollector.stats()), records, result.total(),
                 page, size);
     }
 
     /** 清空内存采集缓冲（写入审计留痕） */
+    @OperationLog("CLEAR_RUNTIME_LOG")
     public void clearRuntimeLogs(LoginPrincipal principal) {
         requireAdmin(principal);
         int removed = logCollector.clear();
@@ -116,7 +97,7 @@ public class AdminLogService {
                 .ge("create_time", today.minusDays(TREND_DAYS - 1L).atStartOfDay())
                 .groupBy("DATE(create_time)")
                 .orderByAsc("DATE(create_time)");
-        Map<String, Long> counts = new HashMap<>();
+        Map<String, Long> counts = new HashMap<>(TREND_DAYS);
         for (Map<String, Object> row : auditLogMapper.selectMaps(wrapper)) {
             String day = String.valueOf(pick(row, "day"));
             counts.put(day.length() > 10 ? day.substring(0, 10) : day,

@@ -42,6 +42,7 @@ class ParseWorkerTest {
     @BeforeEach
     void setUp() {
         submissionMapper = mock(SubmissionMapper.class);
+        when(submissionMapper.updateById(any(Submission.class))).thenReturn(1);
         fileStorage = mock(FileStorage.class);
         parseService = mock(ParseService.class);
         commandPublisher = mock(MqCommandPublisher.class);
@@ -61,6 +62,7 @@ class ParseWorkerTest {
         submission.setFileName("课程报告." + fileType);
         submission.setFileType(fileType);
         submission.setParseStatus(parseStatus);
+        submission.setCanceled(0);
         return submission;
     }
 
@@ -128,7 +130,7 @@ class ParseWorkerTest {
         // UC-20（W7-C2）：解析SUCCESS→评价消息投递（eval.submit），MQ内部链路无REST触发
         ArgumentCaptor<EvalMessage> evalCaptor = ArgumentCaptor.forClass(EvalMessage.class);
         verify(commandPublisher).sendEval(evalCaptor.capture());
-        assertThat(evalCaptor.getValue()).isEqualTo(new EvalMessage(5L));
+        assertThat(evalCaptor.getValue()).isEqualTo(new EvalMessage(5L, 1));
     }
 
     /** 例4 pdf 分支路由：fileType=pdf 走 extractPdf（docx 提取不触达） */
@@ -148,9 +150,9 @@ class ParseWorkerTest {
         assertThat(updated.getAllValues().get(1).getParseStatus()).isEqualTo("SUCCESS");
     }
 
-    /** 例5 毒文件：提取异常置FAILED并软取消（不requeue死循环），textKey回null，且通知学生 */
+    /** 例5 毒文件：提取异常置FAILED并保留提交（不requeue死循环），textKey回null，且通知学生 */
     @Test
-    void poisonedFileMarksFailedAndCancelsWithNotice() throws IOException {
+    void poisonedFileMarksFailedAndRequiresTeacherReturn() throws IOException {
         when(submissionMapper.selectById(7L)).thenReturn(submission(7L, "docx", "QUEUED"));
         when(fileStorage.openStream("f".repeat(32))).thenReturn(
                 new ByteArrayInputStream("broken".getBytes(StandardCharsets.UTF_8)));
@@ -164,12 +166,12 @@ class ParseWorkerTest {
         Submission failed = updated.getAllValues().get(1);
         assertThat(failed.getParseStatus()).isEqualTo("FAILED");
         assertThat(failed.getParsedTextKey()).isNull();
-        // 解析失败＝本次提交无效：软取消，前端列表不再展示
-        assertThat(failed.getCanceled()).isEqualTo(1);
-        assertThat(failed.getCancelTime()).isNotNull();
+        // 解析失败保留提交，需教师批准打回
+        assertThat(failed.getCanceled()).isZero();
+        assertThat(failed.getCancelTime()).isNull();
         verify(fileStorage, never()).store(anyString(), any(InputStream.class), anyLong());
         verify(notificationService).notify(eq(3L), eq("SUBMISSION"), anyString(),
-                anyString(), eq("/tasks"));
+                anyString(), eq("/submissions"));
         verify(commandPublisher, never()).sendEval(any(EvalMessage.class));
     }
 
@@ -185,5 +187,29 @@ class ParseWorkerTest {
         verify(submissionMapper, never()).updateById(any(Submission.class));
         verify(notificationService, never()).notify(anyLong(), anyString(), anyString(),
                 anyString(), anyString());
+    }
+
+    @Test
+    void screenshotTextGoesToTheEvaluationQueue() throws Exception {
+        Submission item = submission(7L, "jpg", "PENDING");
+        when(submissionMapper.selectById(7L)).thenReturn(item);
+        when(fileStorage.openStream("f".repeat(32))).thenReturn(new ByteArrayInputStream(new byte[0]));
+        when(parseService.extractScreenshot(any(InputStream.class), eq("jpg"))).thenReturn("截图内容");
+        worker.onMessage(new ParseMessage(7L));
+        assertThat(item.getParseStatus()).isEqualTo("SUCCESS");
+        verify(commandPublisher).sendEval(new EvalMessage(7L, 1));
+        verify(parseService, never()).extractDocx(any(InputStream.class));
+    }
+
+    @Test
+    void unreadableScreenshotDoesNotProduceAnEvaluation() throws Exception {
+        Submission item = submission(8L, "png", "PENDING");
+        when(submissionMapper.selectById(8L)).thenReturn(item);
+        when(fileStorage.openStream("f".repeat(32))).thenReturn(new ByteArrayInputStream(new byte[0]));
+        when(parseService.extractScreenshot(any(InputStream.class), eq("png")))
+                .thenThrow(new IOException("未提取到文字"));
+        worker.onMessage(new ParseMessage(8L));
+        assertThat(item.getParseStatus()).isEqualTo("FAILED");
+        verify(commandPublisher, never()).sendEval(any(EvalMessage.class));
     }
 }

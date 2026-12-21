@@ -95,6 +95,7 @@ class TraceCompensationServiceTest {
     @Test
     void retryOneSuccessMarksDone() {
         TraceCompensation target = row();
+        when(traceCompensationMapper.updateById(target)).thenReturn(1);
 
         service.retryOne(target);
 

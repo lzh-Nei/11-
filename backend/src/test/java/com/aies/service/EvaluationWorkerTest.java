@@ -55,6 +55,18 @@ class EvaluationWorkerTest {
         when(evaluationResultMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(null);
     }
 
+    @Test
+    @SuppressWarnings("unchecked")
+    void oldVersionCannotTriggerNewEvaluation() {
+        when(submissionMapper.selectById(5L)).thenReturn(submission("SUCCESS"));
+        EvaluationResult result = new EvaluationResult();
+        result.setStatus("PENDING");
+        result.setCurrentVersionNo(2);
+        when(evaluationResultMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(result);
+        worker.onMessage(new EvalMessage(5L, 1));
+        verify(evaluationService, never()).runPipeline(any());
+    }
+
     private Submission submission(String parseStatus) {
         Submission submission = new Submission();
         submission.setId(5L);

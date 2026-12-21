@@ -25,7 +25,7 @@
       <el-button type="primary" class="submit-btn" :loading="loading" @click="onCheckIdentity">
         下一步
       </el-button>
-      <div class="links">
+      <div class="links auth-links">
         <router-link to="/login">返回登录</router-link>
       </div>
     </el-form>
@@ -181,9 +181,5 @@ onMounted(refreshCaptcha)
   margin-top: 12px;
   text-align: center;
   font-size: 13px;
-}
-.links a {
-  color: var(--el-color-primary);
-  text-decoration: none;
 }
 </style>

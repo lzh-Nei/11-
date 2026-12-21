@@ -43,6 +43,7 @@ public class OllamaLlmClient implements LlmClient {
     private final ObjectMapper objectMapper;
     private final Semaphore permits;
     private final int queueWarnSeconds;
+    private final java.util.List<String> allowedOrigins;
     private final String baseUrl;
     private final ApiKeyCipher apiKeyCipher;
 
@@ -53,7 +54,10 @@ public class OllamaLlmClient implements LlmClient {
     @Autowired
     public OllamaLlmClient(AiProperties aiProperties, ObjectMapper objectMapper,
                            ApiKeyCipher apiKeyCipher) {
+        this.allowedOrigins = java.util.List.copyOf(aiProperties.getAllowedOrigins());
         this.baseClient = new OkHttpClient.Builder()
+                .followRedirects(false)
+                .followSslRedirects(false)
                 .connectTimeout(10, TimeUnit.SECONDS)
                 .build();
         this.objectMapper = objectMapper;
@@ -62,6 +66,25 @@ public class OllamaLlmClient implements LlmClient {
         this.baseUrl = aiProperties.getOllama().getBaseUrl();
         this.apiKeyCipher = apiKeyCipher;
         log.info("LlmClient 装配: ollamaBaseUrl={}, permits={}", baseUrl, permits.availablePermits());
+    }
+
+    private okhttp3.HttpUrl checkedUrl(String endpoint, String providerUrl) {
+        okhttp3.HttpUrl url = okhttp3.HttpUrl.get(endpoint);
+        if (url.username().isEmpty() && url.password().isEmpty() && url.fragment() == null
+                && url.query() == null && (sameOrigin(url, providerUrl)
+                || sameOrigin(url, baseUrl) || allowedOrigins.stream().anyMatch(o -> sameOrigin(url, o)))) {
+            return url;
+        }
+        throw new LlmInvocationException("请在 ai.allowed-origins 中配置可信模型来源");
+    }
+
+    private boolean sameOrigin(okhttp3.HttpUrl url, String source) {
+        if (source == null || source.isBlank()) {
+            return false;
+        }
+        okhttp3.HttpUrl trusted = okhttp3.HttpUrl.get(source);
+        return url.scheme().equals(trusted.scheme()) && url.host().equals(trusted.host())
+                && url.port() == trusted.port();
     }
 
     @Override
@@ -112,12 +135,12 @@ public class OllamaLlmClient implements LlmClient {
                 .callTimeout(cfg.getTimeoutSeconds(), TimeUnit.SECONDS)
                 .build();
         Request request = new Request.Builder()
-                .url(endpoint)
+                .url(checkedUrl(endpoint, baseUrl))
                 .post(RequestBody.create(body.toString(), JSON))
                 .build();
         long start = System.currentTimeMillis();
         try (Response response = client.newCall(request).execute()) {
-            if (response.code() != 200) {
+            if (response.code() != java.net.HttpURLConnection.HTTP_OK) {
                 throw new LlmInvocationException("Ollama 非200响应: HTTP " + response.code());
             }
             ResponseBody responseBody = response.body();
@@ -172,7 +195,7 @@ public class OllamaLlmClient implements LlmClient {
                 .callTimeout(cfg.getTimeoutSeconds(), TimeUnit.SECONDS)
                 .build();
         Request request = new Request.Builder()
-                .url(endpoint)
+                .url(checkedUrl(endpoint, provider.defaultBaseUrl()))
                 .header("Authorization", "Bearer " + apiKey)
                 .post(RequestBody.create(body.toString(), JSON))
                 .build();
@@ -180,7 +203,7 @@ public class OllamaLlmClient implements LlmClient {
         try (Response response = client.newCall(request).execute()) {
             ResponseBody responseBody = response.body();
             String raw = responseBody == null ? "" : responseBody.string();
-            if (response.code() != 200) {
+            if (response.code() != java.net.HttpURLConnection.HTTP_OK) {
                 throw new LlmInvocationException(provider.label() + " 非200响应: HTTP "
                         + response.code() + " " + truncate(raw));
             }

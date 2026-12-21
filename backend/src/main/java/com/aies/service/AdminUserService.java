@@ -2,102 +2,54 @@ package com.aies.service;
 
 import com.aies.common.RoleCodes;
 import com.aies.common.BusinessException;
-import com.aies.common.RoleCodes;
 import com.aies.common.ErrorCode;
-import com.aies.common.RoleCodes;
 import com.aies.dto.admin.AdminDtos.AdminTeacherVO;
-import com.aies.common.RoleCodes;
 import com.aies.dto.admin.AdminDtos.AdminUserVO;
-import com.aies.common.RoleCodes;
 import com.aies.dto.admin.AdminDtos.CreateUserRequest;
-import com.aies.common.RoleCodes;
 import com.aies.dto.admin.AdminDtos.ResetPasswordResult;
-import com.aies.common.RoleCodes;
 import com.aies.dto.admin.AdminDtos.ResetUserPasswordRequest;
-import com.aies.common.RoleCodes;
 import com.aies.dto.admin.AdminDtos.UpdateUserRequest;
-import com.aies.common.RoleCodes;
 import com.aies.dto.admin.AdminDtos.UserDeletionImpactVO;
-import com.aies.common.RoleCodes;
 import com.aies.entity.AuditLog;
-import com.aies.common.RoleCodes;
 import com.aies.entity.EvaluationHistory;
-import com.aies.common.RoleCodes;
 import com.aies.entity.EvaluationResult;
-import com.aies.common.RoleCodes;
 import com.aies.entity.Submission;
-import com.aies.common.RoleCodes;
 import com.aies.entity.SysClass;
-import com.aies.common.RoleCodes;
 import com.aies.entity.SysRole;
-import com.aies.common.RoleCodes;
 import com.aies.entity.SysUserRole;
-import com.aies.common.RoleCodes;
 import com.aies.entity.Task;
-import com.aies.common.RoleCodes;
 import com.aies.entity.User;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.AuditLogMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.EvaluationHistoryMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.EvaluationResultMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.RbacMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.SubmissionMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.SysClassMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.SysRoleMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.SysUserRoleMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.TaskMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.UserMapper;
-import com.aies.common.RoleCodes;
 import com.aies.security.JwtService;
-import com.aies.common.RoleCodes;
 import com.aies.security.LoginPrincipal;
-import com.aies.common.RoleCodes;
 import com.aies.security.PermissionCache;
-import com.aies.common.RoleCodes;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.aies.common.RoleCodes;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
-import com.aies.common.RoleCodes;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.aies.common.RoleCodes;
 import lombok.RequiredArgsConstructor;
-import com.aies.common.RoleCodes;
 import org.springframework.dao.DataIntegrityViolationException;
-import com.aies.common.RoleCodes;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import com.aies.common.RoleCodes;
 import org.springframework.stereotype.Service;
-import com.aies.common.RoleCodes;
 import org.springframework.transaction.annotation.Transactional;
-import com.aies.common.RoleCodes;
 import org.springframework.util.StringUtils;
 
-import com.aies.common.RoleCodes;
 import java.security.SecureRandom;
-import com.aies.common.RoleCodes;
 import java.time.LocalDateTime;
-import com.aies.common.RoleCodes;
 import java.util.ArrayList;
-import com.aies.common.RoleCodes;
 import java.util.Comparator;
-import com.aies.common.RoleCodes;
 import java.util.LinkedHashMap;
-import com.aies.common.RoleCodes;
 import java.util.List;
-import com.aies.common.RoleCodes;
 import java.util.Map;
-import com.aies.common.RoleCodes;
 import java.util.Set;
-import com.aies.common.RoleCodes;
 import java.util.stream.Collectors;
 
 /**
@@ -110,6 +62,13 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class AdminUserService {
 
+    private static final String PASSWORD_REGEX = "^(?=.*[A-Za-z])(?=.*\\d).{8,32}$";
+    private static final String EMAIL_REGEX = "^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$";
+    private static final String PHONE_REGEX = "^1[3-9]\\d{9}$";
+    private static final String USERNAME_REGEX = "[A-Za-z0-9_]{4,20}";
+    private static final int PHONE_PREFIX = 3;
+    private static final int PHONE_SUFFIX = 4;
+    private static final int TEMP_PASSWORD_LENGTH = 12;
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final UserMapper userMapper;
@@ -181,7 +140,8 @@ public class AdminUserService {
     }
 
     /** 启用/禁用（禁用→40103 登录拦截；RT 立即作废） */
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
+    @OperationLog(module = "user", value = "UPDATE_STATUS")
     public void updateStatus(long userId, int status, LoginPrincipal principal) {
         if (status != 0 && status != 1) {
             throw new BusinessException(ErrorCode.PARAM_ERROR, "状态取值非法");
@@ -214,7 +174,8 @@ public class AdminUserService {
      * 管理员重置用户密码：指定新密码或生成临时密码；重置后置首登标记并作废全部 RT。
      * 管理员账号与当前登录账号受保护（走个人中心）。
      */
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
+    @OperationLog(module = "user", value = "RESET_USER_PASSWORD")
     public ResetPasswordResult resetPassword(long userId, ResetUserPasswordRequest request,
                                              LoginPrincipal principal) {
         if (principal.userId() == userId) {
@@ -253,17 +214,18 @@ public class AdminUserService {
         String letters = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz";
         String digits = "23456789";
         String all = letters + digits;
-        StringBuilder sb = new StringBuilder(12);
+        StringBuilder sb = new StringBuilder(TEMP_PASSWORD_LENGTH);
         sb.append(letters.charAt(RANDOM.nextInt(letters.length())));
         sb.append(digits.charAt(RANDOM.nextInt(digits.length())));
-        for (int i = 2; i < 12; i++) {
+        while (sb.length() < TEMP_PASSWORD_LENGTH) {
             sb.append(all.charAt(RANDOM.nextInt(all.length())));
         }
         return sb.toString();
     }
 
     /** 角色分配（单角色/多角色均按传入集合重建；权限缓存即时失效） */
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
+    @OperationLog(module = "user", value = "ASSIGN_ROLES")
     public void updateRoles(long userId, List<String> roleCodes, LoginPrincipal principal) {
         if (principal.userId() == userId) {
             throw new BusinessException(ErrorCode.PARAM_ERROR, "不能修改当前登录账号的角色");
@@ -280,9 +242,7 @@ public class AdminUserService {
         List<String> before = rbacMapper.selectRoleCodes(userId);
 
         userRoleMapper.delete(new LambdaQueryWrapper<SysUserRole>().eq(SysUserRole::getUserId, userId));
-        for (String code : codes) {
-            rbacMapper.insertUserRole(userId, code);
-        }
+        insertRoles(userId, codes);
         permissionCache.evict(userId);
 
         Map<String, Object> detail = new LinkedHashMap<>();
@@ -292,8 +252,9 @@ public class AdminUserService {
         auditService.record(principal, "user", "ASSIGN_ROLES", "user:" + userId, detail);
     }
 
-    /** 新建用户（管理员）：账号唯一、密码强度、角色仅 STUDENT/TEACHER、班级可选 */
-    @Transactional
+    /** 新建用户（管理员）：账号唯一、密码强度、基础角色为 STUDENT/TEACHER、班级可选 */
+    @Transactional(rollbackFor = Exception.class)
+    @OperationLog(module = "user", value = "CREATE_USER")
     public AdminUserVO create(CreateUserRequest request, LoginPrincipal principal) {
         String username = request.getUsername().trim();
         if (userMapper.selectByUsername(username) != null) {
@@ -323,10 +284,8 @@ public class AdminUserService {
         user.setClassId(classId);
         user.setStatus(1);
         user.setFirstLogin(1);
-        userMapper.insert(user);
-        for (String code : roleCodes) {
-            rbacMapper.insertUserRole(user.getId(), code);
-        }
+        user.insertWithProtectedContacts(userMapper::insert);
+        insertRoles(user.getId(), roleCodes);
 
         Map<String, Object> detail = new LinkedHashMap<>();
         detail.put("username", username);
@@ -343,27 +302,11 @@ public class AdminUserService {
      * 编辑用户全部资料（管理员）：账号/姓名/邮箱/手机/班级/状态/角色，可选重置密码。
      * 当前登录账号与 ADMIN 账号受保护；角色不允许分配 ADMIN。
      */
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
+    @OperationLog(module = "user", value = "UPDATE_USER")
     public AdminUserVO update(long userId, UpdateUserRequest request, LoginPrincipal principal) {
-        User user = requireUser(userId);
-        if (hasRole(userId, RoleCodes.ADMIN)) {
-            throw new BusinessException(ErrorCode.PARAM_ERROR, "管理员账号资料请在个人中心维护");
-        }
-        if (principal.userId() == userId) {
-            throw new BusinessException(ErrorCode.PARAM_ERROR, "不能修改当前登录账号的资料");
-        }
-        String username = StringUtils.hasText(request.getUsername())
-                ? request.getUsername().trim() : user.getUsername();
-        if (!username.equals(user.getUsername())) {
-            if (!username.matches("[A-Za-z0-9_]{4,20}")) {
-                throw new BusinessException(ErrorCode.PARAM_ERROR,
-                        "学号/工号需为4-20位字母、数字或下划线");
-            }
-            User existing = userMapper.selectByUsername(username);
-            if (existing != null && !existing.getId().equals(userId)) {
-                throw new BusinessException(ErrorCode.USERNAME_REGISTERED);
-            }
-        }
+        User user = requireEditableUser(userId, principal);
+        String username = checkedUsername(user, request);
         String realName = request.getRealName().trim();
         if (realName.isEmpty()) {
             throw new BusinessException(ErrorCode.PARAM_ERROR, "姓名不能为空");
@@ -379,14 +322,7 @@ public class AdminUserService {
             throw new BusinessException(ErrorCode.PARAM_ERROR, "状态取值非法");
         }
         List<String> beforeRoles = rbacMapper.selectRoleCodes(userId);
-        List<String> nextRoles = request.getRoleCodes() == null
-                ? null : normalizeRoleCodes(request.getRoleCodes());
-        if (nextRoles != null) {
-            if (nextRoles.contains(RoleCodes.ADMIN)) {
-                throw new BusinessException(ErrorCode.PARAM_ERROR, "不能分配管理员角色");
-            }
-            validateRolesExist(nextRoles);
-        }
+        List<String> nextRoles = checkedRoles(request);
         String newPassword = request.getNewPassword();
         boolean passwordReset = StringUtils.hasText(newPassword);
         if (passwordReset) {
@@ -397,26 +333,14 @@ public class AdminUserService {
                 .eq("id", userId)
                 .set("username", username)
                 .set("real_name", realName)
-                .set("email", email)
-                .set("phone", phone)
+                .set("email", com.aies.security.ContactCipher.encode("email", email))
+                .set("phone", com.aies.security.ContactCipher.encode("phone", phone))
                 .set("class_id", classId)
                 .set("status", nextStatus));
-        if (passwordReset) {
-            userMapper.update(null, new UpdateWrapper<User>()
-                    .eq("id", userId)
-                    .set("password", passwordEncoder.encode(newPassword))
-                    .set("first_login", 1)
-                    .set("update_time", LocalDateTime.now()));
-        }
-        if (nextRoles != null) {
-            userRoleMapper.delete(new LambdaQueryWrapper<SysUserRole>()
-                    .eq(SysUserRole::getUserId, userId));
-            for (String code : nextRoles) {
-                rbacMapper.insertUserRole(userId, code);
-            }
-        }
+        updateCredentialsAndRoles(userId, newPassword, passwordReset, nextRoles);
         permissionCache.evict(userId);
-        if (passwordReset || (nextStatus == 0 && currentStatus != 0)) {
+        boolean disabledNow = nextStatus == 0 && currentStatus != 0;
+        if (passwordReset || disabledNow) {
             jwtService.revokeAllRefreshTokens(userId);
         }
 
@@ -441,7 +365,8 @@ public class AdminUserService {
     }
 
     /** 删除用户（管理员）：自删/管理员/存在业务数据或审计记录时拒绝（建议改为禁用） */
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
+    @OperationLog(module = "user", value = "DELETE_USER")
     public void delete(long userId, LoginPrincipal principal) {
         if (principal.userId() == userId) {
             throw new BusinessException(ErrorCode.PARAM_ERROR, "不能删除当前登录账号");
@@ -497,7 +422,8 @@ public class AdminUserService {
     }
 
     /** 强制删除：二次确认后清理该用户关联记录，再删除账号（整事务） */
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
+    @OperationLog(module = "user", value = "FORCE_DELETE_USER")
     public void forceDelete(long userId, LoginPrincipal principal) {
         if (principal.userId() == userId) {
             throw new BusinessException(ErrorCode.PARAM_ERROR, "不能删除当前登录账号");
@@ -540,7 +466,7 @@ public class AdminUserService {
     }
 
     private void ensurePasswordStrong(String password) {
-        if (password == null || !password.matches("^(?=.*[A-Za-z])(?=.*\\d).{8,32}$")) {
+        if (password == null || !password.matches(PASSWORD_REGEX)) {
             throw new BusinessException(ErrorCode.PASSWORD_WEAK);
         }
     }
@@ -550,7 +476,7 @@ public class AdminUserService {
             return null;
         }
         String value = email.trim();
-        if (!value.matches("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$")) {
+        if (!value.matches(EMAIL_REGEX)) {
             throw new BusinessException(ErrorCode.PARAM_ERROR, "邮箱格式不正确");
         }
         return value;
@@ -561,7 +487,7 @@ public class AdminUserService {
             return null;
         }
         String value = phone.trim();
-        if (!value.matches("^1[3-9]\\d{9}$")) {
+        if (!value.matches(PHONE_REGEX)) {
             throw new BusinessException(ErrorCode.PARAM_ERROR, "手机号格式不正确");
         }
         return value;
@@ -576,10 +502,20 @@ public class AdminUserService {
     private List<String> normalizeRoleCodes(List<String> roleCodes) {
         List<String> codes = roleCodes.stream().filter(StringUtils::hasText)
                 .map(String::trim).distinct().toList();
-        if (codes.isEmpty()) {
-            throw new BusinessException(ErrorCode.PARAM_ERROR, "至少选择一个角色");
+        if (!codes.contains(RoleCodes.STUDENT) && !codes.contains(RoleCodes.TEACHER)
+                && !codes.contains(RoleCodes.ADMIN)) {
+            throw new BusinessException(ErrorCode.PARAM_ERROR, "请保留学生或教师基础角色");
         }
         return codes;
+    }
+
+    /** 防止角色在校验后被移除，导致 INSERT SELECT 静默写入零行。 */
+    private void insertRoles(long userId, List<String> codes) {
+        for (String code : codes) {
+            if (rbacMapper.insertUserRole(userId, code) != 1) {
+                throw new BusinessException(ErrorCode.PARAM_ERROR, "角色已变更，请刷新后重试");
+            }
+        }
     }
 
     private void validateRolesExist(List<String> codes) {
@@ -611,10 +547,10 @@ public class AdminUserService {
     }
 
     private String maskPhone(String phone) {
-        if (!StringUtils.hasText(phone) || phone.length() < 7) {
+        if (!StringUtils.hasText(phone) || phone.length() < PHONE_PREFIX + PHONE_SUFFIX) {
             return "";
         }
-        return phone.substring(0, 3) + "****" + phone.substring(phone.length() - 4);
+        return phone.substring(0, PHONE_PREFIX) + "****" + phone.substring(phone.length() - PHONE_SUFFIX);
     }
 
     private User requireUser(long userId) {
@@ -668,5 +604,60 @@ public class AdminUserService {
         Page<AdminUserVO> empty = new Page<>(page, size, 0);
         empty.setRecords(new ArrayList<>());
         return empty;
+    }
+
+    private String checkedUsername(User user, UpdateUserRequest request) {
+        String username = StringUtils.hasText(request.getUsername())
+                ? request.getUsername().trim() : user.getUsername();
+        if (!username.equals(user.getUsername())) {
+            if (!username.matches(USERNAME_REGEX)) {
+                throw new BusinessException(ErrorCode.PARAM_ERROR,
+                        "学号/工号需为4-20位字母、数字或下划线");
+            }
+            User existing = userMapper.selectByUsername(username);
+            if (existing != null && !existing.getId().equals(user.getId())) {
+                throw new BusinessException(ErrorCode.USERNAME_REGISTERED);
+            }
+        }
+        return username;
+    }
+
+    private List<String> checkedRoles(UpdateUserRequest request) {
+        List<String> nextRoles = request.getRoleCodes() == null
+                ? null : normalizeRoleCodes(request.getRoleCodes());
+        if (nextRoles != null) {
+            if (nextRoles.contains(RoleCodes.ADMIN)) {
+                throw new BusinessException(ErrorCode.PARAM_ERROR, "不能分配管理员角色");
+            }
+            validateRolesExist(nextRoles);
+        }
+        return nextRoles;
+    }
+
+    private void updateCredentialsAndRoles(long userId, String newPassword, boolean passwordReset,
+                                           List<String> nextRoles) {
+        if (passwordReset) {
+            userMapper.update(null, new UpdateWrapper<User>()
+                    .eq("id", userId)
+                    .set("password", passwordEncoder.encode(newPassword))
+                    .set("first_login", 1)
+                    .set("update_time", LocalDateTime.now()));
+        }
+        if (nextRoles != null) {
+            userRoleMapper.delete(new LambdaQueryWrapper<SysUserRole>()
+                    .eq(SysUserRole::getUserId, userId));
+            insertRoles(userId, nextRoles);
+        }
+    }
+
+    private User requireEditableUser(long userId, LoginPrincipal principal) {
+        User user = requireUser(userId);
+        if (hasRole(userId, RoleCodes.ADMIN)) {
+            throw new BusinessException(ErrorCode.PARAM_ERROR, "管理员账号资料请在个人中心维护");
+        }
+        if (principal.userId() == userId) {
+            throw new BusinessException(ErrorCode.PARAM_ERROR, "不能修改当前登录账号的资料");
+        }
+        return user;
     }
 }

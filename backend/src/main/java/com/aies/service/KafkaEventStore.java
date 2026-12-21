@@ -45,6 +45,16 @@ public class KafkaEventStore {
 
     private final StringRedisTemplate redis;
     private final ObjectMapper objectMapper;
+    private final EventJournal journal;
+    private static final org.springframework.data.redis.core.script.DefaultRedisScript<Long> SAVE =
+            new org.springframework.data.redis.core.script.DefaultRedisScript<>("""
+                    if redis.call('exists',KEYS[1]) == 1 then return 0 end
+                    redis.call('lpush',KEYS[2],ARGV[1])
+                    redis.call('ltrim',KEYS[2],0,tonumber(ARGV[3])-1)
+                    redis.call('incr',KEYS[3])
+                    redis.call('set',KEYS[1],ARGV[1],'EX',ARGV[2])
+                    return 1
+                    """, Long.class);
 
     /** 发布成功计数（生产者回调中调用） */
     public void recordPublished() {
@@ -54,6 +64,10 @@ public class KafkaEventStore {
     /** 消费成功：明细落 Redis + 最近列表 + 计数 */
     public void recordConsumed(SubmissionEvent event, int partition, long offset) {
         try {
+            if (journal.consumed(event.eventId())) {
+                recordDuplicate();
+                return;
+            }
             Map<String, Object> detail = new LinkedHashMap<>();
             detail.put("eventId", event.eventId());
             detail.put("submissionId", event.submissionId());
@@ -66,13 +80,19 @@ public class KafkaEventStore {
             detail.put("offset", offset);
             detail.put("result", "CONSUMED");
             String json = objectMapper.writeValueAsString(detail);
-            redis.opsForValue().set(EVENT_KEY_PREFIX + event.eventId(), json, EVENT_TTL);
-            redis.opsForList().leftPush(RECENT_KEY, json);
-            redis.opsForList().trim(RECENT_KEY, 0, RECENT_LIMIT - 1);
+            Long added = redis.execute(SAVE, List.of(EVENT_KEY_PREFIX + event.eventId(), RECENT_KEY,
+                    STAT_PREFIX + "consumed"), json, String.valueOf(EVENT_TTL.toSeconds()),
+                    String.valueOf(RECENT_LIMIT));
+            if (added == null) {
+                throw new IllegalStateException("未收到消费账本确认");
+            }
+            journal.finish(event.eventId());
+            if (added == 0) {
+                recordDuplicate();
+            }
         } catch (Exception e) {
-            log.warn("Kafka事件明细写Redis失败（不影响消费ack）: {}", e.getMessage());
+            throw new IllegalStateException("事件记账失败，暂不提交消费位点", e);
         }
-        increment("consumed");
     }
 
     /** 重复消息（Redis 单飞锁未拿到）计数 */

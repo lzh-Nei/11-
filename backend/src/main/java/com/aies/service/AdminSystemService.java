@@ -40,6 +40,7 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class AdminSystemService {
+    private static final String TRACE_PREFIX = "trace:";
 
     private final AuthProperties authProperties;
     private final UserMapper userMapper;
@@ -86,6 +87,7 @@ public class AdminSystemService {
     }
 
     /** 更新白名单系统参数并清空报表缓存（变更即时生效） */
+    @OperationLog("UPDATE_SYSTEM_CONFIG")
     public void updateConfig(Map<String, String> values, LoginPrincipal principal) {
         sysConfigService.apply(values);
         reportQueryService.evictAll();
@@ -109,9 +111,14 @@ public class AdminSystemService {
         }
         if (StringUtils.hasText(filter.keyword())) {
             String keyword = filter.keyword().trim();
-            wrapper.and(w -> w.like(AuditLog::getAction, keyword)
-                    .or().like(AuditLog::getTarget, keyword)
-                    .or().like(AuditLog::getDetail, keyword));
+            if (keyword.startsWith(TRACE_PREFIX)) {
+                wrapper.apply("JSON_UNQUOTE(JSON_EXTRACT(detail, '$.traceId')) = {0}",
+                        keyword.substring(TRACE_PREFIX.length()));
+            } else {
+                wrapper.and(w -> w.like(AuditLog::getAction, keyword)
+                        .or().like(AuditLog::getTarget, keyword)
+                        .or().like(AuditLog::getDetail, keyword));
+            }
         }
         if (StringUtils.hasText(filter.operator())) {
             List<Long> operatorIds = operatorIds(filter.operator().trim());
@@ -140,7 +147,8 @@ public class AdminSystemService {
         Map<Long, User> operators = operators(result.getRecords());
         List<AuditLogVO> records = result.getRecords().stream()
                 .map(log -> new AuditLogVO(log.getId(), log.getOperatorId(),
-                        operatorName(operators.get(log.getOperatorId())),
+                        TeachingAudit.isAutomatic(log.getAction()) ? "系统 · AI评价"
+                                : operatorName(operators.get(log.getOperatorId())),
                         log.getModule(), log.getAction(), log.getTarget(),
                         log.getDetail(), log.getIp(), log.getCreateTime()))
                 .toList();

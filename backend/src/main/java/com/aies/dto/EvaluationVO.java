@@ -1,5 +1,6 @@
 package com.aies.dto;
 
+import com.aies.entity.EvaluationResult;
 import lombok.Data;
 
 import java.math.BigDecimal;
@@ -53,4 +54,20 @@ public class EvaluationVO {
 
     /** 留痕对象key（仅教师/管理员视角） */
     private String traceId;
+
+    /** 共同字段映射；任务、审核人、申诉及 traceId 由调用处按访问范围补齐。 */
+    public static EvaluationVO from(EvaluationResult result, Map<String, BigDecimal> scores) {
+        EvaluationVO vo = new EvaluationVO();
+        vo.setId(result.getId());
+        vo.setSubmissionId(result.getSubmissionId());
+        vo.setStatus(result.getStatus());
+        vo.setCurrentVersionNo(result.getCurrentVersionNo());
+        vo.setTotalScore(result.getTotalScore());
+        vo.setMetricScores(scores);
+        vo.setAiComment(result.getAiComment());
+        vo.setAiModel(result.getAiModel());
+        vo.setErrorCode(result.getErrorCode());
+        vo.setUpdateTime(result.getUpdateTime());
+        return vo;
+    }
 }

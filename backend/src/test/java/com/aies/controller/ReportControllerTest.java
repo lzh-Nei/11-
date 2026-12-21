@@ -8,6 +8,8 @@ import com.aies.service.ReportQueryService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -70,5 +72,30 @@ class ReportControllerTest {
     void refreshDeletesTeacherScope() throws Exception {
         mockMvc.perform(post("/api/reports/refresh")).andExpect(status().isOk());
         verify(reportQueryService).refreshTeacher(2L);
+    }
+
+    @Test
+    void defaultsToCsvAndRejectsUnknownFormats() throws Exception {
+        when(reportQueryService.overviewForTeacher(2L)).thenReturn(ReportOverviewDTO.empty());
+        var csv = mockMvc.perform(get("/api/reports/export")).andExpect(status().isOk())
+                .andReturn().getResponse();
+        org.assertj.core.api.Assertions.assertThat(csv.getContentAsString()).startsWith("\uFEFF任务统计");
+        mockMvc.perform(get("/api/reports/export").param("format", "html"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"csv", "xlsx", "pdf"})
+    void studentExportUsesOnlyCurrentUser(String format) throws Exception {
+        LoginPrincipal principal = new LoginPrincipal(5L, "jti", "raw", "STUDENT", Long.MAX_VALUE);
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(principal, null, List.of()));
+        when(reportQueryService.overviewForMe(5L)).thenReturn(ReportOverviewDTO.empty());
+        var response = mockMvc.perform(get("/api/reports/export")
+                        .param("studentId", "99").param("format", format))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        org.assertj.core.api.Assertions.assertThat(response.getHeader("Content-Disposition")).endsWith("." + format);
+        verify(reportQueryService).overviewForMe(5L);
+        Mockito.verifyNoMoreInteractions(reportQueryService);
     }
 }

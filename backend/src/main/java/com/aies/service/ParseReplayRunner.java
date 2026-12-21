@@ -7,7 +7,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.stereotype.Component;
 
 import java.io.ByteArrayInputStream;
@@ -35,7 +34,6 @@ public class ParseReplayRunner implements CommandLineRunner {
     private final GoldenDatasetMapper goldenDatasetMapper;
     private final FileStorage fileStorage;
     private final ParseService parseService;
-    private final ConfigurableApplicationContext applicationContext;
 
     @Override
     public void run(String... args) {

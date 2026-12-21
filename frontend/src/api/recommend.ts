@@ -28,7 +28,19 @@ export interface RecommendParams {
   limit?: number
 }
 
+export interface MyFeatures {
+  activity: number
+  views: number
+  searches: number
+  impressions: number
+  clicks: number
+  ctr: number
+}
+
 export const recommendApi = {
+  async myFeatures(): Promise<MyFeatures> {
+    return (await request.get('/recommend/features/me')) as unknown as MyFeatures
+  },
   /** 规则推荐：items 为空表示无推荐，前端整块隐藏 */
   async get(params: RecommendParams): Promise<RecommendResult> {
     return (await request.get('/recommend', { params })) as unknown as RecommendResult

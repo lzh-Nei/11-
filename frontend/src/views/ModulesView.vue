@@ -53,7 +53,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch, type Component } from 'vue'
+import { computed, defineAsyncComponent, defineComponent, h, ref, watch, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { roleLabel } from '@/constants/admin'
@@ -62,57 +62,63 @@ import PageHeader from '@/components/ui/PageHeader.vue'
 import ScrollArea from '@/components/ui/ScrollArea.vue'
 import NavIcon from '@/components/ui/NavIcon.vue'
 import UserBadge from '@/components/layout/UserBadge.vue'
-import PermissionCatalog from '@/components/business/PermissionCatalog.vue'
-import AnalysisOverviewPanel from '@/components/analysis/AnalysisOverviewPanel.vue'
-import ScoreDistributionPanel from '@/components/analysis/ScoreDistributionPanel.vue'
-import MetricProfilePanel from '@/components/analysis/MetricProfilePanel.vue'
-import ScoreConsistencyPanel from '@/components/analysis/ScoreConsistencyPanel.vue'
-import StudentTaskProgressPanel from '@/components/analysis/StudentTaskProgressPanel.vue'
-import StudentSubmissionPanel from '@/components/analysis/StudentSubmissionPanel.vue'
-import StudentScoreTrendPanel from '@/components/analysis/StudentScoreTrendPanel.vue'
-import TeacherTaskCompletionPanel from '@/components/analysis/TeacherTaskCompletionPanel.vue'
-import TeacherReviewWorkloadPanel from '@/components/analysis/TeacherReviewWorkloadPanel.vue'
-import TeacherStudentRankingPanel from '@/components/analysis/TeacherStudentRankingPanel.vue'
-import TodoTasksPanel from '@/components/student/TodoTasksPanel.vue'
-import RubricPanel from '@/components/student/RubricPanel.vue'
-import MyEvaluationsPanel from '@/components/student/MyEvaluationsPanel.vue'
-import AppealProgressPanel from '@/components/student/AppealProgressPanel.vue'
-import SubmissionVersionsPanel from '@/components/student/SubmissionVersionsPanel.vue'
-import TeacherTodoPanel from '@/components/teaching/TeacherTodoPanel.vue'
-import AssignedAppealsPanel from '@/components/teaching/AssignedAppealsPanel.vue'
-import TaskDeadlinePanel from '@/components/teaching/TaskDeadlinePanel.vue'
-import RubricQualityPanel from '@/components/teaching/RubricQualityPanel.vue'
-import EvaluationSearchPanel from '@/components/teaching/EvaluationSearchPanel.vue'
-import StudentTasks from '@/views/StudentTasks.vue'
-import StudentSubmissions from '@/views/StudentSubmissions.vue'
-import TaskListPanel from '@/components/tasks/TaskListPanel.vue'
-import TaskDraftsPanel from '@/components/tasks/TaskDraftsPanel.vue'
-import TeacherWorkflowPanel from '@/components/business/TeacherWorkflowPanel.vue'
-import AdminEvaluationsView from '@/components/admin/AdminEvaluationsView.vue'
-import UsersPanel from '@/components/admin/UsersPanel.vue'
-import RolesPanel from '@/components/admin/RolesPanel.vue'
-import ClassesPanel from '@/components/admin/ClassesPanel.vue'
-import LogCenterPanel from '@/components/admin/LogCenterPanel.vue'
-import LlmConfigPanel from '@/components/admin/LlmConfigPanel.vue'
-import PromptPanel from '@/components/admin/PromptPanel.vue'
-import GoldenPanel from '@/components/admin/GoldenPanel.vue'
-import ConfigPanel from '@/components/admin/ConfigPanel.vue'
-import MqMonitorPanel from '@/components/admin/MqMonitorPanel.vue'
+
+import AppSkeleton from '@/components/ui/AppSkeleton.vue'
+import ErrorState from '@/components/ui/ErrorState.vue'
+
+const PanelError = defineComponent({
+  setup: () => () => h(ErrorState, {
+    message: '功能模块加载失败，请刷新页面重试',
+    onRetry: () => window.location.reload()
+  })
+})
+
+function lazyPanel(loader: () => Promise<{ default: Component }>) {
+  return defineAsyncComponent({ loader, loadingComponent: AppSkeleton, errorComponent: PanelError })
+}
+
+const PermissionCatalog = lazyPanel(() => import('@/components/business/PermissionCatalog.vue'))
+const AnalysisOverviewPanel = lazyPanel(() => import('@/components/analysis/AnalysisOverviewPanel.vue'))
+const ScoreDistributionPanel = lazyPanel(() => import('@/components/analysis/ScoreDistributionPanel.vue'))
+const MetricProfilePanel = lazyPanel(() => import('@/components/analysis/MetricProfilePanel.vue'))
+const ScoreConsistencyPanel = lazyPanel(() => import('@/components/analysis/ScoreConsistencyPanel.vue'))
+const TeacherTaskCompletionPanel = lazyPanel(() => import('@/components/analysis/TeacherTaskCompletionPanel.vue'))
+const TeacherReviewWorkloadPanel = lazyPanel(() => import('@/components/analysis/TeacherReviewWorkloadPanel.vue'))
+const TeacherStudentRankingPanel = lazyPanel(() => import('@/components/analysis/TeacherStudentRankingPanel.vue'))
+const TeacherTodoPanel = lazyPanel(() => import('@/components/teaching/TeacherTodoPanel.vue'))
+const AssignedAppealsPanel = lazyPanel(() => import('@/components/teaching/AssignedAppealsPanel.vue'))
+const SubmissionReturnPanel = lazyPanel(() => import('@/components/teaching/SubmissionReturnPanel.vue'))
+const TaskDeadlinePanel = lazyPanel(() => import('@/components/teaching/TaskDeadlinePanel.vue'))
+const RubricQualityPanel = lazyPanel(() => import('@/components/teaching/RubricQualityPanel.vue'))
+const EvaluationSearchPanel = lazyPanel(() => import('@/components/teaching/EvaluationSearchPanel.vue'))
+const StudentTasks = lazyPanel(() => import('@/views/StudentTasks.vue'))
+const StudentSubmissions = lazyPanel(() => import('@/views/StudentSubmissions.vue'))
+const TaskListPanel = lazyPanel(() => import('@/components/tasks/TaskListPanel.vue'))
+const TaskDraftsPanel = lazyPanel(() => import('@/components/tasks/TaskDraftsPanel.vue'))
+const TeacherWorkflowPanel = lazyPanel(() => import('@/components/business/TeacherWorkflowPanel.vue'))
+const AdminEvaluationsView = lazyPanel(() => import('@/components/admin/AdminEvaluationsView.vue'))
+const UsersPanel = lazyPanel(() => import('@/components/admin/UsersPanel.vue'))
+const RolesPanel = lazyPanel(() => import('@/components/admin/RolesPanel.vue'))
+const ClassesPanel = lazyPanel(() => import('@/components/admin/ClassesPanel.vue'))
+const LogCenterPanel = lazyPanel(() => import('@/components/admin/LogCenterPanel.vue'))
+const LlmConfigPanel = lazyPanel(() => import('@/components/admin/LlmConfigPanel.vue'))
+const PromptPanel = lazyPanel(() => import('@/components/admin/PromptPanel.vue'))
+const GoldenPanel = lazyPanel(() => import('@/components/admin/GoldenPanel.vue'))
+const ConfigPanel = lazyPanel(() => import('@/components/admin/ConfigPanel.vue'))
+const MqMonitorPanel = lazyPanel(() => import('@/components/admin/MqMonitorPanel.vue'))
 
 interface ModuleChild {
   key: string
   label: string
   icon: string
-  component?: Component
+  component: Component
   props?: Record<string, unknown>
 }
 interface ModuleGroup {
   key: string
   label: string
   icon: string
-  children?: ModuleChild[]
-  component?: Component
-  props?: Record<string, unknown>
+  children: ModuleChild[]
 }
 
 const auth = useAuthStore()
@@ -133,89 +139,7 @@ const studentGroups: ModuleGroup[] = [
     icon: 'tasks',
     children: [
       { key: 'tasks', label: '任务中心', icon: 'tasks', component: StudentTasks, props: { embedded: true } },
-      {
-        key: 'todo-tasks',
-        label: '待办任务',
-        icon: 'tasks',
-        component: TodoTasksPanel
-      },
-      {
-        key: 'rubric',
-        label: '评分标准速查',
-        icon: 'evaluation',
-        component: RubricPanel
-      },
-      {
-        key: 'submissions',
-        label: '提交档案',
-        icon: 'archive',
-        component: StudentSubmissions,
-        props: { embedded: true }
-      },
-      {
-        key: 'submission-versions',
-        label: '提交版本记录',
-        icon: 'archive',
-        component: SubmissionVersionsPanel
-      },
-      {
-        key: 'my-evaluations',
-        label: '我的评价结果',
-        icon: 'review',
-        component: MyEvaluationsPanel
-      },
-      {
-        key: 'appeal-progress',
-        label: '申诉进度',
-        icon: 'chat',
-        component: AppealProgressPanel
-      }
-    ]
-  },
-  {
-    key: 'analysis',
-    label: '学习分析',
-    icon: 'chart',
-    children: [
-      {
-        key: 'score-overview',
-        label: '学习成绩看板',
-        icon: 'dashboard',
-        component: AnalysisOverviewPanel,
-        props: { role: 'STUDENT' }
-      },
-      {
-        key: 'task-progress',
-        label: '任务完成情况',
-        icon: 'tasks',
-        component: StudentTaskProgressPanel
-      },
-      {
-        key: 'score-distribution',
-        label: '成绩区间分布',
-        icon: 'chart',
-        component: ScoreDistributionPanel,
-        props: { role: 'STUDENT' }
-      },
-      {
-        key: 'metric-profile',
-        label: '能力指标画像',
-        icon: 'evaluation',
-        component: MetricProfilePanel,
-        props: { role: 'STUDENT' }
-      },
-      {
-        key: 'submission-records',
-        label: '提交与评价记录',
-        icon: 'archive',
-        component: StudentSubmissionPanel
-      },
-      {
-        key: 'score-trend',
-        label: '成绩变化趋势',
-        icon: 'chart',
-        component: StudentScoreTrendPanel
-      }
+      { key: 'submissions', label: '提交档案', icon: 'archive', component: StudentSubmissions, props: { embedded: true } }
     ]
   },
   { key: 'access', label: '账号与权限', icon: 'lock', children: [permCatalog] }
@@ -248,6 +172,7 @@ const teacherGroups: ModuleGroup[] = [
         component: TeacherWorkflowPanel,
         props: { embedded: true }
       },
+      { key: 'returns', label: '打回申请', icon: 'review', component: SubmissionReturnPanel },
       {
         key: 'appeal-assigned',
         label: '被指派申诉',
@@ -408,12 +333,12 @@ function filterAdminGroups(list: ModuleGroup[]): ModuleGroup[] {
   return list
     .map((g) => ({
       ...g,
-      children: (g.children ?? []).filter((c) => {
+      children: g.children.filter((c) => {
         const required = ADMIN_CHILD_PERMISSIONS[c.key]
         return !required || perms.has(required)
       })
     }))
-    .filter((g) => (g.children?.length ?? 0) > 0 || g.component)
+    .filter(g => g.children.length > 0)
 }
 
 const groups = computed<ModuleGroup[]>(() => {
@@ -427,26 +352,35 @@ const roleTitle = computed(() => roleLabel(auth.role))
 
 const activeGroupKey = ref('')
 const activeChildKey = ref('')
-
 function resolveGroup(key: string): ModuleGroup | undefined {
   const list = groups.value
   return list.find((g) => g.key === key) ?? list[0]
 }
 
 function resolveChild(group: ModuleGroup, key: string): ModuleChild | null {
-  if (!group.children?.length) return null
   return group.children.find((c) => c.key === key) ?? group.children[0]
 }
 
 /* 支持权限清单/外部链接带 query 直达：/modules?group=study&child=tasks */
 function syncFromQuery() {
-  const group = resolveGroup(String(route.query.group ?? ''))
+  const requestedGroup = String(route.query.group ?? '')
+  const group = resolveGroup(requestedGroup)
   if (!group) {
     activeGroupKey.value = ''
     activeChildKey.value = ''
     return
   }
-  const child = resolveChild(group, String(route.query.child ?? ''))
+  let key = String(route.query.child ?? '')
+  // /review 共用入口在管理员端对应只读的评价与复核面板。
+  if (auth.role === 'ADMIN' && group.key === 'teaching' && key === 'review') {
+    key = 'evaluations'
+  }
+  if (auth.role === 'STUDENT' && (requestedGroup === 'analysis' ||
+      ['submission-versions', 'my-evaluations', 'appeal-progress'].includes(key))) {
+    key = 'submissions'
+  }
+  if (group.key === 'analysis' && key === 'report') key = 'teaching-outcomes'
+  const child = resolveChild(group, key)
   activeGroupKey.value = group.key
   activeChildKey.value = child?.key ?? ''
 }
@@ -465,8 +399,8 @@ const selectedChild = computed(
   () => selectedGroup.value?.children?.find((c) => c.key === activeChildKey.value) ?? null
 )
 const hasChildren = computed(() => (selectedGroup.value?.children?.length ?? 0) > 0)
-const pageComponent = computed(() => selectedChild.value?.component ?? selectedGroup.value?.component ?? null)
-const pageProps = computed(() => selectedChild.value?.props ?? selectedGroup.value?.props ?? null)
+const pageComponent = computed(() => selectedChild.value?.component ?? null)
+const pageProps = computed(() => selectedChild.value?.props ?? null)
 
 function writeQuery(groupKey: string, childKey: string) {
   // 保留其他查询参数（如来源标记），仅覆盖 group/child

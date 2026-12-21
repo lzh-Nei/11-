@@ -29,7 +29,7 @@
       :closable="false"
       show-icon
       class="source-tip"
-      title="这里列出的是上传到文件存储中的文件。作业原件请到「提交档案 → 详情」下载。"
+      title="这里汇总学生作业原件和通过文件中心上传的文件。"
     />
 
     <div class="toolbar">
@@ -93,6 +93,7 @@
                 size="small"
                 type="danger"
                 plain
+                v-if="!f.submissionId"
                 :loading="deletingId === f.id"
                 @click="removeFile(f)"
               >
@@ -115,6 +116,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import { fileApi, type FileMeta } from '@/api/file'
+import { downloadSubmissionFile } from '@/utils/submissionDownload'
 import { downloadApi } from '@/api/download'
 import { formatBytes, formatDateTime, formatRelative } from '@/utils/format'
 import { saveBlob } from '@/utils/file'
@@ -172,8 +174,9 @@ async function load() {
 async function download(f: FileMeta) {
   downloadingId.value = f.id
   try {
-    const blob = await downloadApi.direct(f.id)
-    saveBlob(blob, f.name || `${f.id}.bin`)
+    const fileName = f.name || `${f.id}.bin`
+    if (f.submissionId) await downloadSubmissionFile(f.submissionId, fileName)
+    else saveBlob(await downloadApi.direct(f.id), fileName)
     toast.success(`已下载：${f.name}`)
   } catch (e) {
     toast.error((e as { message?: string })?.message || '下载失败', '请稍后重试')

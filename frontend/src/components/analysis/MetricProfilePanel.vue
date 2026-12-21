@@ -32,15 +32,7 @@
           <DimensionRadar :scores="radarScores" :size="300" />
         </ChartPanel>
         <ChartPanel title="指标均分排序" hint="由高到低">
-          <div class="bar-list">
-            <div v-for="item in metricRows" :key="item.metricName" class="bar-row">
-              <span class="bar-label" :title="item.metricName">{{ item.metricName }}</span>
-              <div class="bar-track">
-                <i :style="{ width: barWidth(Number(item.avgScore) || 0, 100) }"></i>
-              </div>
-              <b class="bar-count">{{ format(item.avgScore) }}</b>
-            </div>
-          </div>
+          <MetricRanking :rows="metricRows" />
         </ChartPanel>
       </div>
     </template>
@@ -50,7 +42,7 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
 import { useReportOverview } from '@/composables/useReportOverview'
-import { barWidth } from '@/utils/reportStats'
+import MetricRanking from './MetricRanking.vue'
 import AppSkeleton from '@/components/ui/AppSkeleton.vue'
 import ErrorState from '@/components/ui/ErrorState.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
@@ -99,24 +91,5 @@ onMounted(load)
     grid-template-columns: 1fr;
   }
 }
-.bar-row {
-  display: grid;
-  grid-template-columns: 110px 1fr 44px;
-  align-items: center;
-  gap: 10px;
-}
-.bar-label {
-  font-size: 12.5px;
-  color: var(--aies-ink3);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.bar-track i {
-  display: block;
-  height: 100%;
-  border-radius: 999px;
-  background: var(--aies-brand);
-  transition: width var(--aies-t);
-}
+.chart-grid > * { min-width: 0; }
 </style>

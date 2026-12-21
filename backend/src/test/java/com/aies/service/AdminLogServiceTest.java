@@ -60,7 +60,7 @@ class AdminLogServiceTest {
     void runtimeLogsMapsCollectorSnapshot() {
         LocalDateTime now = LocalDateTime.now();
         RuntimeLogCollector.LogEntry entry = new RuntimeLogCollector.LogEntry(7L, now, "ERROR",
-                "com.aies.test.Logger", "main", "采集测试", "stack");
+                "com.aies.test.Logger", "main", "采集测试", "stack", "req-7");
         when(collector.query(1, 20, "ERROR", "采集", "aies"))
                 .thenReturn(new RuntimeLogCollector.LogPage(List.of(entry), 1));
         when(collector.stats()).thenReturn(new RuntimeLogCollector.LogStats(2000, 1, 9, 2, 3,

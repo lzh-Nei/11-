@@ -9,7 +9,8 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 
 @SpringBootApplication
-@EnableConfigurationProperties({FileStoreProperties.class, FileStorageProperties.class, AiProperties.class, com.aies.search.SearchProperties.class})
+@EnableConfigurationProperties({FileStoreProperties.class, FileStorageProperties.class,
+        AiProperties.class, com.aies.search.SearchProperties.class})
 @MapperScan("com.aies.mapper")
 public class AiesApplication {
     public static void main(String[] args) {

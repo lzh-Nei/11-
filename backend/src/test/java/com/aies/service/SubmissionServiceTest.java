@@ -79,6 +79,7 @@ class SubmissionServiceTest {
     void setUp() {
         submissionMapper = mock(SubmissionMapper.class);
         taskMapper = mock(TaskMapper.class);
+        when(taskMapper.availableReturn(anyLong(), anyLong())).thenReturn(null);
         taskService = mock(TaskService.class);
         fileStorage = mock(FileStorage.class);
         virusScanHook = mock(VirusScanHook.class);
@@ -267,6 +268,30 @@ class SubmissionServiceTest {
         verify(commandPublisher).sendParse(message.capture());
         assertThat(message.getValue().submissionId()).isEqualTo(100L);
         verify(eventPublisher).publishEvent(any(RecommendCacheEvictEvent.class));
+    }
+
+    @Test
+    void secondActiveSubmissionRequiresTeacherReturn() {
+        stubVisibleTask();
+        when(taskMapper.activeSubmissionCount(1L, 3L)).thenReturn(1L);
+        assertThatThrownBy(() -> submissionService.submit(1L, docxFile(), student))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getMessage()).contains("打回"));
+        verify(fileStorage, never()).store(anyString(), any(InputStream.class), anyLong());
+    }
+
+    @Test
+    void teacherApprovedReturnAllowsOneSubmissionAfterDeadline() {
+        stubVisibleTask();
+        Task closed = publishedTask();
+        closed.setStatus("CLOSED");
+        closed.setDeadline(LocalDateTime.now().minusDays(1));
+        when(taskService.requireVisible(1L, student)).thenReturn(closed);
+        when(taskMapper.availableReturn(1L, 3L)).thenReturn(99L);
+        when(taskMapper.consumeReturn(99L)).thenReturn(1);
+        when(submissionMapper.selectMaxVersion(1L, 3L)).thenReturn(0);
+        assertThat(submissionService.submit(1L, docxFile(), student).getVersionNo()).isEqualTo(1);
+        verify(taskMapper).consumeReturn(99L);
     }
 
     /** 例11 并发撞唯一键 → 30000"提交冲突"（DuplicateKey 全局映射的就地纠正） */
@@ -535,5 +560,44 @@ class SubmissionServiceTest {
 
         assertThat(vo.getId()).isEqualTo(5L);
         assertThat(vo.getDownloadUrl()).isEqualTo("https://minio.example/signed");
+    }
+
+    @Test
+    void pngScreenshotPassesUploadChecks() throws Exception {
+        stubVisibleTask();
+        when(virusScanHook.clean(any())).thenReturn(true);
+        var bytes = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(96, 64, 1), "png", bytes);
+        var file = new MockMultipartFile("file", "截图.PNG", "image/png", bytes.toByteArray());
+        submissionService.submit(1L, file, student);
+        verify(submissionMapper).insert(any(Submission.class));
+    }
+
+    @Test
+    void fakeScreenshotRejectedBeforeStorage() {
+        stubVisibleTask();
+        var file = new MockMultipartFile("file", "截图.jpg", "image/jpeg", new byte[]{1, 2, 3});
+        assertThatThrownBy(() -> submissionService.submit(1L, file, student))
+                .isInstanceOf(BusinessException.class).hasMessageContaining("截图格式错误");
+        verify(submissionMapper, never()).insert(any(Submission.class));
+    }
+
+    @Test
+    void jpegHeaderMustMatchDeclaredType() throws Exception {
+        var buffer = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(80, 60, 1), "jpg", buffer);
+        byte[] jpeg = buffer.toByteArray();
+        ScreenshotOcr.validate(new java.io.ByteArrayInputStream(jpeg), "jpeg");
+        assertThatThrownBy(() -> ScreenshotOcr.validate(new java.io.ByteArrayInputStream(jpeg), "png"))
+                .isInstanceOf(java.io.IOException.class);
+    }
+
+    @Test
+    void excessivelyWideImageIsRejectedBeforeRecognition() throws Exception {
+        var buffer = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(10001, 1, 1), "png", buffer);
+        assertThatThrownBy(() -> ScreenshotOcr.validate(
+                new java.io.ByteArrayInputStream(buffer.toByteArray()), "png"))
+                .isInstanceOf(java.io.IOException.class).hasMessageContaining("尺寸超限");
     }
 }

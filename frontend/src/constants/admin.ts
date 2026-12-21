@@ -8,9 +8,6 @@ export const ADMIN_GOLDEN_THRESHOLD = 0.7
 export const ADMIN_PAGE_SIZE = 10
 /** 日志类长列表页大小 */
 export const ADMIN_PAGE_SIZE_LARGE = 20
-/** 需要一次性拉全量的下拉数据（班级等）页大小与最大页数 */
-export const ADMIN_FULL_PAGE_SIZE = 100
-export const ADMIN_FULL_MAX_PAGES = 20
 
 export const ROLE_LABEL: Record<string, string> = {
   STUDENT: '学生',
@@ -31,7 +28,7 @@ export const PERM_MODULE_LABEL: Record<string, string> = {
 }
 
 /** 审计日志实际写入的模块（与后端 AdminAuditService.record 的调用方一一对应） */
-export const AUDIT_MODULES = ['user', 'evaluation', 'system', 'mq']
+export const AUDIT_MODULES = ['user', 'task', 'submission', 'evaluation', 'system', 'mq']
 
 export function roleLabel(code: string | null | undefined): string {
   if (!code) return '—'

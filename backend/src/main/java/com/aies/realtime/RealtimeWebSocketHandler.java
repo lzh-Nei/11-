@@ -16,6 +16,10 @@ import org.springframework.web.socket.handler.TextWebSocketHandler;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import java.util.Map;
+import java.util.UUID;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -23,18 +27,25 @@ import java.util.concurrent.ConcurrentHashMap;
  * 评价状态实时通道（WebSocket）。
  *
  * <p>握手时用 query token 校验 JWT（浏览器 WebSocket 无法方便设置 Authorization 头），
- * 无效/已登出/账号禁用直接 1008 关闭；连接按 userId 注册。客户端每 30 秒发 ping，
- * 服务端回 pong；断线重连由前端指数退避负责。当前单实例会话表，跨实例扩展时可替换为
- * Redis Pub/Sub + 网关路由（对应课件 P17）。</p>
+ * 客户端每 10 秒发送 ping，节点通过 Redis Pub/Sub 转发聊天事件。</p>
  */
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class RealtimeWebSocketHandler extends TextWebSocketHandler {
+    private static final String PING_TYPE = "ping";
+    private static final String TYPE_FIELD = "type";
 
     private final JwtService jwtService;
     private final UserMapper userMapper;
     private final ObjectMapper objectMapper;
+    private final StringRedisTemplate redis;
+    public static final String CHANNEL = "aies:chat:relay:v1";
+    private static final long IDLE_MS = 35000L;
+    private final String node = UUID.randomUUID().toString();
+
+    private record Relay(String source, long user, String type, Object data) {
+    }
 
     private final Map<Long, Set<WebSocketSession>> sessionsByUser = new ConcurrentHashMap<>();
 
@@ -52,12 +63,18 @@ public class RealtimeWebSocketHandler extends TextWebSocketHandler {
                 throw new IllegalArgumentException("account disabled");
             }
             session.getAttributes().put("userId", principal.userId());
-            sessionsByUser.computeIfAbsent(principal.userId(), k -> ConcurrentHashMap.newKeySet())
-                    .add(session);
+            session.getAttributes().put("expiry", principal.expiresAtMillis());
+            session.getAttributes().put("jti", principal.jti());
+            sessionsByUser.compute(principal.userId(), (id, current) -> {
+                Set<WebSocketSession> set = current == null ? ConcurrentHashMap.newKeySet() : current;
+                set.add(session);
+                return set;
+            });
+            touch(session);
             send(session, Map.of("type", "connected", "userId", principal.userId()));
         } catch (Exception e) {
             log.debug("WebSocket 鉴权失败: {}", e.getMessage());
-            session.close(CloseStatus.NOT_ACCEPTABLE.withReason("unauthorized"));
+            session.close(CloseStatus.POLICY_VIOLATION.withReason("unauthorized"));
         }
     }
 
@@ -72,7 +89,13 @@ public class RealtimeWebSocketHandler extends TextWebSocketHandler {
             log.debug("WebSocket 控制帧解析失败，已忽略: {}", e.getMessage());
             return;
         }
-        if ("ping".equals(payload.get("type"))) {
+        if (payload != null && PING_TYPE.equals(payload.get(TYPE_FIELD))) {
+            var attrs = session.getAttributes();
+            if (expired(session) || jwtService.isAccessTokenBlacklisted((String) attrs.get("jti"))) {
+                session.close(CloseStatus.POLICY_VIOLATION.withReason("unauthorized"));
+                return;
+            }
+            touch(session);
             send(session, Map.of("type", "pong", "ts", System.currentTimeMillis()));
         }
     }
@@ -91,11 +114,93 @@ public class RealtimeWebSocketHandler extends TextWebSocketHandler {
     /** 用户是否有在线标签页（聊天会话列表在线状态） */
     public boolean isOnline(long userId) {
         Set<WebSocketSession> sessions = sessionsByUser.get(userId);
-        return sessions != null && !sessions.isEmpty();
+        if (sessions != null && !sessions.isEmpty()) {
+            return true;
+        }
+        try {
+            Long count = redis.opsForZSet().count(presence(userId), System.currentTimeMillis() + 1,
+                    Double.POSITIVE_INFINITY);
+            return count != null && count > 0;
+        } catch (RuntimeException ex) {
+            return false;
+        }
+    }
+
+    private String presence(long user) {
+        return "aies:chat:online:" + user;
+    }
+
+    private void touch(WebSocketSession session) {
+        long now = System.currentTimeMillis();
+        session.getAttributes().put("lastPing", now);
+        String key = presence((Long) session.getAttributes().get("userId"));
+        try {
+            redis.opsForZSet().removeRangeByScore(key, 0, now);
+            redis.opsForZSet().add(key, node + session.getId(), now + IDLE_MS);
+            redis.expire(key, java.time.Duration.ofMinutes(1));
+        } catch (RuntimeException ex) {
+            log.debug("在线状态暂时使用本机记录");
+        }
+    }
+
+    private boolean expired(WebSocketSession session) {
+        return session.getAttributes().get("expiry") instanceof Long end && end <= System.currentTimeMillis();
+    }
+
+    @org.springframework.scheduling.annotation.Scheduled(fixedDelay = 10000L)
+    public void reap() {
+        sessionsByUser.values().forEach(set -> set.forEach(session -> {
+            long last = (long) session.getAttributes().getOrDefault("lastPing", System.currentTimeMillis());
+            if (expired(session) || System.currentTimeMillis() - last > IDLE_MS) {
+                try {
+                    session.close(expired(session) ? CloseStatus.POLICY_VIOLATION : CloseStatus.GOING_AWAY);
+                } catch (java.io.IOException ex) {
+                    log.debug("连接已关闭");
+                } finally {
+                    removeSession(session);
+                }
+            }
+        }));
     }
 
     /** 向用户的所有在线标签页推送事件 */
     public void sendToUser(long userId, String type, Object data) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()
+                && TransactionSynchronizationManager.isActualTransactionActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    dispatch(userId, type, data);
+                }
+            });
+        } else {
+            dispatch(userId, type, data);
+        }
+    }
+
+    private void dispatch(long userId, String type, Object data) {
+        local(userId, type, data);
+        if (type.startsWith("chat.") || "notification.created".equals(type)) {
+            try {
+                redis.convertAndSend(CHANNEL, objectMapper.writeValueAsString(new Relay(node, userId, type, data)));
+            } catch (Exception ex) {
+                log.warn("实时转发失败，聊天记录可从历史补收 userId={}", userId);
+            }
+        }
+    }
+
+    public void receive(byte[] bytes) {
+        try {
+            Relay relay = objectMapper.readValue(bytes, Relay.class);
+            if (!node.equals(relay.source())) {
+                local(relay.user(), relay.type(), relay.data());
+            }
+        } catch (Exception ex) {
+            log.warn("忽略无效实时事件");
+        }
+    }
+
+    private void local(long userId, String type, Object data) {
         Set<WebSocketSession> sessions = sessionsByUser.get(userId);
         if (sessions == null || sessions.isEmpty()) {
             return;
@@ -108,6 +213,9 @@ public class RealtimeWebSocketHandler extends TextWebSocketHandler {
     }
 
     private void send(WebSocketSession session, Object payload) {
+        if (expired(session)) {
+            return;
+        }
         if (!session.isOpen()) {
             removeSession(session);
             return;
@@ -126,12 +234,14 @@ public class RealtimeWebSocketHandler extends TextWebSocketHandler {
     private void removeSession(WebSocketSession session) {
         Object userId = session.getAttributes().get("userId");
         if (userId instanceof Long id) {
-            Set<WebSocketSession> sessions = sessionsByUser.get(id);
-            if (sessions != null) {
-                sessions.remove(session);
-                if (sessions.isEmpty()) {
-                    sessionsByUser.remove(id);
-                }
+            sessionsByUser.computeIfPresent(id, (key, set) -> {
+                set.remove(session);
+                return set.isEmpty() ? null : set;
+            });
+            try {
+                redis.opsForZSet().remove(presence(id), node + session.getId());
+            } catch (RuntimeException ex) {
+                log.debug("在线记录等待自然过期");
             }
         }
     }

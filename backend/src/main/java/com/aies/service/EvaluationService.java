@@ -1,6 +1,6 @@
 package com.aies.service;
 
-import com.aies.config.AiProperties;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.aies.entity.LlmConfig;
 import com.aies.entity.PromptTemplate;
 import com.aies.entity.Submission;
@@ -8,6 +8,7 @@ import com.aies.entity.TaskMetric;
 import com.aies.mapper.LlmConfigMapper;
 import com.aies.mapper.PromptTemplateMapper;
 import com.aies.model.EvaluationOutcome;
+import com.aies.model.ValidationResult;
 import com.aies.service.PromptAssembler.AssembledPrompt;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -40,6 +41,11 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class EvaluationService {
 
+    /** 已出分或已复核的评价只能经显式重评流程更新。 */
+    static boolean alreadyScored(String status) {
+        return STATUS_AI_DONE.equals(status) || STATUS_REVIEWED.equals(status);
+    }
+
     /** 评价状态机字典（V4 §7.1） */
     static final String STATUS_PENDING = "PENDING";
     static final String STATUS_AI_DONE = "AI_DONE";
@@ -58,7 +64,6 @@ public class EvaluationService {
     private final com.aies.mapper.EvaluationResultMapper evaluationResultMapper;
     private final com.aies.mapper.EvaluationHistoryMapper evaluationHistoryMapper;
     private final ObjectMapper objectMapper;
-    private final AiProperties aiProperties;
 
     /**
      * 评价请求准备（非事务：读模板/配置/指标/文本并组装Prompt）。
@@ -88,7 +93,6 @@ public class EvaluationService {
         String lastRaw = null;
         String lastModel = cfg.getModelName();
         String lastReason = null;
-        boolean lastValid = false;
         long totalElapsed = 0;
         for (int attempt = 1; attempt <= maxRetry; attempt++) {
             try {
@@ -96,16 +100,15 @@ public class EvaluationService {
                 lastRaw = raw.rawResponse();
                 lastModel = raw.modelVersion();
                 totalElapsed += raw.elapsedMs();
-                ValidationResultHolder holder = validate(raw, prep);
-                lastValid = holder.valid();
-                lastReason = holder.reason();
-                if (lastValid) {
+                ValidationResult validation = schemaValidator.validate(raw.rawResponse(), prep.weightCaps());
+                lastReason = validation.reason();
+                if (validation.valid()) {
                     log.info("评分成功(attempt {}/{}): submissionId={} total={} retry={} elapsed={}ms",
-                            attempt, maxRetry, prep.submissionId(), holder.result().totalScore(),
+                            attempt, maxRetry, prep.submissionId(), validation.totalScore(),
                             attempt - 1, totalElapsed);
-                    return new EvaluationOutcome(true, holder.result().totalScore(),
-                            objectMapper.writeValueAsString(holder.result().metricScores()),
-                            holder.result().aiComment(), attempt - 1, totalElapsed,
+                    return new EvaluationOutcome(true, validation.totalScore(),
+                            objectMapper.writeValueAsString(validation.metricScores()),
+                            validation.aiComment(), attempt - 1, totalElapsed,
                             lastModel, null, lastRaw);
                 }
                 // R5红线：校验失败必须显式记录，禁止静默通过
@@ -113,7 +116,6 @@ public class EvaluationService {
                         attempt, maxRetry, prep.submissionId(), lastReason);
             } catch (LlmInvocationException e) {
                 // 超时/网络/非200统一入口：计为一次失败重试（规范§三超时语义）
-                lastValid = false;
                 lastReason = "LLM调用失败: " + e.getMessage();
                 log.warn("LLM调用失败(attempt {}/{}): submissionId={} err={}",
                         attempt, maxRetry, prep.submissionId(), e.getMessage());
@@ -129,14 +131,6 @@ public class EvaluationService {
                 prep.submissionId(), maxRetry, lastReason);
         return new EvaluationOutcome(false, null, null, null, maxRetry, totalElapsed,
                 lastModel, lastReason == null ? "未知失败原因" : lastReason, lastRaw);
-    }
-
-    private record ValidationResultHolder(boolean valid, String reason, com.aies.model.ValidationResult result) {
-    }
-
-    private ValidationResultHolder validate(com.aies.model.LlmRawResult raw, PreparedEvaluation prep) {
-        com.aies.model.ValidationResult vr = schemaValidator.validate(raw.rawResponse(), prep.weightCaps());
-        return new ValidationResultHolder(vr.valid(), vr.reason(), vr);
     }
 
     /** 指数退避1s/2s/4s（虚拟线程Thread.sleep合法；protected供单测spy归零） */
@@ -155,7 +149,8 @@ public class EvaluationService {
      * <p>FAILED路径只更新result（history.total_score NOT NULL，失败无版本行）；
      * 成功路径 result→AI_DONE + history插入（uk_eval_version防重号）。</p>
      */
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
+    @OperationLog(value = "AI_RESULT", module = "evaluation", target = "submission")
     public com.aies.entity.EvaluationResult persistEvaluation(long submissionId, String traceId,
                                                               EvaluationOutcome outcome, String source) {
         com.aies.entity.EvaluationResult result = evaluationResultMapper.selectOne(
@@ -169,22 +164,7 @@ public class EvaluationService {
             result.setCurrentVersionNo(1);
         }
         if (!outcome.success()) {
-            result.setStatus(STATUS_FAILED);
-            result.setErrorCode(40003);
-            result.setTotalScore(null);
-            result.setMetricScores(null);
-            result.setAiComment(null);
-            result.setAiModel(outcome.modelVersion());
-            result.setTraceId(traceId);
-            result.setReviewerId(null);
-            result.setReviewTime(null);
-            result.setUpdateTime(LocalDateTime.now());
-            if (isNew) {
-                evaluationResultMapper.insert(result);
-            } else {
-                evaluationResultMapper.updateById(result);
-            }
-            return result;
+            return persistFailure(result, outcome, traceId, isNew);
         }
         int versionNo = result.getCurrentVersionNo() == null ? 1 : result.getCurrentVersionNo();
         result.setStatus(STATUS_AI_DONE);
@@ -205,7 +185,7 @@ public class EvaluationService {
             // updateById 默认忽略 null：失败后重放成功的旧 error_code 必须显式清掉
             // 用字符串列名 UpdateWrapper（lambda 版在无表元数据的单测环境不可用）
             evaluationResultMapper.update(null,
-                    new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<com.aies.entity.EvaluationResult>()
+                    new UpdateWrapper<com.aies.entity.EvaluationResult>()
                             .eq("id", result.getId())
                             .set("error_code", null));
         }
@@ -264,8 +244,35 @@ public class EvaluationService {
 
     /**
      * 评价请求准备产物（LLM调用前的全部输入；traceId贯穿MDC/日志/DB/留痕）。
+     *
+     * @param submissionId 提交记录主键
+     * @param template 提示词模板
+     * @param cfg 模型调用配置
+     * @param promptText 组装后的提示词
+     * @param weightCaps 各项指标的分值上限
+     * @param traceId 本次评价的追踪标识
      */
     public record PreparedEvaluation(long submissionId, PromptTemplate template, LlmConfig cfg,
                                      String promptText, Map<String, BigDecimal> weightCaps, String traceId) {
+    }
+
+    private com.aies.entity.EvaluationResult persistFailure(com.aies.entity.EvaluationResult result,
+                                                            EvaluationOutcome outcome, String traceId, boolean isNew) {
+        result.setStatus(STATUS_FAILED);
+        result.setErrorCode(40003);
+        result.setTotalScore(null);
+        result.setMetricScores(null);
+        result.setAiComment(null);
+        result.setAiModel(outcome.modelVersion());
+        result.setTraceId(traceId);
+        result.setReviewerId(null);
+        result.setReviewTime(null);
+        result.setUpdateTime(LocalDateTime.now());
+        if (isNew) {
+            evaluationResultMapper.insert(result);
+        } else {
+            evaluationResultMapper.updateById(result);
+        }
+        return result;
     }
 }

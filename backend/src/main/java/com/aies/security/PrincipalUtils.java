@@ -33,7 +33,11 @@ public final class PrincipalUtils {
         if (!(RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attrs)) {
             return null;
         }
-        HttpServletRequest request = attrs.getRequest();
+        return clientIp(attrs.getRequest());
+    }
+
+    /** 取请求的客户端 IP，供显式持有 Servlet 请求的入口复用。 */
+    public static String clientIp(HttpServletRequest request) {
         String forwarded = request.getHeader("X-Forwarded-For");
         if (forwarded != null && !forwarded.isBlank()) {
             return forwarded.split(",")[0].trim();

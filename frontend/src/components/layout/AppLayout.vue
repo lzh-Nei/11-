@@ -28,7 +28,6 @@
             <span v-if="item.key === 'messages' && chatStore.totalUnread > 0" class="nav-badge">
               {{ chatStore.totalUnread > 99 ? '99+' : chatStore.totalUnread }}
             </span>
-            <span v-if="item.newWindow" class="nav-ext" aria-hidden="true">↗</span>
           </router-link>
         </div>
       </nav>
@@ -57,7 +56,6 @@ interface ModuleItem {
   label: string
   icon: string
   to: string
-  newWindow?: boolean
   match: (path: string) => boolean
 }
 interface ModuleGroup {
@@ -255,10 +253,6 @@ function isActive(item: ModuleItem): boolean {
   flex: 1;
   white-space: nowrap;
 }
-.nav-ext {
-  font-size: 11px;
-  color: var(--aies-ink3);
-}
 .nav-badge {
   flex: none;
   min-width: 17px;
@@ -295,8 +289,7 @@ function isActive(item: ModuleItem): boolean {
   }
   .brand-text,
   .group-label,
-  .nav-text,
-  .nav-ext {
+  .nav-text {
     display: none;
   }
   .nav {

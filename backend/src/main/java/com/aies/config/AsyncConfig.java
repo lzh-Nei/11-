@@ -12,9 +12,25 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 @EnableAsync
 public class AsyncConfig {
 
+    /** 启动索引重建独占一个线程，任务完成后释放空闲线程。 */
+    @Bean("searchReindexExecutor")
+    public ThreadPoolTaskExecutor searchReindexExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setTaskDecorator(TracePropagation::wrap);
+        executor.setCorePoolSize(1);
+        executor.setMaxPoolSize(1);
+        executor.setQueueCapacity(1);
+        executor.setAllowCoreThreadTimeOut(true);
+        executor.setDaemon(true);
+        executor.setThreadNamePrefix("search-reindex-");
+        return executor;
+    }
+
     @Bean("reportExportExecutor")
+    @org.springframework.context.annotation.Primary
     public ThreadPoolTaskExecutor reportExportExecutor() {
         ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setTaskDecorator(TracePropagation::wrap);
         executor.setCorePoolSize(2);
         executor.setMaxPoolSize(4);
         executor.setQueueCapacity(50);

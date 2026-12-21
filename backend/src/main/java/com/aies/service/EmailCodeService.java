@@ -102,7 +102,7 @@ public class EmailCodeService {
         }
 
         String mockCode = mock && config.isExposeCode() ? code : null;
-        return new EmailCodeSendResponse(username, config.getExpireSeconds(), mockCode);
+        return new EmailCodeSendResponse(username, config.getExpireSeconds(), mockCode, mock);
     }
 
     /**

@@ -26,30 +26,27 @@ export interface BehaviorEventPayload {
   extra?: Record<string, unknown>
 }
 
-/**
- * 批量上报埋点。
- *
- * <p>刻意不用 axios：页面切后台时需要用 fetch keepalive 把队列送出，
- * 且遥测失败必须静默——不弹提示、不重试、不影响任何业务操作。</p>
- */
+/** 网络异常、服务端暂时不可用和写入失败允许重试，明确拒绝的请求不重试。 */
 export async function postBehaviorBatch(
   events: BehaviorEventPayload[],
   keepalive = false
-): Promise<void> {
-  if (!events.length) return
-  const auth = useAuthStore()
-  if (!auth.accessToken) return
+): Promise<boolean> {
+  const token = useAuthStore().accessToken
+  if (!token || !events.length) return true
+  const controller = new AbortController()
+  const deadline = window.setTimeout(() => controller.abort(), 8000)
   try {
-    await fetch('/api/behavior/batch', {
-      method: 'POST',
-      keepalive,
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${auth.accessToken}`
-      },
+    const response = await fetch('/api/behavior/batch', {
+      method: 'POST', keepalive, signal: controller.signal,
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
       body: JSON.stringify({ events })
     })
+    if (!response.ok) return response.status < 500
+    const body = await response.json()
+    return !body.data?.retryable
   } catch {
-    // 遥测失败静默丢弃
+    return false
+  } finally {
+    window.clearTimeout(deadline)
   }
 }

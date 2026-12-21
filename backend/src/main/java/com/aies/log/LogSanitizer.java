@@ -25,6 +25,10 @@ public final class LogSanitizer {
     /** HTTP Authorization 头中的 Bearer 令牌 */
     private static final Pattern BEARER = Pattern.compile("(?i)(Bearer\\s+)[A-Za-z0-9._-]+");
 
+    private static final Pattern QUOTED = Pattern.compile(
+            "(?i)(\"(?:password|passwd|pwd|accessToken|refreshToken|token|secret|api[_-]?key|authorization)\""
+                    + "\\s*:\\s*\")(?:[^\"\\\\]++|\\\\.)*+\"");
+
     private LogSanitizer() {
     }
 
@@ -38,7 +42,8 @@ public final class LogSanitizer {
         if (text == null || text.isEmpty()) {
             return text;
         }
-        String sanitized = BEARER.matcher(text).replaceAll("$1***");
+        String sanitized = QUOTED.matcher(text).replaceAll("$1***\"");
+        sanitized = BEARER.matcher(sanitized).replaceAll("$1***");
         sanitized = SECRET_FIELD.matcher(sanitized).replaceAll("$1***");
         sanitized = EMAIL.matcher(sanitized).replaceAll("$1***@$2");
         return PHONE.matcher(sanitized).replaceAll("$1****$2");

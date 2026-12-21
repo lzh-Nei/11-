@@ -5,6 +5,7 @@ import request from './request'
 /** 文件中心列表项（含上传者姓名与班级） */
 export interface FileMeta {
   id: string
+  submissionId: number | null
   name: string
   size: number
   uploadTime: string

@@ -7,9 +7,16 @@
         <p>{{ subtitle }}</p>
       </div>
       <div class="actions">
-        <el-button v-if="canExport" size="small" plain :loading="exporting" @click="exportCsv">
-          导出 CSV
-        </el-button>
+        <el-dropdown v-if="canExport" trigger="click" :disabled="exporting" @command="exportReport">
+          <el-button size="small" plain :loading="exporting">导出报表 ▾</el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="xlsx">Excel 工作簿</el-dropdown-item>
+              <el-dropdown-item command="pdf">PDF 文档</el-dropdown-item>
+              <el-dropdown-item command="csv">CSV 表格</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
         <el-button size="small" :loading="loading" @click="load()">刷新</el-button>
       </div>
     </header>
@@ -42,6 +49,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useReportOverview } from '@/composables/useReportOverview'
 import { reportApi } from '@/api/report'
 import { useAuthStore } from '@/stores/auth'
+import { toast } from '@/utils/toast'
 import { saveBlob } from '@/utils/file'
 import { buildKpis } from '@/utils/reportStats'
 import AppSkeleton from '@/components/ui/AppSkeleton.vue'
@@ -75,17 +83,18 @@ const kpis = computed(() => {
 })
 
 const canExport = computed(
-  () => isTeacher.value && (auth.me?.permissions ?? []).includes('report:export')
+  () => (auth.me?.permissions ?? []).includes('report:export')
 )
 const exporting = ref(false)
 
-async function exportCsv() {
+async function exportReport(format: 'csv' | 'xlsx' | 'pdf') {
+  if (exporting.value) return
   exporting.value = true
   try {
     const name = isTeacher.value ? '教学分析报表' : '学习分析报表'
-    saveBlob(await reportApi.exportCsv(), `${name}-${new Date().toISOString().slice(0, 10)}.csv`)
-  } catch {
-    // 拦截器已提示
+    saveBlob(await reportApi.exportFile(format), `${name}-${new Date().toISOString().slice(0, 10)}.${format}`)
+  } catch (e) {
+    toast.error(e instanceof Error ? e.message : '导出失败', '请稍后重试')
   } finally {
     exporting.value = false
   }

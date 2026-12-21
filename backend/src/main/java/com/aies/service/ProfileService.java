@@ -25,12 +25,13 @@ import java.util.Map;
 @Service
 @RequiredArgsConstructor
 public class ProfileService {
+    private static final String PHONE_REGEX = "^1[3-9]\\d{9}$";
 
     private final UserMapper userMapper;
     private final RbacMapper rbacMapper;
     private final AdminAuditService auditService;
 
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public UserVO updateProfile(UpdateProfileRequest request, LoginPrincipal principal) {
         long userId = principal.userId();
         User user = userMapper.selectById(userId);
@@ -42,7 +43,7 @@ public class ProfileService {
             throw new BusinessException(ErrorCode.PARAM_ERROR, "姓名不能为空");
         }
         String rawPhone = request.getPhone() == null ? "" : request.getPhone().trim();
-        if (!rawPhone.isEmpty() && !rawPhone.matches("^1[3-9]\\d{9}$")) {
+        if (!rawPhone.isEmpty() && !rawPhone.matches(PHONE_REGEX)) {
             throw new BusinessException(ErrorCode.PARAM_ERROR, "手机号格式不正确");
         }
         String phone = rawPhone.isEmpty() ? null : rawPhone;
@@ -52,7 +53,7 @@ public class ProfileService {
         userMapper.update(null, new UpdateWrapper<User>()
                 .eq("id", userId)
                 .set("real_name", realName)
-                .set("phone", phone));
+                .set("phone", com.aies.security.ContactCipher.encode("phone", phone)));
 
         audit(principal, beforeName, beforePhone, realName, phone);
 

@@ -2,64 +2,36 @@ package com.aies.service;
 
 import com.aies.common.RoleCodes;
 import com.aies.common.BusinessException;
-import com.aies.common.RoleCodes;
 import com.aies.common.ErrorCode;
-import com.aies.common.RoleCodes;
 import com.aies.dto.EvaluationHistoryPageVO;
-import com.aies.common.RoleCodes;
 import com.aies.dto.EvaluationHistoryVO;
-import com.aies.common.RoleCodes;
 import com.aies.dto.EvaluationVO;
-import com.aies.common.RoleCodes;
 import com.aies.entity.EvaluationHistory;
-import com.aies.common.RoleCodes;
 import com.aies.entity.EvaluationResult;
-import com.aies.common.RoleCodes;
 import com.aies.entity.Submission;
-import com.aies.common.RoleCodes;
 import com.aies.entity.Task;
-import com.aies.common.RoleCodes;
 import com.aies.entity.User;
-import com.aies.common.RoleCodes;
 import com.aies.entity.EvaluationAppeal;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.EvaluationAppealMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.EvaluationHistoryMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.EvaluationResultMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.SubmissionMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.TaskMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.UserMapper;
-import com.aies.common.RoleCodes;
 import com.aies.security.LoginPrincipal;
-import com.aies.common.RoleCodes;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.aies.common.RoleCodes;
 import com.fasterxml.jackson.core.type.TypeReference;
-import com.aies.common.RoleCodes;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.aies.common.RoleCodes;
 import lombok.RequiredArgsConstructor;
-import com.aies.common.RoleCodes;
 import lombok.extern.slf4j.Slf4j;
-import com.aies.common.RoleCodes;
 import org.springframework.stereotype.Service;
 
-import com.aies.common.RoleCodes;
 import java.math.BigDecimal;
-import com.aies.common.RoleCodes;
 import java.nio.charset.StandardCharsets;
-import com.aies.common.RoleCodes;
-import java.util.ArrayList;
-import com.aies.common.RoleCodes;
+import java.util.HashMap;
+import java.util.Objects;
 import java.util.Base64;
-import com.aies.common.RoleCodes;
 import java.util.List;
-import com.aies.common.RoleCodes;
 import java.util.Map;
 
 /**
@@ -74,6 +46,10 @@ import java.util.Map;
 @Service
 @RequiredArgsConstructor
 public class EvaluationQueryService {
+
+    private static boolean ownsSubmission(LoginPrincipal principal, Submission submission) {
+        return submission != null && java.util.Objects.equals(submission.getStudentId(), principal.userId());
+    }
 
 
     /** E-04 limit 默认值与边界（UC-25：默认20，1~50越界→30000） */
@@ -90,28 +66,19 @@ public class EvaluationQueryService {
     private final ObjectMapper objectMapper;
 
     /** E-01 评价当前值查询 */
+    @OperationLog(value = "VIEW_RESULT", module = "evaluation", target = "evaluation")
     public EvaluationVO getById(long evaluationId, LoginPrincipal principal) {
         EvaluationResult result = evaluationResultMapper.selectById(evaluationId);
         if (result == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
         Submission submission = submissionMapper.selectById(result.getSubmissionId());
-        if (RoleCodes.STUDENT.equals(principal.role())
-                && (submission == null || submission.getStudentId() == null
-                || principal.userId() != submission.getStudentId())) {
+        if (RoleCodes.STUDENT.equals(principal.role()) && !ownsSubmission(principal, submission)) {
             // IDOR：非本人提交的评价一律40400同形（不区分"不存在/无权"防探测）
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
-        EvaluationVO vo = new EvaluationVO();
-        vo.setId(result.getId());
-        vo.setSubmissionId(result.getSubmissionId());
+        EvaluationVO vo = EvaluationVO.from(result, parseMetrics(result.getMetricScores()));
         vo.setTaskId(submission == null ? null : submission.getTaskId());
-        vo.setStatus(result.getStatus());
-        vo.setCurrentVersionNo(result.getCurrentVersionNo());
-        vo.setTotalScore(result.getTotalScore());
-        vo.setMetricScores(parseMetrics(result.getMetricScores()));
-        vo.setAiComment(result.getAiComment());
-        vo.setAiModel(result.getAiModel());
         if (result.getReviewerId() != null) {
             User reviewer = userMapper.selectById(result.getReviewerId());
             vo.setReviewerName(reviewer == null ? null : reviewer.getRealName());
@@ -124,8 +91,6 @@ public class EvaluationQueryService {
         if (appeal != null) {
             vo.setAppealStatus(appeal.getStatus());
         }
-        vo.setErrorCode(result.getErrorCode());
-        vo.setUpdateTime(result.getUpdateTime());
         // 教师视角另含trace_id（E-01响应要点）
         if (!RoleCodes.STUDENT.equals(principal.role())) {
             vo.setTraceId(result.getTraceId());
@@ -157,11 +122,10 @@ public class EvaluationQueryService {
         }
 
         EvaluationHistoryPageVO page = new EvaluationHistoryPageVO();
-        List<EvaluationHistoryVO> list = new ArrayList<>();
-        for (EvaluationHistory row : rows) {
-            list.add(toListItem(row));
-        }
-        page.setList(list);
+        Map<Long, String> reviewerNames = historyReviewerNames(rows);
+        page.setList(rows.stream()
+                .map(row -> toListItem(row, reviewerNames.get(row.getReviewerId())))
+                .toList());
         page.setHasMore(hasMore);
         page.setNextCursor(hasMore && !rows.isEmpty()
                 ? encodeCursor(rows.get(rows.size() - 1).getVersionNo()) : null);
@@ -178,7 +142,8 @@ public class EvaluationQueryService {
         if (row == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
-        EvaluationHistoryVO vo = toListItem(row);
+        User reviewer = row.getReviewerId() == null ? null : userMapper.selectById(row.getReviewerId());
+        EvaluationHistoryVO vo = toListItem(row, reviewer == null ? null : reviewer.getRealName());
         vo.setMetricScores(parseMetrics(row.getMetricScores()));
         vo.setAiComment(row.getAiComment());
         vo.setTeacherComment(row.getTeacherComment());
@@ -202,9 +167,7 @@ public class EvaluationQueryService {
         if (submission == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
-        if (RoleCodes.STUDENT.equals(principal.role())
-                && (submission.getStudentId() == null
-                || principal.userId() != submission.getStudentId())) {
+        if (RoleCodes.STUDENT.equals(principal.role()) && !ownsSubmission(principal, submission)) {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
         if (RoleCodes.TEACHER.equals(principal.role())) {
@@ -242,18 +205,26 @@ public class EvaluationQueryService {
                 .encodeToString(String.valueOf(versionNo).getBytes(StandardCharsets.UTF_8));
     }
 
-    /** 列表项装配（E-04列表场景字段；reviewer_name查sys_user.real_name，AI版本null） */
-    private EvaluationHistoryVO toListItem(EvaluationHistory row) {
+    /** 分页内批量查询实际复核教师，AI 版本无复核人时无需查库。 */
+    private Map<Long, String> historyReviewerNames(List<EvaluationHistory> rows) {
+        List<Long> ids = rows.stream().map(EvaluationHistory::getReviewerId)
+                .filter(Objects::nonNull).distinct().toList();
+        Map<Long, String> names = new HashMap<>(ids.size());
+        if (!ids.isEmpty()) {
+            userMapper.selectBatchIds(ids).forEach(user -> names.put(user.getId(), user.getRealName()));
+        }
+        return names;
+    }
+
+    /** 列表项装配（AI 版本无复核人）。 */
+    private EvaluationHistoryVO toListItem(EvaluationHistory row, String reviewerName) {
         EvaluationHistoryVO vo = new EvaluationHistoryVO();
         vo.setVersionNo(row.getVersionNo());
         vo.setSource(row.getSource());
         vo.setTotalScore(row.getTotalScore());
         vo.setAiModel(row.getAiModel());
         vo.setCreateTime(row.getCreateTime());
-        if (row.getReviewerId() != null) {
-            User reviewer = userMapper.selectById(row.getReviewerId());
-            vo.setReviewerName(reviewer == null ? null : reviewer.getRealName());
-        }
+        vo.setReviewerName(reviewerName);
         return vo;
     }
 

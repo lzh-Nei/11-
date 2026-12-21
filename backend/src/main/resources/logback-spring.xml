@@ -7,9 +7,10 @@
   - test profile 只输出控制台，避免单测/集成测试在仓库生成日志文件。
 -->
 <configuration>
+    <conversionRule conversionWord="masked" converterClass="com.aies.log.SafeLogConverter"/>
     <property name="LOG_DIR" value="${LOG_DIR:-logs}"/>
     <property name="LOG_PATTERN"
-              value="%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] [%X{traceId:-}] %logger{40} - %msg%n"/>
+              value="%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] [%X{traceId:-}] %logger{40} - %masked(%msg%n%ex)%nopex"/>
 
     <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
         <encoder>

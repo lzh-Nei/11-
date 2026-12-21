@@ -2,62 +2,34 @@ package com.aies.service;
 
 import com.aies.common.RoleCodes;
 import com.aies.common.BusinessException;
-import com.aies.common.RoleCodes;
 import com.aies.common.ErrorCode;
-import com.aies.common.RoleCodes;
 import com.aies.dto.AppealVO;
-import com.aies.common.RoleCodes;
 import com.aies.entity.EvaluationAppeal;
-import com.aies.common.RoleCodes;
 import com.aies.entity.EvaluationResult;
-import com.aies.common.RoleCodes;
 import com.aies.entity.Submission;
-import com.aies.common.RoleCodes;
 import com.aies.entity.Task;
-import com.aies.common.RoleCodes;
 import com.aies.entity.User;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.EvaluationAppealMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.EvaluationResultMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.RbacMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.SubmissionMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.TaskMapper;
-import com.aies.common.RoleCodes;
 import com.aies.mapper.UserMapper;
-import com.aies.common.RoleCodes;
 import com.aies.security.LoginPrincipal;
-import com.aies.common.RoleCodes;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.aies.common.RoleCodes;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.aies.common.RoleCodes;
 import lombok.RequiredArgsConstructor;
-import com.aies.common.RoleCodes;
 import org.springframework.stereotype.Service;
-import com.aies.common.RoleCodes;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.aies.common.RoleCodes;
 import java.time.LocalDateTime;
-import com.aies.common.RoleCodes;
 import java.util.ArrayList;
-import com.aies.common.RoleCodes;
 import java.util.Collections;
-import com.aies.common.RoleCodes;
 import java.util.HashSet;
-import com.aies.common.RoleCodes;
 import java.util.List;
-import com.aies.common.RoleCodes;
 import java.util.Map;
-import com.aies.common.RoleCodes;
 import java.util.Objects;
-import com.aies.common.RoleCodes;
 import java.util.Set;
-import com.aies.common.RoleCodes;
 import java.util.stream.Collectors;
 
 /**
@@ -80,12 +52,13 @@ public class EvaluationAppealService {
     private final EvaluationAppealMapper appealMapper;
     private final NotificationService notificationService;
 
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
+    @OperationLog(value = "APPEAL_CREATE", module = "evaluation", target = "evaluation")
     public AppealResult appeal(long evaluationId, String reason, LoginPrincipal principal) {
         if (!RoleCodes.STUDENT.equals(principal.role())) {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
-        EvaluationResult result = evaluationResultMapper.selectById(evaluationId);
+        EvaluationResult result = evaluationResultMapper.selectForUpdate(evaluationId);
         if (result == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
@@ -121,6 +94,8 @@ public class EvaluationAppealService {
         appeal.setAssignedTeacherId(assignedTeacherId);
         appeal.setCreateTime(LocalDateTime.now());
         appealMapper.insert(appeal);
+        OperationAuditConfig.link("taskId", submission.getTaskId());
+        OperationAuditConfig.link("submissionId", submission.getId());
         User teacher = userMapper.selectById(assignedTeacherId);
         String name = teacher == null ? null
                 : (teacher.getRealName() == null || teacher.getRealName().isBlank()
@@ -152,14 +127,15 @@ public class EvaluationAppealService {
         EvaluationAppeal appeal = requireAppeal(appealId);
         boolean student = Objects.equals(appeal.getStudentId(), principal.userId());
         boolean teacher = Objects.equals(appeal.getAssignedTeacherId(), principal.userId());
-        if (!student && !teacher && !"ADMIN".equals(principal.role())) {
+        if (!student && !teacher && !com.aies.common.RoleCodes.ADMIN.equals(principal.role())) {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
-        return toVOs(List.of(appeal)).get(0);
+        return toAppealViews(List.of(appeal)).get(0);
     }
 
     /** 学生撤回：仅本人且 PENDING；撤回后通知被指派教师 */
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
+    @OperationLog(value = "APPEAL_WITHDRAW", module = "evaluation", target = "appeal")
     public void withdraw(long appealId, LoginPrincipal principal) {
         EvaluationAppeal appeal = requireAppeal(appealId);
         if (!Objects.equals(appeal.getStudentId(), principal.userId())) {
@@ -169,6 +145,8 @@ public class EvaluationAppealService {
             throw new BusinessException(ErrorCode.PARAM_ERROR, "仅待处理的申诉可撤回");
         }
         LocalDateTime now = LocalDateTime.now();
+        OperationAuditConfig.link("evaluationId", appeal.getEvaluationId());
+        OperationAuditConfig.link("submissionId", appeal.getSubmissionId());
         appeal.setStatus(STATUS_CANCELED);
         appeal.setResolvedTime(now);
         appeal.setHandledTime(now);
@@ -182,7 +160,8 @@ public class EvaluationAppealService {
     }
 
     /** 教师驳回：仅被指派教师且 PENDING；驳回理由 5-500 字，通知学生 */
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
+    @OperationLog(value = "APPEAL_REJECT", module = "evaluation", target = "appeal")
     public void reject(long appealId, String reason, LoginPrincipal principal) {
         EvaluationAppeal appeal = requireAppeal(appealId);
         if (!Objects.equals(appeal.getAssignedTeacherId(), principal.userId())) {
@@ -197,6 +176,8 @@ public class EvaluationAppealService {
                     "驳回理由至少" + MIN_REJECT_REASON_LEN + "个字");
         }
         LocalDateTime now = LocalDateTime.now();
+        OperationAuditConfig.link("evaluationId", appeal.getEvaluationId());
+        OperationAuditConfig.link("submissionId", appeal.getSubmissionId());
         appeal.setStatus(STATUS_REJECTED);
         appeal.setRejectReason(text);
         appeal.setHandledTime(now);
@@ -218,12 +199,12 @@ public class EvaluationAppealService {
 
     private Page<AppealVO> toPage(Page<EvaluationAppeal> result) {
         Page<AppealVO> page = new Page<>(result.getCurrent(), result.getSize(), result.getTotal());
-        page.setRecords(toVOs(result.getRecords()));
+        page.setRecords(toAppealViews(result.getRecords()));
         return page;
     }
 
     /** 批量回填任务标题与学生/教师姓名，避免逐行查询 */
-    private List<AppealVO> toVOs(List<EvaluationAppeal> appeals) {
+    private List<AppealVO> toAppealViews(List<EvaluationAppeal> appeals) {
         if (appeals.isEmpty()) {
             return List.of();
         }

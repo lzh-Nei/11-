@@ -1,3 +1,4 @@
+import { useAuthStore } from '@/stores/auth'
 import {
   postBehaviorBatch,
   type BehaviorEventPayload,
@@ -11,6 +12,7 @@ const MAX_BATCH = 10
 const FLUSH_MS = 3000
 
 const queue: BehaviorEventPayload[] = []
+let owner: number | undefined
 let timer: ReturnType<typeof setTimeout> | null = null
 let flushing = false
 
@@ -32,11 +34,17 @@ async function flush(keepalive = false): Promise<void> {
   const batch = queue.splice(0, MAX_BATCH)
   flushing = true
   try {
-    await postBehaviorBatch(batch, keepalive)
+    const account = owner
+    for (const delay of [0, 800, 2400]) {
+      if (delay) await new Promise(resolve => window.setTimeout(resolve, delay))
+      if (!account || account !== useAuthStore().me?.id) break
+      if (await postBehaviorBatch(batch, keepalive)) break
+    }
   } finally {
     flushing = false
   }
   if (queue.length >= MAX_BATCH) void flush()
+  else if (queue.length) schedule()
 }
 
 function schedule(): void {
@@ -72,6 +80,13 @@ function uuid(): string {
 /** 记录一条行为事件（入队后按批冲刷，永不抛错） */
 export function track(input: TrackInput): void {
   if (!enabled()) return
+  const id = useAuthStore().me?.id
+  if (!id) return
+  if (owner !== id) {
+    queue.length = 0
+    owner = id
+  }
+  if (queue.length >= 200) queue.shift()
   queue.push({
     clientEventId: uuid(),
     eventType: input.eventType,

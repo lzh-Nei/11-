@@ -55,6 +55,10 @@ public class RequestTraceFilter extends OncePerRequestFilter {
                 log.warn("慢请求: {} {} {}ms status={}", request.getMethod(),
                         request.getRequestURI(), cost, response.getStatus());
             }
+            if (isApiRequest(request.getRequestURI())) {
+                log.info("HTTP {} {} status={} elapsedMs={}", request.getMethod(), request.getRequestURI(),
+                        response.getStatus(), cost);
+            }
             MDC.remove(TRACE_ID);
         }
     }

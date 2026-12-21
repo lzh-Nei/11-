@@ -20,12 +20,13 @@ import java.util.UUID;
 /**
  * 图形验证码（03-04 §2.3 / 04-04 S-03、S-11）。
  *
- * <p>key 规范 {@code auth:captcha:{captchaId}}，TTL 5分钟；
+ * <p>key 规范 {@code auth:captcha:{captchaId}}，TTL 由验证码配置决定；
  * 校验通过立即DEL（Lua原子"比对即删"，杜绝并发重放窗口）；未通过不DEL，靠TTL自然过期。</p>
  */
 @Service
 @RequiredArgsConstructor
 public class CaptchaService {
+    private static final int WINDOW_SECONDS = 60;
 
     private static final int LIMIT_PER_MINUTE = 20;
 
@@ -46,7 +47,7 @@ public class CaptchaService {
      * 生成验证码（A-04）：单IP限流 20次/分钟（S-03），答案写入 Redis。
      */
     public CaptchaResponse generate(String clientIp) {
-        if (!rateLimiter.tryAcquire(RedisKeys.captchaLimit(clientIp), LIMIT_PER_MINUTE, 60)) {
+        if (!rateLimiter.tryAcquire(RedisKeys.captchaLimit(clientIp), LIMIT_PER_MINUTE, WINDOW_SECONDS)) {
             throw new BusinessException(ErrorCode.CODE_SEND_TOO_FREQUENT);
         }
 

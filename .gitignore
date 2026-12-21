@@ -15,3 +15,8 @@ storage/
 # IDE
 .idea/
 .vscode/
+
+/deploy/backup-*/
+/deploy/offline/
+/deploy/__pycache__/
+/backend/security-build.pom.xml

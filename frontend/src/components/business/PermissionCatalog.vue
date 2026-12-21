@@ -5,8 +5,8 @@
     <div class="catalog-head">
       <h3>功能权限（{{ totalCount }} 项 · 已开通 {{ implementedCount }} 项）</h3>
       <span class="dim">
-        <template v-if="reservedCount"
-          >点击可直接进入对应功能；暂未开放的 {{ reservedCount }} 项以虚线标注</template
+        <template v-if="unmappedCount"
+          >点击可直接进入对应功能；未配置功能入口的 {{ unmappedCount }} 项以虚线标注</template
         >
         <template v-else>点击可直接进入对应功能；当前角色的功能均已开通</template>
       </span>
@@ -20,14 +20,14 @@
               type="button"
               class="perm-chip"
               :class="{
-                reserved: permEntry(p)?.kind === 'reserved',
+                reserved: !permEntry(p),
                 action: permEntry(p)?.kind === 'action'
               }"
               @click="onPermClick(p)"
             >
               {{ permLabel(p) }}
               <i v-if="permEntry(p)?.kind === 'route'" class="chip-arrow">→</i>
-              <i v-else-if="permEntry(p)?.kind === 'reserved'" class="chip-lock">暂未开放</i>
+              <i v-else-if="!permEntry(p)" class="chip-lock">无入口</i>
             </button>
           </el-tooltip>
         </div>
@@ -68,10 +68,8 @@ const PERM_GROUP_ORDER = [
 
 const permissions = computed(() => (auth.me?.permissions ?? []).map((p) => String(p)))
 const totalCount = computed(() => permissions.value.length)
-const reservedCount = computed(
-  () => permissions.value.filter((p) => permEntry(p)?.kind === 'reserved').length
-)
-const implementedCount = computed(() => totalCount.value - reservedCount.value)
+const unmappedCount = computed(() => permissions.value.filter(p => !permEntry(p)).length)
+const implementedCount = computed(() => totalCount.value - unmappedCount.value)
 
 const permGroups = computed<Record<string, string[]>>(() => {
   const groups: Record<string, string[]> = {}
@@ -90,7 +88,7 @@ const permGroups = computed<Record<string, string[]>>(() => {
 
 function permTooltip(code: string): string {
   const entry = permEntry(code)
-  if (!entry) return '功能入口'
+  if (!entry) return '该权限暂无对应功能入口'
   return entry.hint
 }
 
@@ -102,13 +100,8 @@ async function onLogout() {
 /** 权限即导航：目标路由与角色差异全部由 PERM_ROUTE 声明，这里只做查表执行 */
 function onPermClick(code: string) {
   const entry = permEntry(code)
-  // 未登记权限点：report:* 按学习分析兜底（历史行为），其余静默
   if (!entry) {
-    if (code.startsWith('report:')) router.push('/modules?group=analysis&child=report')
-    return
-  }
-  if (entry.kind === 'reserved') {
-    toast.warning(`暂未开放：${entry.hint}`)
+    toast.warning('该权限暂无对应功能入口')
     return
   }
   if (entry.kind === 'action') {

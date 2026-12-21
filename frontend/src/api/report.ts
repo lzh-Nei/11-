@@ -37,8 +37,7 @@ export const reportApi = {
   async overviewMe(): Promise<ReportOverview> {
     return (await request.get('/reports/overview/me')) as unknown as ReportOverview
   },
-  /** 导出当前范围报表 CSV（report:export），返回 Blob 由页面保存 */
-  async exportCsv(): Promise<Blob> {
-    return fetchBlob('/api/reports/export')
+  async exportFile(format: 'csv' | 'xlsx' | 'pdf'): Promise<Blob> {
+    return fetchBlob('/api/reports/export?format=' + format)
   }
 }

@@ -6,6 +6,8 @@ import com.aies.dto.admin.AdminDtos.AdminClassVO;
 import com.aies.dto.admin.AdminDtos.AdminEvaluationVO;
 import com.aies.dto.admin.AdminDtos.AdminPermissionVO;
 import com.aies.dto.admin.AdminDtos.AdminRoleVO;
+import com.aies.dto.admin.AdminDtos.CreateRoleRequest;
+import com.aies.dto.admin.AdminDtos.RenameRoleRequest;
 import com.aies.dto.admin.AdminDtos.AdminTeacherVO;
 import com.aies.dto.admin.AdminDtos.AdminUserVO;
 import com.aies.dto.admin.AdminDtos.AuditLogFilter;
@@ -49,11 +51,11 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
-import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -64,7 +66,6 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.math.BigDecimal;
-import java.time.LocalDateTime;
 import java.util.List;
 
 /**
@@ -192,6 +193,27 @@ public class AdminController {
     /* ==================== 角色权限管理（role:manage） ==================== */
 
     @PreAuthorize("hasAuthority('" + PermissionConstants.ROLE_MANAGE + "')")
+    @PostMapping("/roles")
+    public Result<Long> createRole(@Valid @RequestBody CreateRoleRequest request) {
+        return Result.success(rbacService.createRole(request.roleCode(), request.roleName(), PrincipalUtils.current()));
+    }
+
+    @PreAuthorize("hasAuthority('" + PermissionConstants.ROLE_MANAGE + "')")
+    @PutMapping("/roles/{id}")
+    public Result<Void> renameRole(@PathVariable("id") @Positive long id,
+                                   @Valid @RequestBody RenameRoleRequest request) {
+        rbacService.renameRole(id, request.roleName(), PrincipalUtils.current());
+        return Result.success();
+    }
+
+    @PreAuthorize("hasAuthority('" + PermissionConstants.ROLE_MANAGE + "')")
+    @DeleteMapping("/roles/{id}")
+    public Result<Void> deleteRole(@PathVariable("id") @Positive long id) {
+        rbacService.deleteRole(id, PrincipalUtils.current());
+        return Result.success();
+    }
+
+    @PreAuthorize("hasAuthority('" + PermissionConstants.ROLE_MANAGE + "')")
     @GetMapping("/roles")
     public Result<List<AdminRoleVO>> roles() {
         return Result.success(rbacService.roles());
@@ -250,17 +272,9 @@ public class AdminController {
             @RequestParam(defaultValue = "1") @Min(value = 1, message = "页码最小为1") long page,
             @RequestParam(defaultValue = "20") @Min(value = 1, message = "每页条数最小为1")
             @Max(value = 100, message = "每页条数最大为100") long size,
-            @RequestParam(required = false) String module,
-            @RequestParam(required = false) String action,
-            @RequestParam(required = false) String keyword,
-            @RequestParam(required = false) String operator,
-            @RequestParam(required = false)
-            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime start,
-            @RequestParam(required = false)
-            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime end,
+            @ModelAttribute AuditLogFilter filter,
             @RequestParam(required = false) String sortBy,
             @RequestParam(required = false) String sortOrder) {
-        AuditLogFilter filter = new AuditLogFilter(module, action, keyword, operator, start, end);
         return Result.success(systemService.auditLogs(page, size, filter, sortBy, sortOrder));
     }
 

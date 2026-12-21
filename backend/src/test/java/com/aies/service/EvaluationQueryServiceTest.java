@@ -30,6 +30,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -316,13 +318,17 @@ class EvaluationQueryServiceTest {
         User teacher = new User();
         teacher.setId(2L);
         teacher.setRealName("王老师");
-        when(userMapper.selectById(2L)).thenReturn(teacher);
-        when(evaluationHistoryMapper.selectList(any()))
-                .thenReturn(List.of(historyRow(2, "TEACHER_REVIEW", "2")));
+        when(userMapper.selectBatchIds(List.of(2L))).thenReturn(List.of(teacher));
+        when(evaluationHistoryMapper.selectList(any())).thenReturn(List.of(
+                historyRow(3, "TEACHER_REVIEW", "2"), historyRow(2, "TEACHER_REVIEW", "2"),
+                historyRow(1, "AI_INITIAL", null)));
 
         EvaluationHistoryPageVO page = service.getHistoryPage(7L, null, 20, principal(2L, "TEACHER"));
 
-        assertThat(page.getList().get(0).getReviewerName()).isEqualTo("王老师");
+        assertThat(page.getList()).extracting(EvaluationHistoryVO::getReviewerName)
+                .containsExactly("王老师", "王老师", null);
+        verify(userMapper).selectBatchIds(List.of(2L));
+        verify(userMapper, never()).selectById(any());
     }
 
     /* ==================== E-05 单版本快照（UC-25） ==================== */

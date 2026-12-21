@@ -113,7 +113,8 @@ public class AdminAiService {
             cipher = apiKeyCipher.encrypt(newKey);
             hint = apiKeyCipher.hint(newKey);
         }
-        if (provider.requiresKey() && (cipher == null || cipher.isBlank())) {
+        boolean missingKey = cipher == null || cipher.isBlank();
+        if (provider.requiresKey() && missingKey) {
             throw new BusinessException(ErrorCode.PARAM_ERROR,
                     "该供应商需要 API Key，请填写后再保存");
         }
@@ -185,7 +186,7 @@ public class AdminAiService {
     }
 
     /** 新建模板版本（默认不启用；必须含两个占位符，否则评分链会断） */
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public PromptDetailVO createPrompt(CreatePromptRequest request, LoginPrincipal principal) {
         String content = validatePromptContent(request.getContent());
         List<PromptTemplate> latest = promptTemplateMapper.selectList(
@@ -209,7 +210,7 @@ public class AdminAiService {
     }
 
     /** 启用指定版本（全局唯一启用版：先全置0再置1） */
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public void enablePrompt(long id, LoginPrincipal principal) {
         PromptTemplate target = requirePrompt(id);
         promptTemplateMapper.update(null, new UpdateWrapper<PromptTemplate>().set("enabled", 0));
@@ -221,7 +222,7 @@ public class AdminAiService {
     }
 
     /** 编辑模板内容：仅未启用版本可改，占位符规则与新建一致 */
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public PromptDetailVO updatePrompt(long id, CreatePromptRequest request, LoginPrincipal principal) {
         PromptTemplate target = requirePrompt(id);
         if (Integer.valueOf(1).equals(target.getEnabled())) {
@@ -242,7 +243,7 @@ public class AdminAiService {
     }
 
     /** 停用指定版本（启用版置0；未启用时拒绝以提示操作无效） */
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public void disablePrompt(long id, LoginPrincipal principal) {
         PromptTemplate target = requirePrompt(id);
         if (!Integer.valueOf(1).equals(target.getEnabled())) {
@@ -259,7 +260,7 @@ public class AdminAiService {
     }
 
     /** 删除模板版本：启用中拒绝；历史评价未记录 Prompt 版本引用，故仅以启用状态保护 */
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public void deletePrompt(long id, LoginPrincipal principal) {
         PromptTemplate target = requirePrompt(id);
         if (Integer.valueOf(1).equals(target.getEnabled())) {
@@ -313,7 +314,7 @@ public class AdminAiService {
     }
 
     /** 新增黄金样本：docx/pdf ≤20MB，教师总分 0-100，指标 JSON 必须为对象，默认停用 */
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public GoldenSampleVO createGoldenSample(MultipartFile file, BigDecimal teacherTotal,
                                              String teacherMetrics, LoginPrincipal principal) {
         if (file == null || file.isEmpty()) {
@@ -370,7 +371,7 @@ public class AdminAiService {
     }
 
     /** 删除黄金样本：启用中拒绝（先停用）；对象文件不回收（FileStorage 无删除契约） */
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public void deleteGoldenSample(long id, LoginPrincipal principal) {
         GoldenDataset sample = goldenDatasetMapper.selectById(id);
         if (sample == null) {

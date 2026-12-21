@@ -59,10 +59,10 @@ export function nsLabel(ns: string): string {
 }
 
 /* ══════════ 权限点 → 功能入口映射（WP8-B4 权限即导航）
-   kind: route=直达路由 / action=执行动作 / reserved=预留权限（端点未开放，如实告知） */
+   kind: route=直达路由 / action=执行动作 */
 export type RoleCode = 'STUDENT' | 'TEACHER' | 'ADMIN'
 
-export type PermEntry =
+type PermEntry =
   | {
       kind: 'route'
       to: string
@@ -73,7 +73,6 @@ export type PermEntry =
       hint: string
     }
   | { kind: 'action'; act: 'logout' | 'profile'; hint: string }
-  | { kind: 'reserved'; hint: string }
 
 export const PERM_ROUTE: Record<string, PermEntry> = {
   'auth:logout': { kind: 'action', act: 'logout', hint: '退出登录' },
@@ -151,28 +150,28 @@ export const PERM_ROUTE: Record<string, PermEntry> = {
     kind: 'route',
     to: '/modules',
     toByRole: {
-      STUDENT: '/modules?group=analysis&child=report',
-      TEACHER: '/modules?group=analysis&child=report'
+      STUDENT: '/screen',
+      TEACHER: '/modules?group=analysis&child=teaching-outcomes'
     },
     denyByRole: { ADMIN: '管理员暂不开放全局报表' },
     hint: '进入功能模块 → 学习分析 / 教学分析'
   },
   'report:view:student': {
     kind: 'route',
-    to: '/modules?group=analysis&child=score-overview',
+    to: '/screen',
     toByRole: {
-      STUDENT: '/modules?group=analysis&child=report',
-      TEACHER: '/modules?group=analysis&child=report'
+      STUDENT: '/screen',
+      TEACHER: '/modules?group=analysis&child=teaching-outcomes'
     },
     denyByRole: { ADMIN: '管理员暂不开放全局报表' },
-    hint: '进入功能模块 → 学习分析 → 学习成绩看板'
+    hint: '进入数据大屏查看学习统计'
   },
   'report:view:teacher': {
     kind: 'route',
     to: '/modules?group=analysis&child=teaching-outcomes',
     toByRole: {
-      STUDENT: '/modules?group=analysis&child=report',
-      TEACHER: '/modules?group=analysis&child=report'
+      STUDENT: '/screen',
+      TEACHER: '/modules?group=analysis&child=teaching-outcomes'
     },
     denyByRole: { ADMIN: '管理员暂不开放全局报表' },
     hint: '进入功能模块 → 教学分析 → 教学成果看板'
@@ -181,8 +180,8 @@ export const PERM_ROUTE: Record<string, PermEntry> = {
     kind: 'route',
     to: '/modules',
     toByRole: {
-      STUDENT: '/modules?group=analysis&child=report',
-      TEACHER: '/modules?group=analysis&child=report'
+      STUDENT: '/screen',
+      TEACHER: '/modules?group=analysis&child=teaching-outcomes'
     },
     denyByRole: { ADMIN: '管理员暂不开放全局报表' },
     hint: '分析面板内刷新数据'
@@ -191,16 +190,16 @@ export const PERM_ROUTE: Record<string, PermEntry> = {
     kind: 'route',
     to: '/modules?group=analysis&child=teaching-outcomes',
     toByRole: {
-      STUDENT: '/modules?group=analysis&child=report',
-      TEACHER: '/modules?group=analysis&child=report'
+      STUDENT: '/screen',
+      TEACHER: '/modules?group=analysis&child=teaching-outcomes'
     },
-    denyByRole: { ADMIN: '管理员暂不开放全局报表' },
-    hint: '教学成果看板 → 导出 CSV'
+    denyByRole: { ADMIN: '管理员暂不开放全局报表', STUDENT: '学生评价请在提交档案查看' },
+    hint: '教学成果看板 → 导出 Excel、PDF 或 CSV'
   },
   'chat:use': {
     kind: 'route',
     to: '/messages',
-    hint: '与学生 / 任课教师在线沟通'
+    hint: '在线私聊和班级群聊'
   },
   'user:manage': { kind: 'route', to: '/modules?group=access&child=users', hint: '进入功能模块 → 用户管理' },
   'role:manage': { kind: 'route', to: '/modules?group=access&child=roles', hint: '进入功能模块 → 角色权限' },
@@ -229,5 +228,5 @@ export const PERM_ROUTE: Record<string, PermEntry> = {
 }
 
 export function permEntry(code: string): PermEntry | null {
-  return PERM_ROUTE[code] ?? null
+  return PERM_ROUTE[code] ?? (code.startsWith('report:') ? PERM_ROUTE['report:view'] : null)
 }

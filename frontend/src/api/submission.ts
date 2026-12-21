@@ -1,3 +1,4 @@
+import { fetchAllPages } from '@/utils/pagination'
 import request, { fetchBlob } from './request'
 import type { PageResult } from './task'
 
@@ -24,7 +25,7 @@ export interface SubmissionDetail extends SubmissionMine {
   textChars: number | null
 }
 
-/** S-01 提交响应（版本号回显） */
+/** S-01 提交响应 */
 export interface SubmissionVO {
   id: number
   taskId: number
@@ -33,7 +34,37 @@ export interface SubmissionVO {
   parseStatus: string
 }
 
+export interface SubmissionReturnInfo {
+  id: number
+  taskId: number
+  studentId: number
+  submissionId: number
+  taskTitle: string
+  studentName: string
+  reason: string
+  status: 'PENDING' | 'APPROVED' | 'REJECTED'
+  decisionReason: string | null
+  createTime: string
+  decisionTime: string | null
+  consumedAt: string | null
+}
+
 export const submissionApi = {
+  async returns(): Promise<SubmissionReturnInfo[]> {
+    return (await request.get('/submissions/returns')) as unknown as SubmissionReturnInfo[]
+  },
+  async requestReturn(id: number, reason: string): Promise<void> {
+    await request.post('/submissions/' + id + '/return-request', { reason })
+  },
+  async approveReturn(id: number): Promise<void> {
+    await request.post('/submissions/returns/' + id + '/approve')
+  },
+  async rejectReturn(id: number, reason: string): Promise<void> {
+    await request.post('/submissions/returns/' + id + '/reject', { reason })
+  },
+  mineAll(): Promise<SubmissionMine[]> {
+    return fetchAllPages((page, size) => submissionApi.mine(page, size), row => row.id)
+  },
   /** S-01 提交作业（multipart，onUploadProgress 提供真实上传进度回调） */
   async submit(
     taskId: number,
@@ -60,10 +91,6 @@ export const submissionApi = {
   /** S-03 提交详情（签名URL+文本预览） */
   async detail(id: number): Promise<SubmissionDetail> {
     return (await request.get(`/submissions/${id}`)) as unknown as SubmissionDetail
-  },
-  /** 取消本人尚未完成评价的提交 */
-  async cancel(id: number): Promise<void> {
-    await request.post(`/submissions/${id}/cancel`)
   },
   /** S-04 下载原件（同源流式通道，返回文件 Blob） */
   async download(id: number): Promise<Blob> {

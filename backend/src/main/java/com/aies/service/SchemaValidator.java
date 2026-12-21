@@ -23,6 +23,8 @@ import java.util.Map;
  */
 @Service
 public class SchemaValidator {
+    private static final BigDecimal MAX_TOTAL_SCORE = new BigDecimal("100");
+    private static final String CODE_FENCE = "```";
 
     /** Σ指标分与总分的容差（规范§五：±0.5） */
     static final BigDecimal SUM_TOLERANCE = new BigDecimal("0.5");
@@ -57,14 +59,17 @@ public class SchemaValidator {
         if (root == null || !root.isObject()) {
             return ValidationResult.fail("根节点不是JSON对象");
         }
+        return validateScores(root, weightCaps);
+    }
 
+    private ValidationResult validateScores(JsonNode root, Map<String, BigDecimal> weightCaps) {
         // 总分：存在/数值/0~100
         JsonNode totalNode = root.get("total_score");
         if (totalNode == null || !totalNode.isNumber()) {
             return ValidationResult.fail("total_score缺失或非数值");
         }
         BigDecimal total = totalNode.decimalValue();
-        if (total.compareTo(BigDecimal.ZERO) < 0 || total.compareTo(new BigDecimal("100")) > 0) {
+        if (total.compareTo(BigDecimal.ZERO) < 0 || total.compareTo(MAX_TOTAL_SCORE) > 0) {
             return ValidationResult.fail("total_score超出0~100: " + total);
         }
 
@@ -126,7 +131,7 @@ public class SchemaValidator {
         }
         String text = raw.trim();
         // 剥markdown围栏：```json ... ``` / ``` ... ```
-        if (text.startsWith("```")) {
+        if (text.startsWith(CODE_FENCE)) {
             int firstNewline = text.indexOf('\n');
             int lastFence = text.lastIndexOf("```");
             if (firstNewline > 0 && lastFence > firstNewline) {

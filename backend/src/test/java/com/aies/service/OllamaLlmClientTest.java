@@ -83,7 +83,8 @@ class OllamaLlmClientTest {
     void openAiCompatibleProviderUsesChatCompletions() throws Exception {
         server.enqueue(new MockResponse()
                 .setHeader("Content-Type", "application/json")
-                .setBody("{\"model\":\"deepseek-chat\",\"choices\":[{\"message\":{\"content\":\"{\\\"total_score\\\":88}\"}}]}"));
+                .setBody("{\"model\":\"deepseek-chat\","
+                        + "\"choices\":[{\"message\":{\"content\":\"{\\\"total_score\\\":88}\"}}]}"));
         LlmConfig cfg = cfg(60);
         cfg.setProvider("CUSTOM");
         cfg.setApiBaseUrl(server.url("/v1").toString());

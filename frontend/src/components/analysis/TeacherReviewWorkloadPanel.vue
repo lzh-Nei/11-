@@ -92,10 +92,9 @@ async function load() {
   loading.value = true
   error.value = null
   try {
-    const [all, ai, review, history, recent] = await Promise.all([
+    const [all, ai, history, review] = await Promise.all([
       teacherWorkflowApi.list({ page: 1, size: 1, stage: 'all' }),
       teacherWorkflowApi.list({ page: 1, size: 1, stage: 'ai' }),
-      teacherWorkflowApi.list({ page: 1, size: 1, stage: 'review' }),
       teacherWorkflowApi.list({ page: 1, size: 1, stage: 'history' }),
       teacherWorkflowApi.list({ page: 1, size: 5, stage: 'review' })
     ])
@@ -105,7 +104,7 @@ async function load() {
       review: review.total,
       history: history.total
     }
-    pending.value = recent.records
+    pending.value = review.records
   } catch (e) {
     error.value = apiErrorMessage(e, '复核队列加载失败，请稍后重试')
   } finally {
@@ -136,12 +135,5 @@ onMounted(load)
 .bar-label {
   font-size: 12.5px;
   color: var(--aies-ink3);
-}
-.bar-track i {
-  display: block;
-  height: 100%;
-  border-radius: 999px;
-  background: var(--aies-brand);
-  transition: width var(--aies-t);
 }
 </style>

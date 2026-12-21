@@ -9,7 +9,7 @@ import lombok.Data;
 import java.time.LocalDateTime;
 
 /**
- * 在线聊天 DTO（V20）：会话摘要、消息视图、发送载荷与已读结果。
+ * 在线聊天 DTO（V20/V22）：会话摘要、消息视图、发送载荷、已读结果与班级群视图。
  */
 public final class ChatDtos {
 
@@ -35,6 +35,23 @@ public final class ChatDtos {
 
     /** 已读结果 */
     public record ReadResult(int updated) {
+    }
+
+    /** 班级群会话项：班级信息 + 最后一条消息 + 未读数 */
+    public record GroupContactVO(long classId, String className, String teacherName,
+                                 int memberCount, String lastContent, String lastSenderName,
+                                 LocalDateTime lastTime, long unread) {
+    }
+
+    /** 班级群消息视图（带发送人姓名，群内需要区分发言人） */
+    public record GroupMessageVO(long id, long classId, long senderId, String senderName,
+                                 String content, LocalDateTime createTime) {
+    }
+
+    /** 班级群发送载荷（班级由路径参数确定） */
+    public record GroupSendRequest(
+            @NotBlank(message = "消息内容不能为空") @Size(max = 1000, message = "消息不能超过1000字")
+            String content) {
     }
 
     /** 按发送人聚合的未读数（MyBatis 映射用，非对外契约） */

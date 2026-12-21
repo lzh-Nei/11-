@@ -2,6 +2,7 @@ package com.aies.service;
 
 import com.aies.common.BusinessException;
 import com.aies.common.ErrorCode;
+import com.aies.common.RoleCodes;
 import com.aies.dto.ReportExportVO;
 import com.aies.entity.ReportExportTask;
 import com.aies.mapper.ReportExportTaskMapper;
@@ -47,9 +48,9 @@ public class ReportExportService {
     private final ObjectMapper objectMapper;
 
     /** 创建导出任务并返回 QUEUED 状态（controller 随后调用 {@link #generate(long)} 异步执行） */
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public ReportExportVO create(LoginPrincipal principal) {
-        String scope = SCOPE_TEACHER.equals(principal.role()) ? SCOPE_TEACHER : "me";
+        String scope = RoleCodes.TEACHER.equals(principal.role()) ? SCOPE_TEACHER : "me";
         ReportExportTask task = new ReportExportTask();
         task.setRequestId(UUID.randomUUID().toString().replace("-", ""));
         task.setRequesterId(principal.userId());
@@ -116,7 +117,12 @@ public class ReportExportService {
         return new ExportFile(task.getFileName(), fileStorage.openStream(task.getFileKey()));
     }
 
-    /** 下载流元信息（调用方负责关闭 stream） */
+    /**
+     * 下载流元信息（调用方负责关闭 stream）
+     *
+     * @param fileName 文件名
+     * @param stream 调用方负责关闭的下载流
+     */
     public record ExportFile(String fileName, InputStream stream) {
     }
 

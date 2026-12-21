@@ -93,6 +93,22 @@ public class LocalFileStorage implements FileStorage {
         throw new BusinessException(ErrorCode.SYSTEM_ERROR.getCode(), "本地模式不支持签名URL");
     }
 
+    @Override
+    public void deleteHot(String key) {
+        validateKey(key);
+        try {
+            Files.deleteIfExists(resolveSafe(key));
+        } catch (IOException e) {
+            throw new BusinessException(ErrorCode.SYSTEM_ERROR.getCode(), "对象文件删除失败");
+        }
+    }
+
+    @Override
+    public void deleteCold(String key) {
+        validateKey(key);
+        deleteHot("cold/" + key);
+    }
+
     /** key→本地路径映射，resolve 后必须仍在 files/ 内（双保险防穿越） */
     private Path resolveSafe(String key) {
         Path target = fileDir.resolve(key).normalize();

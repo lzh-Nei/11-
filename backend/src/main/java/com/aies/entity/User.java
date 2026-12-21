@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
+import com.aies.security.ContactCipher;
 
 import java.time.LocalDateTime;
 
@@ -29,11 +30,33 @@ public class User {
     /** 姓名（PII，日志脱敏） */
     private String realName;
 
-    /** 手机号（PII，展示脱敏），短信登录/找回依据 */
+    /** 联系手机号（PII，展示脱敏） */
     private String phone;
 
     /** 邮箱，邮箱码登录/找回前置 */
     private String email;
+
+    public void setEmail(String value) {
+        email = ContactCipher.decode("email", value);
+    }
+
+    public void setPhone(String value) {
+        phone = ContactCipher.decode("phone", value);
+    }
+
+    /** 仅在同步插入时转换字段，保留 MyBatis 回填的主键。 */
+    public void insertWithProtectedContacts(java.util.function.Consumer<User> insert) {
+        String rawEmail = email;
+        String rawPhone = phone;
+        try {
+            email = ContactCipher.encode("email", rawEmail);
+            phone = ContactCipher.encode("phone", rawPhone);
+            insert.accept(this);
+        } finally {
+            email = rawEmail;
+            phone = rawPhone;
+        }
+    }
 
     /** 学生所属班级，外键在 V2 迁移补加 */
     private Long classId;

@@ -55,15 +55,25 @@ async function onSend() {
   }
   sending.value = true
   try {
-    await authApi.emailCode({
+    const result = await authApi.emailCode({
       username: props.username,
       email: props.email,
       scene: props.scene,
       captchaId: props.captchaId,
       captchaCode: props.captchaCode
     })
-    // 未配置邮件服务时后端仍会生成验证码；页面统一按已发送提示，不暴露模拟细节
-    ElMessage.success('验证码已发送，请查收邮箱')
+    if (result.simulated && !result.mockCode) {
+      ElMessage.warning('当前环境未投递邮件，请联系管理员确认绑定邮箱和邮件服务')
+      startCountdown()
+      emit('sent')
+      return
+    }
+    if (result.simulated && result.mockCode) {
+      emit('update:code', result.mockCode)
+      ElMessage.info('已填入本次开发环境验证码')
+    } else {
+      ElMessage.success(`请到绑定邮箱 ${props.email} 的收件箱或垃圾邮件查收`)
+    }
     startCountdown()
     emit('sent')
   } catch (e) {
