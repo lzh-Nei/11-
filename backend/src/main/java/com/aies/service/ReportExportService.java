@@ -48,7 +48,7 @@ public class ReportExportService {
     private final ObjectMapper objectMapper;
 
     /** 创建导出任务并返回 QUEUED 状态（controller 随后调用 {@link #generate(long)} 异步执行） */
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public ReportExportVO create(LoginPrincipal principal) {
         String scope = RoleCodes.TEACHER.equals(principal.role()) ? SCOPE_TEACHER : "me";
         ReportExportTask task = new ReportExportTask();

@@ -47,6 +47,7 @@ public class UploadController {
     public ChunkResult chunk(@RequestParam String uploadId,
                              @RequestParam int chunkIndex,
                              @RequestParam("file") MultipartFile file) throws IOException {
+        store.requireOwner(uploadId, PrincipalUtils.current().userId());
         return store.saveChunk(uploadId, chunkIndex, file);
     }
 
@@ -54,6 +55,7 @@ public class UploadController {
     @PreAuthorize("hasAuthority('submission:upload')")
     @PostMapping("/complete")
     public CompleteResponse complete(@RequestParam String uploadId) throws IOException {
+        store.requireOwner(uploadId, PrincipalUtils.current().userId());
         return store.complete(uploadId);
     }
 
@@ -68,6 +70,7 @@ public class UploadController {
     @PreAuthorize("hasAuthority('submission:upload')")
     @PostMapping("/corrupt-chunk")
     public ChunkResult corrupt(@RequestParam String uploadId) throws IOException {
+        store.requireOwner(uploadId, PrincipalUtils.current().userId());
         return store.corruptRandomChunk(uploadId);
     }
 }

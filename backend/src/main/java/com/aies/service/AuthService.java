@@ -40,6 +40,10 @@ import java.util.regex.Pattern;
 @Service
 @RequiredArgsConstructor
 public class AuthService {
+    private static final int LOGIN_PER_MINUTE = 10;
+    private static final int REGISTRATION_PER_MINUTE = 10;
+    private static final int EMAIL_PER_MINUTE = 5;
+    private static final int WINDOW_SECONDS = 60;
 
     /** S-02 防枚举统一文案（登录/找回失败禁分叉提示） */
     public static final String AUTH_FAIL_MSG = "账号或密码错误";
@@ -69,7 +73,7 @@ public class AuthService {
      * A-01 账号密码登录：锁定检查 → 限流(10/min/IP) → 图形码(一次性) → BCrypt比对 → 签发AT/RT。
      */
     public LoginResponse login(LoginRequest request, String clientIp) {
-        if (!rateLimiter.tryAcquire(RedisKeys.loginLimit(clientIp), 10, 60)) {
+        if (!rateLimiter.tryAcquire(RedisKeys.loginLimit(clientIp), LOGIN_PER_MINUTE, WINDOW_SECONDS)) {
             throw new BusinessException(ErrorCode.CODE_SEND_TOO_FREQUENT);
         }
         checkNotLocked(request.getUsername());
@@ -95,7 +99,7 @@ public class AuthService {
      * SMTP投递（失败→40004降级）由 EmailCodeService 执行。</p>
      */
     public EmailCodeSendResponse sendEmailCode(EmailCodeSendRequest request, String clientIp) {
-        if (!rateLimiter.tryAcquire(RedisKeys.emailCodeLimit(clientIp), 5, 60)) {
+        if (!rateLimiter.tryAcquire(RedisKeys.emailCodeLimit(clientIp), EMAIL_PER_MINUTE, WINDOW_SECONDS)) {
             throw new BusinessException(ErrorCode.CODE_SEND_TOO_FREQUENT);
         }
         captchaService.verify(request.getCaptchaId(), request.getCaptchaCode());
@@ -130,7 +134,7 @@ public class AuthService {
      * A-07 邮箱验证码登录（UC-42）：限流(10/min/IP) → 锁定检查 → 邮箱码(一次性) → 签发AT/RT。
      */
     public LoginResponse loginByEmail(EmailLoginRequest request, String clientIp) {
-        if (!rateLimiter.tryAcquire(RedisKeys.loginLimit(clientIp), 10, 60)) {
+        if (!rateLimiter.tryAcquire(RedisKeys.loginLimit(clientIp), LOGIN_PER_MINUTE, WINDOW_SECONDS)) {
             throw new BusinessException(ErrorCode.CODE_SEND_TOO_FREQUENT);
         }
         String username = request.getUsername().trim();
@@ -154,7 +158,7 @@ public class AuthService {
      * 低级失败白白消耗用户的一次发送冷却。</p>
      */
     public UserVO register(RegisterRequest request, String clientIp) {
-        if (!rateLimiter.tryAcquire(RedisKeys.registerLimit(clientIp), 10, 60)) {
+        if (!rateLimiter.tryAcquire(RedisKeys.registerLimit(clientIp), REGISTRATION_PER_MINUTE, WINDOW_SECONDS)) {
             throw new BusinessException(ErrorCode.CODE_SEND_TOO_FREQUENT);
         }
         captchaService.verify(request.getCaptchaId(), request.getCaptchaCode());
@@ -185,7 +189,7 @@ public class AuthService {
         user.setFirstLogin(1);
 
         try {
-            userMapper.insert(user);
+            user.insertWithProtectedContacts(userMapper::insert);
         } catch (DuplicateKeyException e) {
             // 并发注册时由数据库唯一索引兜底
             throw new BusinessException(ErrorCode.USERNAME_REGISTERED);
@@ -201,7 +205,7 @@ public class AuthService {
      * 无论命中与否由 Controller 以统一文案返回 code=0；重置码不回显（含dev模拟模式）。
      */
     public void forgotPassword(ForgotPasswordRequest request, String clientIp) {
-        if (!rateLimiter.tryAcquire(RedisKeys.emailCodeLimit(clientIp), 5, 60)) {
+        if (!rateLimiter.tryAcquire(RedisKeys.emailCodeLimit(clientIp), EMAIL_PER_MINUTE, WINDOW_SECONDS)) {
             throw new BusinessException(ErrorCode.CODE_SEND_TOO_FREQUENT);
         }
         captchaService.verify(request.getCaptchaId(), request.getCaptchaCode());
@@ -260,7 +264,7 @@ public class AuthService {
     public LoginResponse refresh(String refreshToken) {
         JwtService.TokenPair pair = jwtService.rotateRefreshToken(refreshToken);
         return new LoginResponse(pair.accessToken(), pair.refreshToken(), pair.role(),
-                isFirstLogin(pair.userId()));
+                isFirstLogin(pair.userId()), permissionCache.load(pair.userId()));
     }
 
     private LoginResponse doLogin(User user) {
@@ -271,7 +275,7 @@ public class AuthService {
         JwtService.TokenPair pair =
                 jwtService.issueTokens(user.getId(), jwtService.primaryRole(user.getId()));
         return new LoginResponse(pair.accessToken(), pair.refreshToken(), pair.role(),
-                user.getFirstLogin() != null && user.getFirstLogin() == 1);
+                user.getFirstLogin() != null && user.getFirstLogin() == 1, permissionCache.load(pair.userId()));
     }
 
     /* ===== 密码强度 / 邮箱格式（30013 / 30005） ===== */

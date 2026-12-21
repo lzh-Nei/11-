@@ -79,6 +79,7 @@ class SubmissionServiceTest {
     void setUp() {
         submissionMapper = mock(SubmissionMapper.class);
         taskMapper = mock(TaskMapper.class);
+        when(taskMapper.availableReturn(anyLong(), anyLong())).thenReturn(null);
         taskService = mock(TaskService.class);
         fileStorage = mock(FileStorage.class);
         virusScanHook = mock(VirusScanHook.class);
@@ -267,6 +268,30 @@ class SubmissionServiceTest {
         verify(commandPublisher).sendParse(message.capture());
         assertThat(message.getValue().submissionId()).isEqualTo(100L);
         verify(eventPublisher).publishEvent(any(RecommendCacheEvictEvent.class));
+    }
+
+    @Test
+    void secondActiveSubmissionRequiresTeacherReturn() {
+        stubVisibleTask();
+        when(taskMapper.activeSubmissionCount(1L, 3L)).thenReturn(1L);
+        assertThatThrownBy(() -> submissionService.submit(1L, docxFile(), student))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getMessage()).contains("打回"));
+        verify(fileStorage, never()).store(anyString(), any(InputStream.class), anyLong());
+    }
+
+    @Test
+    void teacherApprovedReturnAllowsOneSubmissionAfterDeadline() {
+        stubVisibleTask();
+        Task closed = publishedTask();
+        closed.setStatus("CLOSED");
+        closed.setDeadline(LocalDateTime.now().minusDays(1));
+        when(taskService.requireVisible(1L, student)).thenReturn(closed);
+        when(taskMapper.availableReturn(1L, 3L)).thenReturn(99L);
+        when(taskMapper.consumeReturn(99L)).thenReturn(1);
+        when(submissionMapper.selectMaxVersion(1L, 3L)).thenReturn(0);
+        assertThat(submissionService.submit(1L, docxFile(), student).getVersionNo()).isEqualTo(1);
+        verify(taskMapper).consumeReturn(99L);
     }
 
     /** 例11 并发撞唯一键 → 30000"提交冲突"（DuplicateKey 全局映射的就地纠正） */

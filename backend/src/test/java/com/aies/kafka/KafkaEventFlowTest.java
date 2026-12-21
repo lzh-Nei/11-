@@ -34,7 +34,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
  * 可在 CI 中独立运行：mvn -Dtest=KafkaEventFlowTest test。</p>
  */
 @SpringJUnitConfig
-@EmbeddedKafka(partitions = 1, topics = KafkaEventFlowTest.TOPIC)
+@EmbeddedKafka(partitions = 1,
+        topics = {KafkaEventFlowTest.TOPIC, com.aies.service.BehaviorFeatureFlow.TOPIC})
 class KafkaEventFlowTest {
 
     static final String TOPIC = "aies.test.events";
@@ -45,6 +46,37 @@ class KafkaEventFlowTest {
     /** 让 @SpringJUnitConfig 有确定的空配置（EmbeddedKafka 自身注册 broker Bean） */
     @Configuration
     static class Config {
+    }
+
+    @Test
+    void behaviorSignalContract() throws Exception {
+        String topic = com.aies.service.BehaviorFeatureFlow.TOPIC;
+        var producer = KafkaTestUtils.producerProps(broker);
+        producer.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
+        producer.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG,
+                org.springframework.kafka.support.serializer.JsonSerializer.class);
+        var factory = new DefaultKafkaProducerFactory<String, Object>(producer);
+        var props = KafkaTestUtils.consumerProps("test-features", "false", broker);
+        props.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
+        props.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG,
+                org.springframework.kafka.support.serializer.JsonDeserializer.class);
+        props.put("spring.json.trusted.packages", "com.aies.model");
+        var features = org.mockito.Mockito.mock(com.aies.service.RecommendationFeatures.class);
+        var redis = org.mockito.Mockito.mock(org.springframework.data.redis.core.StringRedisTemplate.class);
+        var flow = new com.aies.service.BehaviorFeatureFlow(new KafkaTemplate<>(factory), features, redis);
+        var signal = new com.aies.model.BehaviorSignal(7L, true);
+        try (var consumer = new DefaultKafkaConsumerFactory<String, com.aies.model.BehaviorSignal>(props)
+                .createConsumer()) {
+            broker.consumeFromAnEmbeddedTopic(consumer, topic);
+            flow.publish(signal);
+            var received = KafkaTestUtils.getSingleRecord(consumer, topic, Duration.ofSeconds(15));
+            assertEquals("7", received.key());
+            assertEquals(signal, received.value());
+            flow.consume(received.value(), consumer::commitSync);
+            org.mockito.Mockito.verify(redis).convertAndSend(com.aies.service.RecommendationFeatures.CHANNEL, "7");
+        } finally {
+            factory.destroy();
+        }
     }
 
     @Test

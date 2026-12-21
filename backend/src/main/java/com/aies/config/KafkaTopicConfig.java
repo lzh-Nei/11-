@@ -87,7 +87,7 @@ public class KafkaTopicConfig {
         return args -> {
             try {
                 kafkaAdmin.initialize();
-                log.info("Kafka 主题初始化完成（6 个主题已同步到 broker）");
+                log.info("Kafka 主题初始化完成（已同步到 broker）");
             } catch (Exception e) {
                 log.warn("Kafka 主题初始化失败（broker 未就绪？）: {}", e.getMessage());
             }
@@ -104,6 +104,10 @@ public class KafkaTopicConfig {
         DeadLetterPublishingRecoverer recoverer = new DeadLetterPublishingRecoverer(
                 kafkaTemplate,
                 (record, ex) -> new TopicPartition(record.topic() + DLT_SUFFIX, record.partition()));
-        return new DefaultErrorHandler(recoverer, new FixedBackOff(1000L, 2L));
+        recoverer.setFailIfSendResultIsError(true);
+        recoverer.setWaitForSendResultTimeout(java.time.Duration.ofSeconds(30));
+        var handler = new DefaultErrorHandler(recoverer, new FixedBackOff(1000L, 2L));
+        handler.setCommitRecovered(true);
+        return handler;
     }
 }

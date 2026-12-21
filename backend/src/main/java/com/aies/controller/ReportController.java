@@ -42,6 +42,9 @@ import java.time.format.DateTimeFormatter;
 @RequestMapping("/api/reports")
 @RequiredArgsConstructor
 public class ReportController {
+    private static final String CSV = "csv";
+    private static final String PDF = "pdf";
+    private static final String XLSX = "xlsx";
 
     private final ReportQueryService reportQueryService;
     private final ReportExportService reportExportService;
@@ -82,7 +85,7 @@ public class ReportController {
     @GetMapping("/export")
     public void export(@RequestParam(defaultValue = "csv") String format,
                        HttpServletResponse response) throws IOException {
-        if (!"csv".equals(format) && !"xlsx".equals(format) && !"pdf".equals(format)) {
+        if (!CSV.equals(format) && !XLSX.equals(format) && !PDF.equals(format)) {
             response.sendError(HttpServletResponse.SC_BAD_REQUEST, "Unsupported report format");
             return;
         }
@@ -91,11 +94,11 @@ public class ReportController {
                 ? reportQueryService.overviewForTeacher(p.userId())
                 : reportQueryService.overviewForMe(p.userId());
         String name = "报表-" + LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE) + "." + format;
-        if ("csv".equals(format)) {
+        if (CSV.equals(format)) {
             writeCsv(response, dto, name);
             return;
         }
-        boolean pdf = "pdf".equals(format);
+        boolean pdf = PDF.equals(format);
         byte[] bytes = pdf ? ReportDocument.pdf(dto) : ReportDocument.xlsx(dto);
         response.setContentType(pdf ? MediaType.APPLICATION_PDF_VALUE
                 : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");

@@ -12,7 +12,14 @@ import org.apache.ibatis.annotations.Param;
 @Mapper
 public interface ChatGroupReadMapper extends BaseMapper<ChatGroupRead> {
 
-    /** 首次插入游标，重复打开会话则取较大值推进（并发打开同一群不会回退） */
+    /**
+     * 首次插入游标，重复打开会话则取较大值推进（并发打开同一群不会回退）
+     *
+     * @param userId 用户编号
+     * @param classId 班级编号
+     * @param lastReadId 由当前班级消息取得的已读上界
+     * @return 数据库报告的受影响行数
+     */
     @Insert("""
             INSERT INTO chat_group_read (user_id, class_id, last_read_id, update_time)
             VALUES (#{userId}, #{classId}, #{lastReadId}, NOW())

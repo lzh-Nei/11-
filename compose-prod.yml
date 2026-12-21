@@ -20,6 +20,8 @@ services:
     mem_limit: 800m
 
   redis:
+    # 128 MiB 容器为客户端缓冲、分配器碎片和持久化保留余量。
+    command: ["redis-server", "--maxmemory", "${AIES_REDIS_PROD_MAXMEMORY:-80mb}", "--maxmemory-policy", "noeviction"]
     ports: !reset []
     restart: unless-stopped
     mem_limit: 128m
@@ -51,7 +53,7 @@ services:
   ollama: !reset null
   ollama-init: !reset null
 
-  app:
+  app: &prod_app
     ports: !reset []
     environment:
       # 浏览器下载签名 URL 的地址：必须是公网可达地址，写成 localhost 会导致"能登录但下载全失败"
@@ -73,6 +75,9 @@ services:
         condition: service_healthy
     restart: unless-stopped
     mem_limit: 1100m
+
+  app2:
+    <<: *prod_app
 
   nginx:
     ports: !override

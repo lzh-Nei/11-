@@ -83,7 +83,8 @@ public class DownloadController {
                 return;
             }
             long s = ranges.get(0).getRangeStart(size);
-            long e = ranges.get(0).getRangeEnd(size); // 对超出部分会自动收敛到 size-1
+            // 对超出部分会自动收敛到 size-1
+            long e = ranges.get(0).getRangeEnd(size);
             if (s > e || s >= size) {
                 rangeNotSatisfiable(response, size);
                 return;

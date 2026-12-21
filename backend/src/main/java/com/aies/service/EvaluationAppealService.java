@@ -52,7 +52,8 @@ public class EvaluationAppealService {
     private final EvaluationAppealMapper appealMapper;
     private final NotificationService notificationService;
 
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
+    @OperationLog(value = "APPEAL_CREATE", module = "evaluation", target = "evaluation")
     public AppealResult appeal(long evaluationId, String reason, LoginPrincipal principal) {
         if (!RoleCodes.STUDENT.equals(principal.role())) {
             throw new BusinessException(ErrorCode.NOT_FOUND);
@@ -93,6 +94,8 @@ public class EvaluationAppealService {
         appeal.setAssignedTeacherId(assignedTeacherId);
         appeal.setCreateTime(LocalDateTime.now());
         appealMapper.insert(appeal);
+        OperationAuditConfig.link("taskId", submission.getTaskId());
+        OperationAuditConfig.link("submissionId", submission.getId());
         User teacher = userMapper.selectById(assignedTeacherId);
         String name = teacher == null ? null
                 : (teacher.getRealName() == null || teacher.getRealName().isBlank()
@@ -124,14 +127,15 @@ public class EvaluationAppealService {
         EvaluationAppeal appeal = requireAppeal(appealId);
         boolean student = Objects.equals(appeal.getStudentId(), principal.userId());
         boolean teacher = Objects.equals(appeal.getAssignedTeacherId(), principal.userId());
-        if (!student && !teacher && !"ADMIN".equals(principal.role())) {
+        if (!student && !teacher && !com.aies.common.RoleCodes.ADMIN.equals(principal.role())) {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
-        return toVOs(List.of(appeal)).get(0);
+        return toAppealViews(List.of(appeal)).get(0);
     }
 
     /** 学生撤回：仅本人且 PENDING；撤回后通知被指派教师 */
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
+    @OperationLog(value = "APPEAL_WITHDRAW", module = "evaluation", target = "appeal")
     public void withdraw(long appealId, LoginPrincipal principal) {
         EvaluationAppeal appeal = requireAppeal(appealId);
         if (!Objects.equals(appeal.getStudentId(), principal.userId())) {
@@ -141,6 +145,8 @@ public class EvaluationAppealService {
             throw new BusinessException(ErrorCode.PARAM_ERROR, "仅待处理的申诉可撤回");
         }
         LocalDateTime now = LocalDateTime.now();
+        OperationAuditConfig.link("evaluationId", appeal.getEvaluationId());
+        OperationAuditConfig.link("submissionId", appeal.getSubmissionId());
         appeal.setStatus(STATUS_CANCELED);
         appeal.setResolvedTime(now);
         appeal.setHandledTime(now);
@@ -154,7 +160,8 @@ public class EvaluationAppealService {
     }
 
     /** 教师驳回：仅被指派教师且 PENDING；驳回理由 5-500 字，通知学生 */
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
+    @OperationLog(value = "APPEAL_REJECT", module = "evaluation", target = "appeal")
     public void reject(long appealId, String reason, LoginPrincipal principal) {
         EvaluationAppeal appeal = requireAppeal(appealId);
         if (!Objects.equals(appeal.getAssignedTeacherId(), principal.userId())) {
@@ -169,6 +176,8 @@ public class EvaluationAppealService {
                     "驳回理由至少" + MIN_REJECT_REASON_LEN + "个字");
         }
         LocalDateTime now = LocalDateTime.now();
+        OperationAuditConfig.link("evaluationId", appeal.getEvaluationId());
+        OperationAuditConfig.link("submissionId", appeal.getSubmissionId());
         appeal.setStatus(STATUS_REJECTED);
         appeal.setRejectReason(text);
         appeal.setHandledTime(now);
@@ -190,12 +199,12 @@ public class EvaluationAppealService {
 
     private Page<AppealVO> toPage(Page<EvaluationAppeal> result) {
         Page<AppealVO> page = new Page<>(result.getCurrent(), result.getSize(), result.getTotal());
-        page.setRecords(toVOs(result.getRecords()));
+        page.setRecords(toAppealViews(result.getRecords()));
         return page;
     }
 
     /** 批量回填任务标题与学生/教师姓名，避免逐行查询 */
-    private List<AppealVO> toVOs(List<EvaluationAppeal> appeals) {
+    private List<AppealVO> toAppealViews(List<EvaluationAppeal> appeals) {
         if (appeals.isEmpty()) {
             return List.of();
         }

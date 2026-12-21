@@ -46,6 +46,9 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class TaskService {
+    private static final String ARCHIVED_STAGE = "archived";
+    private static final String SUBMITTED_STATE = "SUBMITTED";
+    private static final String PENDING_STATE = "PENDING";
 
     private static final String STATUS_DRAFT = "DRAFT";
     private static final String STATUS_PUBLISHED = "PUBLISHED";
@@ -64,7 +67,8 @@ public class TaskService {
      * T-01 创建任务（UC-10）：deadline→30006 / 班级归属→40301 / Σ≠100→40001，
      * 通过后 DRAFT 落库 + 指标集同事务写入。
      */
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
+    @OperationLog(value = "TASK_CREATE", module = "task", target = "task")
     public TaskVO create(TaskCreateRequest request, LoginPrincipal principal) {
         // UC-10 E2：截止时间早于当前→30006（Bean Validation只能给30000，故在应用层判）
         if (request.getDeadline().isBefore(LocalDateTime.now())) {
@@ -119,7 +123,8 @@ public class TaskService {
     }
 
     /** 编辑任务：草稿可全量修改；已发布任务在无提交时可改结构，有提交时仅可改标题/说明/截止时间 */
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
+    @OperationLog(value = "TASK_UPDATE", module = "task", target = "task")
     public TaskVO update(long taskId, TaskCreateRequest request, LoginPrincipal principal) {
         Task task = requireManageable(taskId, principal, "编辑");
         validateTaskFields(request, principal);
@@ -168,6 +173,7 @@ public class TaskService {
     }
 
     /** 发布教师归档自己的已截止任务，保留任务和所有关联记录。 */
+    @OperationLog(value = "TASK_ARCHIVE", module = "task", target = "task")
     public void archive(long taskId, LoginPrincipal principal) {
         Task task = taskMapper.selectById(taskId);
         if (task == null || !RoleCodes.TEACHER.equals(principal.role())
@@ -192,7 +198,8 @@ public class TaskService {
     }
 
     /** 删除任务：草稿/已发布均可，但已有学生提交的任务禁止删除 */
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
+    @OperationLog(value = "TASK_DELETE", module = "task", target = "task")
     public void delete(long taskId, LoginPrincipal principal) {
         requireManageable(taskId, principal, "删除");
         long submissions = submissionMapper.selectCount(new LambdaQueryWrapper<Submission>()
@@ -289,7 +296,8 @@ public class TaskService {
      * <p>截止自动关闭：由 {@code ScheduledMaintenanceService} 每分钟扫描
      * PUBLISHED 且 deadline 已过的任务并置 CLOSED（原 W6-C2 TODO 已落地）。</p>
      */
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
+    @OperationLog(value = "TASK_PUBLISH", module = "task", target = "task")
     public TaskVO publish(long taskId, LoginPrincipal principal) {
         Task task = taskMapper.selectById(taskId);
         if (task == null) {
@@ -326,7 +334,7 @@ public class TaskService {
     }
 
     /** 定时任务入口：关闭已过截止时间的已发布任务，返回更新条数 */
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public int closeExpiredTasks(LocalDateTime now) {
         // 先取受影响班级再关闭：关闭后这些班的推荐缓存必须失效，否则最多残留一个 TTL
         List<Long> classIds = taskMapper.selectExpiredPublishedClassIds(now);
@@ -419,8 +427,12 @@ public class TaskService {
                              String stage, String submitState, Sort sort,
                              LoginPrincipal principal) {
         LambdaQueryWrapper<Task> wrapper = new LambdaQueryWrapper<>();
-        if ("archived".equals(stage) && !RoleCodes.STUDENT.equals(principal.role())) {
+        if (ARCHIVED_STAGE.equals(stage) && !RoleCodes.STUDENT.equals(principal.role())) {
             wrapper.isNotNull(Task::getArchivedAt);
+        } else if (RoleCodes.STUDENT.equals(principal.role())) {
+            wrapper.and(w -> w.isNull(Task::getArchivedAt).or().inSql(Task::getId,
+                    "SELECT task_id FROM submission_return_request WHERE student_id=" + principal.userId()
+                            + " AND status='APPROVED' AND consumed_at IS NULL"));
         } else {
             wrapper.isNull(Task::getArchivedAt);
         }
@@ -475,7 +487,7 @@ public class TaskService {
         }
     }
 
-    /* ===== S-05 IDOR 归属校验（04-04 §三：task详情——学生=本班+PUBLISHED；教师=本人） =====
+    /** 任务详情按班级、发布状态和教师归属限制可见性。
      * public：submission 域（UC-16）复用同形规则，保证 40400 防探测口径单源。 */
     public Task requireVisible(long taskId, LoginPrincipal principal) {
         Task task = taskMapper.selectById(taskId);
@@ -527,6 +539,8 @@ public class TaskService {
             return;
         }
         List<Long> taskIds = records.stream().map(TaskVO::getId).toList();
+        List<Long> returnedTasks = taskMapper.availableReturnTasks(studentId, taskIds);
+        records.forEach(vo -> vo.setMyResubmitAllowed(returnedTasks.contains(vo.getId())));
         List<Submission> submissions = submissionMapper.selectList(
                 new LambdaQueryWrapper<Submission>()
                         .eq(Submission::getStudentId, studentId)
@@ -536,13 +550,13 @@ public class TaskService {
         if (submissions.isEmpty()) {
             return;
         }
-        Map<Long, Submission> latestByTask = new HashMap<>();
+        Map<Long, Submission> latestByTask = new HashMap<>(records.size());
         for (Submission submission : submissions) {
             latestByTask.putIfAbsent(submission.getTaskId(), submission);
         }
         List<Long> submissionIds = latestByTask.values().stream()
                 .map(Submission::getId).toList();
-        Map<Long, EvaluationResult> evalMap = new HashMap<>();
+        Map<Long, EvaluationResult> evalMap = new HashMap<>(submissionIds.size());
         evaluationResultMapper.selectList(new LambdaQueryWrapper<EvaluationResult>()
                         .in(EvaluationResult::getSubmissionId, submissionIds))
                 .forEach(result -> evalMap.put(result.getSubmissionId(), result));
@@ -591,11 +605,10 @@ public class TaskService {
         // “待提交/已提交”筛选：子查询限定本人未取消提交（id 为 long，无拼接风险）
         if (StringUtils.hasText(submitState)) {
             String submittedTaskSql = "SELECT task_id FROM submission WHERE student_id = "
-                    + principal.userId() + " AND (canceled = 0 OR canceled IS NULL)"
-                    + " AND (parse_status IS NULL OR parse_status <> 'FAILED')";
-            if ("SUBMITTED".equalsIgnoreCase(submitState)) {
+                    + principal.userId() + " AND (canceled = 0 OR canceled IS NULL)";
+            if (SUBMITTED_STATE.equalsIgnoreCase(submitState)) {
                 wrapper.inSql(Task::getId, submittedTaskSql);
-            } else if ("PENDING".equalsIgnoreCase(submitState)) {
+            } else if (PENDING_STATE.equalsIgnoreCase(submitState)) {
                 wrapper.notInSql(Task::getId, submittedTaskSql);
             }
         }

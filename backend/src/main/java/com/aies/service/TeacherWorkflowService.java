@@ -38,6 +38,7 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class TeacherWorkflowService {
+    private static final String ALL_STAGES = "all";
 
 
     private final TaskMapper taskMapper;
@@ -55,13 +56,14 @@ public class TeacherWorkflowService {
         }
         List<Task> ownTasks = taskMapper.selectList(new LambdaQueryWrapper<Task>()
                 .eq(Task::getTeacherId, principal.userId()));
-        Map<Long, Task> taskMap = new HashMap<>();
+        Map<Long, Task> taskMap = new HashMap<>(ownTasks.size());
         ownTasks.forEach(task -> taskMap.put(task.getId(), task));
 
         List<Submission> submissions = new ArrayList<>();
         if (!ownTasks.isEmpty()) {
             submissions.addAll(submissionMapper.selectList(new LambdaQueryWrapper<Submission>()
-                    .in(Submission::getTaskId, ownTasks.stream().map(Task::getId).toList())));
+                    .in(Submission::getTaskId, ownTasks.stream().map(Task::getId).toList())
+                    .apply(SubmissionMapper.LATEST_ACTIVE)));
         }
 
         // 申诉改派：即使不是自己任务，也进入当前教师的待复核/历史。
@@ -187,7 +189,7 @@ public class TeacherWorkflowService {
     }
 
     private boolean matchesStage(TeacherWorkflowVO vo, String stage) {
-        if (stage == null || stage.isBlank() || "all".equals(stage)) {
+        if (stage == null || stage.isBlank() || ALL_STAGES.equals(stage)) {
             return true;
         }
         String status = vo.getEvaluationStatus();
@@ -230,9 +232,9 @@ public class TeacherWorkflowService {
                             .in(EvaluationAppeal::getEvaluationId, evaluationIds))
                     .forEach(appeal -> {
                         EvaluationAppeal existing = appealsByEvaluation.get(appeal.getEvaluationId());
-                        if (existing == null
-                                || ("RESOLVED".equals(existing.getStatus())
-                                && "PENDING".equals(appeal.getStatus()))) {
+                        boolean pending = "PENDING".equals(appeal.getStatus());
+                        boolean usePending = existing != null && "RESOLVED".equals(existing.getStatus()) && pending;
+                        if (existing == null || usePending) {
                             appealsByEvaluation.put(appeal.getEvaluationId(), appeal);
                         }
                     });

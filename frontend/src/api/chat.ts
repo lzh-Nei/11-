@@ -56,8 +56,8 @@ export const chatApi = {
   async send(receiverId: number, content: string): Promise<ChatMessage> {
     return (await request.post('/chat/messages', { receiverId, content })) as unknown as ChatMessage
   },
-  async markRead(peerId: number): Promise<{ updated: number }> {
-    return (await request.post(`/chat/conversations/${peerId}/read`)) as unknown as {
+  async markRead(peerId: number, through?: number): Promise<{ updated: number }> {
+    return (await request.post(`/chat/conversations/${peerId}/read`, null, { params: { through } })) as unknown as {
       updated: number
     }
   },
@@ -77,8 +77,8 @@ export const chatApi = {
   async sendGroup(classId: number, content: string): Promise<ChatGroupMessage> {
     return (await request.post(`/chat/groups/${classId}/messages`, { content })) as unknown as ChatGroupMessage
   },
-  async markGroupRead(classId: number): Promise<{ updated: number }> {
-    return (await request.post(`/chat/groups/${classId}/read`)) as unknown as {
+  async markGroupRead(classId: number, through?: number): Promise<{ updated: number }> {
+    return (await request.post(`/chat/groups/${classId}/read`, null, { params: { through } })) as unknown as {
       updated: number
     }
   }

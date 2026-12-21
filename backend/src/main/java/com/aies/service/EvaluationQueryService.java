@@ -47,6 +47,10 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class EvaluationQueryService {
 
+    private static boolean ownsSubmission(LoginPrincipal principal, Submission submission) {
+        return submission != null && java.util.Objects.equals(submission.getStudentId(), principal.userId());
+    }
+
 
     /** E-04 limit 默认值与边界（UC-25：默认20，1~50越界→30000） */
     static final int DEFAULT_LIMIT = 20;
@@ -62,15 +66,14 @@ public class EvaluationQueryService {
     private final ObjectMapper objectMapper;
 
     /** E-01 评价当前值查询 */
+    @OperationLog(value = "VIEW_RESULT", module = "evaluation", target = "evaluation")
     public EvaluationVO getById(long evaluationId, LoginPrincipal principal) {
         EvaluationResult result = evaluationResultMapper.selectById(evaluationId);
         if (result == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
         Submission submission = submissionMapper.selectById(result.getSubmissionId());
-        if (RoleCodes.STUDENT.equals(principal.role())
-                && (submission == null || submission.getStudentId() == null
-                || principal.userId() != submission.getStudentId())) {
+        if (RoleCodes.STUDENT.equals(principal.role()) && !ownsSubmission(principal, submission)) {
             // IDOR：非本人提交的评价一律40400同形（不区分"不存在/无权"防探测）
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
@@ -164,9 +167,7 @@ public class EvaluationQueryService {
         if (submission == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
-        if (RoleCodes.STUDENT.equals(principal.role())
-                && (submission.getStudentId() == null
-                || principal.userId() != submission.getStudentId())) {
+        if (RoleCodes.STUDENT.equals(principal.role()) && !ownsSubmission(principal, submission)) {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
         if (RoleCodes.TEACHER.equals(principal.role())) {
@@ -208,7 +209,7 @@ public class EvaluationQueryService {
     private Map<Long, String> historyReviewerNames(List<EvaluationHistory> rows) {
         List<Long> ids = rows.stream().map(EvaluationHistory::getReviewerId)
                 .filter(Objects::nonNull).distinct().toList();
-        Map<Long, String> names = new HashMap<>();
+        Map<Long, String> names = new HashMap<>(ids.size());
         if (!ids.isEmpty()) {
             userMapper.selectBatchIds(ids).forEach(user -> names.put(user.getId(), user.getRealName()));
         }

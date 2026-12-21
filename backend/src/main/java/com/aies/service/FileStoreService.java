@@ -47,6 +47,9 @@ import java.util.stream.Stream;
  */
 @Service
 public class FileStoreService {
+    private static final int MAX_CHUNKS = 100_000;
+    private static final String HIDDEN_SUFFIX = ".hidden";
+    private static final String FILE_ID_REGEX = "[0-9a-fA-F]{32}";
 
     /** uploadId / fileId 均为 32 位十六进制，杜绝路径穿越 */
     private static final Pattern SAFE_ID = Pattern.compile("^[a-f0-9]{32}$");
@@ -70,7 +73,7 @@ public class FileStoreService {
 
     /**
      * 初始化分片上传。
-     * uploadId = md5(文件名|大小|最后修改时间|分片大小)：同一文件重复初始化会落到同一会话，
+     * uploadId = md5(用户|文件名|大小|最后修改时间|分片大小)：同一文件重复初始化会落到同一会话，
      * 从而扫描出“已上传分片”返回给客户端 —— 这就是上传断点续传的恢复依据。
      */
     public InitResponse initUpload(String fileName, long fileSize, long lastModified, long chunkSize,
@@ -79,11 +82,19 @@ public class FileStoreService {
         if (fileName == null || !SAFE_NAME.matcher(fileName).matches()) {
             throw new IllegalArgumentException("非法文件名");
         }
-        if (fileSize <= 0 || chunkSize <= 0 || totalChunks <= 0 || totalChunks > 100_000) {
+        if (fileSize <= 0 || chunkSize <= 0 || totalChunks <= 0 || totalChunks > MAX_CHUNKS
+                || (fileSize - 1) / chunkSize + 1 != totalChunks) {
             throw new IllegalArgumentException("文件大小 / 分片大小 / 分片数非法");
         }
         ensureDirs();
-        String uploadId = Md5Util.digest(fileName + "|" + fileSize + "|" + lastModified + "|" + chunkSize);
+        String fingerprint = fileName + "|" + fileSize + "|" + lastModified + "|" + chunkSize;
+        String uploadId = Md5Util.digest(uploaderId + "|" + fingerprint);
+        String legacy = Md5Util.digest(fingerprint);
+        Path old = chunkDir.resolve(legacy);
+        if (Files.isRegularFile(old.resolve("upload.json"))
+                && java.util.Objects.equals(readSession(old).uploaderId(), uploaderId)) {
+            uploadId = legacy;
+        }
         Path dir = chunkDir.resolve(uploadId);
         Files.createDirectories(dir);
         om.writeValue(dir.resolve("upload.json").toFile(),
@@ -110,6 +121,10 @@ public class FileStoreService {
         UploadSession session = readSession(dir);
         if (chunkIndex < 0 || chunkIndex >= session.totalChunks()) {
             throw new IllegalArgumentException("分片序号越界: " + chunkIndex);
+        }
+        long expected = Math.min(session.chunkSize(), session.fileSize() - chunkIndex * session.chunkSize());
+        if (file.getSize() != expected) {
+            throw new IllegalArgumentException("分片长度与声明不一致");
         }
         Path tmp = dir.resolve(chunkIndex + ".part");
         Path dest = dir.resolve(String.valueOf(chunkIndex));
@@ -188,7 +203,7 @@ public class FileStoreService {
                         LocalDateTime.now().withNano(0).toString(), session.uploaderId());
                 om.writeValue(fileDir.resolve(fileId + ".meta.json").toFile(), meta);
 
-                deleteRecursively(dir);   // 合并成功后清理分片
+                deleteRecursively(dir);
                 completeLocks.remove(uploadId);
                 return CompleteResponse.ok(meta, "合并完成，共 " + session.totalChunks() + " 个分片");
             } catch (Exception e) {
@@ -248,7 +263,7 @@ public class FileStoreService {
                 String metaName = p.getFileName().toString();
                 String id = metaName.substring(0, metaName.length() - ".meta.json".length());
                 // 已被提交记录引用的文件采用“从文件中心移除”软删除，保留原件供下载。
-                if (Files.exists(fileDir.resolve(id + ".hidden"))) {
+                if (Files.exists(fileDir.resolve(id + HIDDEN_SUFFIX))) {
                     return;
                 }
                 try {
@@ -272,17 +287,27 @@ public class FileStoreService {
         requireFile(id);
         Files.deleteIfExists(fileDir.resolve(id + ".bin"));
         Files.deleteIfExists(fileDir.resolve(id + ".meta.json"));
-        Files.deleteIfExists(fileDir.resolve(id + ".hidden"));
+        Files.deleteIfExists(fileDir.resolve(id + HIDDEN_SUFFIX));
     }
 
     /** 从文件中心移除（软删除）：保留原件，避免已提交作业的下载链接失效。 */
     public boolean isHidden(String id) {
-        return Files.exists(fileDir.resolve(id + ".hidden"));
+        return Files.exists(fileDir.resolve(id + HIDDEN_SUFFIX));
     }
 
     public void hide(String id) throws IOException {
         requireFile(id);
-        Files.createFile(fileDir.resolve(id + ".hidden"));
+        Files.createFile(fileDir.resolve(id + HIDDEN_SUFFIX));
+    }
+
+    /** 仅清除旧版 UUID 文件登记及原件；无记录时幂等成功。 */
+    public void deleteLegacySubmission(String id) throws IOException {
+        if (id == null || !id.matches(FILE_ID_REGEX)) {
+            return;
+        }
+        Files.deleteIfExists(fileDir.resolve(id + ".bin"));
+        Files.deleteIfExists(fileDir.resolve(id + ".meta.json"));
+        Files.deleteIfExists(fileDir.resolve(id + HIDDEN_SUFFIX));
     }
 
     public Path resolveFile(String id) {
@@ -326,6 +351,12 @@ public class FileStoreService {
             }
         } catch (Exception e) {
             return false;
+        }
+    }
+
+    public void requireOwner(String uploadId, long user) throws IOException {
+        if (!java.util.Objects.equals(readSession(requireUploadDir(uploadId)).uploaderId(), user)) {
+            throw new com.aies.common.BusinessException(com.aies.common.ErrorCode.NOT_FOUND);
         }
     }
 

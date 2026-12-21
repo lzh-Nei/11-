@@ -11,6 +11,9 @@ import java.util.concurrent.TimeUnit;
 
 /** 在本机识别截图。限制图像尺寸、并行度和子进程运行时间，避免挤占评分资源。 */
 final class ScreenshotOcr {
+    private static final int MAX_SIDE_PIXELS = 10000;
+    private static final int OCR_TIMEOUT_SECONDS = 40;
+    private static final int MAX_TEXT_BYTES = 1_000_000;
 
     static final int MAX_BYTES = 20 * 1024 * 1024;
 
@@ -36,7 +39,7 @@ final class ScreenshotOcr {
                 reader.setInput(image, true, true);
                 int width = reader.getWidth(0);
                 int height = reader.getHeight(0);
-                if (width <= 0 || height <= 0 || width > 10000 || height > 10000
+                if (width <= 0 || height <= 0 || width > MAX_SIDE_PIXELS || height > MAX_SIDE_PIXELS
                         || (long) width * height > 12_000_000L) {
                     throw new IOException("截图尺寸超限");
                 }
@@ -78,11 +81,11 @@ final class ScreenshotOcr {
         Process worker = new ProcessBuilder("tesseract", input.toString(), "stdout", "-l", "chi_sim+eng")
                 .redirectOutput(output.toFile()).redirectError(ProcessBuilder.Redirect.DISCARD).start();
         try {
-            if (!worker.waitFor(40, TimeUnit.SECONDS)) {
+            if (!worker.waitFor(OCR_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
                 worker.destroyForcibly().waitFor();
                 throw new IOException("截图识别超时");
             }
-            if (worker.exitValue() != 0 || Files.size(output) > 1_000_000) {
+            if (worker.exitValue() != 0 || Files.size(output) > MAX_TEXT_BYTES) {
                 throw new IOException("截图文字识别失败");
             }
         } catch (InterruptedException e) {

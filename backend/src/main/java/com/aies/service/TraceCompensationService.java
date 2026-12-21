@@ -84,7 +84,10 @@ public class TraceCompensationService {
             fileStorage.storeCold(row.getObjectKey(), in, bytes.length);
             row.setStatus(STATUS_DONE);
             row.setLastError(null);
-            traceCompensationMapper.updateById(row);
+            if (traceCompensationMapper.updateById(row) == 0) {
+                fileStorage.deleteCold(row.getObjectKey());
+                return;
+            }
             log.info("留痕补偿补写成功: traceId={} retryCount={}", row.getTraceId(), row.getRetryCount());
         } catch (Exception e) {
             int nextCount = row.getRetryCount() + 1;

@@ -7,12 +7,19 @@ import java.util.Locale;
  */
 public enum LlmProvider {
 
+    /** Ollama 本地模型，无需云端密钥。 */
     OLLAMA("Ollama 本地模型", null, false),
+    /** OpenAI，需要供应商密钥。 */
     OPENAI("OpenAI", "https://api.openai.com/v1", true),
+    /** DeepSeek，需要供应商密钥。 */
     DEEPSEEK("DeepSeek", "https://api.deepseek.com", true),
+    /** 通义千问（ DashScope ），需要供应商密钥。 */
     DASHSCOPE("通义千问（ DashScope ）", "https://dashscope.aliyuncs.com/compatible-mode/v1", true),
+    /** Moonshot Kimi，需要供应商密钥。 */
     MOONSHOT("Moonshot Kimi", "https://api.moonshot.cn/v1", true),
+    /** 智谱 GLM，需要供应商密钥。 */
     ZHIPU("智谱 GLM", "https://open.bigmodel.cn/api/paas/v4", true),
+    /** 自定义 OpenAI 兼容，需要供应商密钥。 */
     CUSTOM("自定义 OpenAI 兼容", null, true);
 
     private final String label;

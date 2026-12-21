@@ -65,7 +65,7 @@
       <el-input
         v-model="keywordFilter"
         class="search wide"
-        placeholder="动作/对象/明细关键字"
+        placeholder="trace:请求编号 或 动作 / 对象 / 明细"
         clearable
         @keyup.enter="reload"
       />
@@ -197,7 +197,27 @@ const ACTION_LABELS: Record<string, string> = {
   DISABLE_GOLDEN: '停用基准样本',
   DELETE_FILE: '删除文件',
   HIDE_FILE: '从文件中心移除',
+  TASK_CREATE: '创建任务',
+  TASK_UPDATE: '修改任务',
+  TASK_ARCHIVE: '归档任务',
+  TASK_DELETE: '删除任务',
+  TASK_PUBLISH: '发布任务',
+  SUBMIT_WORK: '提交作业',
+  SUBMISSION_CANCEL: '取消提交',
+  RETURN_REQUEST: '申请打回',
+  RETURN_DECIDE: '审批打回',
+  TEACHER_REVIEW: '教师复核',
+  MANUAL_SCORE: '人工评分',
+  AI_REQUEST: '发起AI评价',
+  AI_APPROVE: '通过AI评分',
   RE_EVALUATE: '重新评价',
+  VIEW_RESULT: '查看评价',
+  APPEAL_CREATE: '提交申诉',
+  APPEAL_WITHDRAW: '撤回申诉',
+  APPEAL_REJECT: '驳回申诉',
+  AI_RESULT: 'AI评价结果',
+  AI_FAILED: 'AI评价失败',
+  APPEAL_RESOLVE: '申诉复评完成',
   REPLAY_PARSE: '重放解析',
   REPLAY_EVALUATION: '重放评价'
 }
@@ -218,6 +238,9 @@ function targetLabel(target: string | null): string {
   if (kind === 'llm_config') return '模型配置'
   if (kind === 'golden') return `样本 #${value}`
   if (kind === 'prompt') return `提示词 ${value}`
+  if (kind === 'task') return `任务 #${value}`
+  if (kind === 'appeal') return `申诉 #${value}`
+  if (kind === 'returnRequest') return `打回申请 #${value}`
   if (kind === 'evaluation') return `评价 #${value}`
   if (kind === 'file') return '文件'
   if (kind === 'runtime_log') return '运行日志缓冲'

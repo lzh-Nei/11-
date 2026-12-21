@@ -30,6 +30,7 @@ import java.util.concurrent.TimeUnit;
 @Slf4j
 @Component
 public class KafkaQueueMetrics {
+    private static final int ADMIN_CONFIG_SIZE = 3;
 
     private static final int TIMEOUT_SECONDS = 3;
 
@@ -52,13 +53,13 @@ public class KafkaQueueMetrics {
      *
      * @param topic       主题名
      * @param groupId     消费组（主主题算 lag 用）
-     * @param deadLetter  true=死信主题（按 end offset 计条数，不减已提交 offset）
+     * @param deadLetter  true=死信主题，按当前保留的起止位点差估算，重放不清除历史记录
      */
     public Snapshot snapshot(String topic, String groupId, boolean deadLetter) {
         try (Admin admin = client()) {
             TopicDescription description = admin.describeTopics(Collections.singletonList(topic))
                     .topicNameValues().get(topic).get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
-            Map<TopicPartition, OffsetSpec> request = new HashMap<>();
+            Map<TopicPartition, OffsetSpec> request = new HashMap<>(description.partitions().size());
             description.partitions().forEach(p ->
                     request.put(new TopicPartition(topic, p.partition()), OffsetSpec.latest()));
             Map<TopicPartition, ListOffsetsResult.ListOffsetsResultInfo> ends =
@@ -69,12 +70,15 @@ public class KafkaQueueMetrics {
                 committed = admin.listConsumerGroupOffsets(groupId)
                         .partitionsToOffsetAndMetadata().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
             }
+            request.replaceAll((partition, spec) -> OffsetSpec.earliest());
+            var starts = admin.listOffsets(request).all().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
             long pending = 0L;
             for (Map.Entry<TopicPartition, ListOffsetsResult.ListOffsetsResultInfo> entry : ends.entrySet()) {
                 long end = entry.getValue().offset();
                 OffsetAndMetadata meta = committed.get(entry.getKey());
-                long done = meta == null ? 0L : meta.offset();
-                pending += deadLetter ? end : Math.max(0L, end - done);
+                long start = starts.get(entry.getKey()).offset();
+                long done = deadLetter || meta == null ? start : Math.max(start, meta.offset());
+                pending += Math.max(0L, end - done);
             }
 
             int consumers = 0;
@@ -95,7 +99,7 @@ public class KafkaQueueMetrics {
     }
 
     private Admin client() {
-        Map<String, Object> config = new HashMap<>();
+        Map<String, Object> config = new HashMap<>(ADMIN_CONFIG_SIZE);
         config.put(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
         config.put(AdminClientConfig.REQUEST_TIMEOUT_MS_CONFIG, 3000);
         config.put(AdminClientConfig.DEFAULT_API_TIMEOUT_MS_CONFIG, 3000);

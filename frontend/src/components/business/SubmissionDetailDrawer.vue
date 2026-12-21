@@ -13,7 +13,6 @@
         <el-descriptions-item label="文件名" :span="2">
           <FileLink :name="detail.fileName" :size="detail.fileSize" @download="download" />
         </el-descriptions-item>
-        <el-descriptions-item label="版本">v{{ detail.versionNo }}</el-descriptions-item>
         <el-descriptions-item label="类型">{{ fileKind(detail.fileName) }}</el-descriptions-item>
         <el-descriptions-item label="文件处理">
           <StatusTag :status="detail.parseStatus" />

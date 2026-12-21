@@ -34,6 +34,7 @@ import java.util.Map;
 public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
+    private final CorsConfig corsConfig;
     private final ObjectMapper objectMapper;
 
     /** 公开面：认证类接口（03-03 A-01/A-03/A-04/A-06~A-10）与健康探针 */
@@ -73,14 +74,14 @@ public class SecurityConfig {
         return http.build();
     }
 
-    /** dev 策略：放开全部来源（与 CorsConfig 同口径），生产收紧于 06-部署 */
+    /** HTTP 和 WebSocket 共用部署来源配置 */
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         var config = new CorsConfiguration();
-        config.setAllowedOriginPatterns(List.of("*"));
+        config.setAllowedOriginPatterns(List.of(corsConfig.origins()));
         config.setAllowedMethods(List.of("*"));
         config.setAllowedHeaders(List.of("*"));
-        config.setAllowCredentials(true);
+        config.setAllowCredentials(false);
         var source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", config);
         return source;

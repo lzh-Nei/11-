@@ -30,6 +30,7 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 @Component
 public class RuntimeLogCollector {
+    private static final String LOGBACK_NAMESPACE = "ch.qos.logback";
 
     /** 环形缓冲容量（条） */
     public static final int CAPACITY = 2000;
@@ -141,7 +142,7 @@ public class RuntimeLogCollector {
             return;
         }
         String loggerName = event.getLoggerName();
-        if (loggerName == null || loggerName.startsWith("ch.qos.logback")
+        if (loggerName == null || loggerName.startsWith(LOGBACK_NAMESPACE)
                 || loggerName.startsWith("com.aies.log.")) {
             return;
         }
@@ -153,10 +154,10 @@ public class RuntimeLogCollector {
                     event.getLevel().toString(),
                     loggerName,
                     event.getThreadName() == null ? "" : event.getThreadName(),
-                    truncate(event.getFormattedMessage(), MESSAGE_LIMIT),
+                    truncate(LogSanitizer.sanitize(event.getFormattedMessage()), MESSAGE_LIMIT),
                     event.getThrowableProxy() == null ? null
-                            : truncate(ThrowableProxyUtil.asString(event.getThrowableProxy()),
-                                    DETAIL_LIMIT));
+                            : truncate(LogSanitizer.sanitize(ThrowableProxyUtil.asString(event.getThrowableProxy())),
+                                    DETAIL_LIMIT), event.getMDCPropertyMap().get("traceId"));
             total.incrementAndGet();
             if (event.getLevel().isGreaterOrEqual(Level.ERROR)) {
                 errorCount.incrementAndGet();
@@ -175,7 +176,8 @@ public class RuntimeLogCollector {
     }
 
     private boolean matchesKeyword(LogEntry entry, String keyword) {
-        return entry.message().toLowerCase(Locale.ROOT).contains(keyword)
+        return (entry.traceId() != null && entry.traceId().equalsIgnoreCase(keyword))
+                || entry.message().toLowerCase(Locale.ROOT).contains(keyword)
                 || entry.logger().toLowerCase(Locale.ROOT).contains(keyword)
                 || (entry.detail() != null
                         && entry.detail().toLowerCase(Locale.ROOT).contains(keyword));
@@ -198,6 +200,7 @@ public class RuntimeLogCollector {
     /**
      * 内存日志条目
      *
+     * @param traceId 请求号
      * @param seq 日志序号
      * @param time 记录时间
      * @param level 日志级别
@@ -207,7 +210,7 @@ public class RuntimeLogCollector {
      * @param detail 异常堆栈或附加详情
      */
     public record LogEntry(long seq, LocalDateTime time, String level, String logger,
-                           String thread, String message, String detail) {
+                           String thread, String message, String detail, String traceId) {
     }
 
     /**

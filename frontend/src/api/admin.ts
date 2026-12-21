@@ -87,7 +87,22 @@ export interface AdminAuditLog {
 }
 
 /** 运行日志条目（后端内存采集缓冲） */
+export interface ArchiveRow {
+  instance: string
+  time: string
+  level: string
+  traceId: string
+  message: string
+}
+export interface ArchivePage {
+  rows: ArchiveRow[]
+  errors: number
+  slow: number
+  notices: string[]
+}
+
 export interface AdminRuntimeLog {
+  traceId?: string | null
   seq: number
   time: string
   level: string
@@ -147,6 +162,19 @@ export interface AdminEvaluation {
   totalScore: number | null
   currentVersionNo: number | null
   updateTime: string
+}
+
+export interface CacheStats {
+  instance: string
+  hits: number
+  misses: number
+  hitRate: number
+  loads: number
+  errors: number
+  rejected: number
+  pending: number
+  retried: number
+  dropped: number
 }
 
 export interface AdminSystemConfig {
@@ -271,7 +299,7 @@ export interface AdminClassPayload {
   teacherId: number
 }
 
-/** 管理员新建用户（roleCodes 仅 STUDENT/TEACHER；初始强制改密） */
+/** 管理员新建用户（保留 STUDENT/TEACHER 基础角色，可附加自定义角色；初始强制改密） */
 export interface AdminUserCreatePayload {
   username: string
   realName: string
@@ -336,6 +364,15 @@ export const adminApi = {
   },
 
   /* 角色权限 */
+  async createRole(roleCode: string, roleName: string): Promise<number> {
+    return (await request.post('/admin/roles', { roleCode, roleName })) as unknown as number
+  },
+  async renameRole(id: number, roleName: string): Promise<void> {
+    await request.put(`/admin/roles/${id}`, { roleName })
+  },
+  async deleteRole(id: number): Promise<void> {
+    await request.delete(`/admin/roles/${id}`)
+  },
   async roles(): Promise<AdminRole[]> {
     return (await request.get('/admin/roles')) as unknown as AdminRole[]
   },
@@ -389,11 +426,17 @@ export const adminApi = {
   }): Promise<AdminRuntimeLogPage> {
     return (await request.get('/admin/logs/runtime', { params })) as unknown as AdminRuntimeLogPage
   },
+  async archiveLogs(params: {date:string; traceId:string; level:string; keyword:string}): Promise<ArchivePage> {
+    return (await request.get('/admin/logs/archive', { params })) as unknown as ArchivePage
+  },
   async clearRuntimeLogs(): Promise<void> {
     await request.delete('/admin/logs/runtime')
   },
 
   /* 系统配置（只读快照） */
+  async cacheStats(): Promise<CacheStats> {
+    return (await request.get('/admin/cache/stats')) as unknown as CacheStats
+  },
   async systemConfig(): Promise<AdminSystemConfig> {
     return (await request.get('/admin/system/config')) as unknown as AdminSystemConfig
   },

@@ -15,6 +15,8 @@ import java.util.List;
 
 /** A4 中文报表。长标题按实际字宽换行，跨页时重复当前表头。 */
 final class ReportPdf implements AutoCloseable {
+    private static final String FONT_COLLECTION_SUFFIX = ".ttc";
+    private static final int MIN_SECTION_SPACE = 140;
 
     private static final Color TEAL = new Color(17, 83, 91);
     private static final Color INK = new Color(33, 50, 63);
@@ -32,7 +34,7 @@ final class ReportPdf implements AutoCloseable {
                     : System.getenv("WINDIR") + "/Fonts/simsun.ttc";
         }
         try {
-            if (path.endsWith(".ttc")) {
+            if (path.endsWith(FONT_COLLECTION_SUFFIX)) {
                 collection = new TrueTypeCollection(new File(path));
                 collection.processAllFonts(face -> {
                     if (font == null) {
@@ -52,7 +54,7 @@ final class ReportPdf implements AutoCloseable {
     }
 
     void section(String title, String[] headers, List<Object[]> rows) throws IOException {
-        if (y < 140) {
+        if (y < MIN_SECTION_SPACE) {
             newPage();
         }
         header(title, headers);

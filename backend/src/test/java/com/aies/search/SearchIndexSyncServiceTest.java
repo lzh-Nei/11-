@@ -51,7 +51,7 @@ class SearchIndexSyncServiceTest {
     private final SearchProperties properties = new SearchProperties();
 
     private SearchIndexSyncService service() {
-        return new SearchIndexSyncService(properties, gateway, jdbc);
+        return new SearchIndexSyncService(properties, gateway, jdbc, Runnable::run);
     }
 
     @Test
@@ -62,7 +62,7 @@ class SearchIndexSyncServiceTest {
 
         service.incrementalSync();
 
-        verify(gateway).deleteAll();
+        verify(gateway).snapshot();
         assertNotEquals(Instant.EPOCH, watermarkOf(service));
     }
 

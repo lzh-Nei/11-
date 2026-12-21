@@ -41,6 +41,7 @@ spring:
       retries: 3
       properties:
         enable.idempotence: true
+        interceptor.classes: com.aies.config.TracePropagation$Sender
         # 写入类型头：消费端据此还原 ParseMessage / EvalMessage / SubmissionEvent
         spring.json.add.type.headers: true
     consumer:
@@ -50,7 +51,9 @@ spring:
       auto-offset-reset: earliest
       # 手动提交：业务处理成功才 ack，失败可重试/进死信主题
       enable-auto-commit: false
+      max-poll-records: 2
       properties:
+        max.poll.interval.ms: 900000
         spring.json.trusted.packages: com.aies.model
     listener:
       ack-mode: manual_immediate

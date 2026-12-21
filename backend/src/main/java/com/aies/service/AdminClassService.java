@@ -56,7 +56,8 @@ public class AdminClassService {
         return voPage;
     }
 
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
+    @OperationLog("CREATE_CLASS")
     public AdminClassVO create(ClassCreateRequest request, LoginPrincipal principal) {
         String classCode = request.getClassCode().trim();
         String className = request.getClassName().trim();
@@ -81,7 +82,8 @@ public class AdminClassService {
         return toVO(entity, teacherNames(List.of(entity)));
     }
 
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
+    @OperationLog("UPDATE_CLASS")
     public AdminClassVO update(long id, ClassUpdateRequest request, LoginPrincipal principal) {
         SysClass entity = requireClass(id);
         requireTeacher(request.getTeacherId());
@@ -103,7 +105,8 @@ public class AdminClassService {
         return toVO(entity, teacherNames(List.of(entity)));
     }
 
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
+    @OperationLog("DELETE_CLASS")
     public void delete(long id, LoginPrincipal principal) {
         SysClass entity = requireClass(id);
         long students = userMapper.selectCount(new LambdaQueryWrapper<User>()

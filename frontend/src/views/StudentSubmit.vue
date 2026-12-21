@@ -39,26 +39,13 @@
           </div>
         </section>
 
-        <el-alert
-          v-if="latestVersion > 0"
-          :title="`当前最新版本 v${latestVersion}：再次上传将生成 v${latestVersion + 1}，旧版本会保留`"
-          type="info"
-          show-icon
-          :closable="false"
-          class="ver-tip"
-        />
-
-        <!-- 已截止/已关闭：拦截上传，避免提交后才被后端 40002 拒绝 -->
-        <el-alert
-          v-if="closed"
-          title="任务已截止或已关闭，无法继续提交"
-          type="error"
-          show-icon
-          :closable="false"
-          class="ver-tip"
-        >
-          如已提交，可在「提交档案」查看历史版本与评价结果。
+        <el-alert v-if="submitted" title="已提交，申请教师打回后才能重新提交"
+          type="info" show-icon :closable="false" class="ver-tip">
+          进入「提交档案」查看评价、申请打回及跟踪进度。
         </el-alert>
+
+        <el-alert v-else-if="closed" title="任务已截止，无法提交"
+          type="error" show-icon :closable="false" class="ver-tip" />
 
         <template v-else>
           <!-- 上传区图形交互（upload 铁律：进度/速度/取消/失败重试） -->
@@ -66,6 +53,7 @@
             accept=".docx,.pdf,.jpg,.jpeg,.png"
             idle-title="选择作业文件"
             :uploading="uploading"
+            :committing="committing"
             :failed="failed"
             :file-name="file?.name ?? ''"
             :percent="percent"
@@ -73,14 +61,22 @@
             :total-bytes="file?.size ?? 0"
             :bytes-per-second="speed"
             @pick="pick"
-            @cancel="cancel"
+            @cancel="cancelUpload"
             @retry-upload="onSubmit"
           />
 
+          <section v-if="file || resumeHint" class="part-info" aria-live="polite">
+            <strong>{{ file ? file.name : resumeHint }}</strong>
+            <div v-if="file">{{ status || '确认提交后开始上传' }}</div>
+            <div v-if="parts.length" class="part-list">
+              <span v-for="(state, i) in parts" :key="i" :data-state="state">{{ i + 1 }} {{ state }}</span>
+            </div>
+            <el-button v-if="uploading && !committing && parts.length" size="small" @click="pause">暂停上传</el-button>
+          </section>
           <div class="actions">
             <ConfirmAction
               title="提交作业"
-              message="提交后系统会自动检查并评分。本次提交会生成一个新版本；在完成 AI 评价前，可在提交档案中取消。确认提交？"
+              message="提交后系统会自动检查并评分。如提交错误，必须在提交档案申请教师打回后才能重新提交。确认提交？"
               confirm-text="确认提交"
               @execute="onConfirmSubmit"
             >
@@ -91,7 +87,7 @@
                   :disabled="!file || uploading"
                   @click="trigger"
                 >
-                  提交作业
+                  {{ paused || failed ? '继续上传' : '提交作业' }}
                 </el-button>
               </template>
             </ConfirmAction>
@@ -107,7 +103,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { taskApi, type TaskInfo } from '@/api/task'
-import { submissionApi } from '@/api/submission'
+import { clearPending, pending } from '@/api/parts'
 import { useFileUpload } from '@/composables/useFileUpload'
 import { apiErrorMessage } from '@/utils/error'
 import PageShell from '@/components/ui/PageShell.vue'
@@ -141,13 +137,15 @@ const task = ref<TaskInfo>({
   teacherName: null,
   metrics: []
 })
-const latestVersion = ref(0)
+const submitted = computed(() => Boolean(task.value.mySubmissionStatus))
 
-const { file, uploading, failed, percent, sentBytes, speed, pick, submit, cancel } =
+const resumeHint = ref('')
+const { paused, committing, status, parts, pause, file, uploading, failed, percent, sentBytes, speed, pick, submit, cancel } =
   useFileUpload()
 
 /** 已截止/已关闭：前端先行拦截，后端 40002 仍为最终兜底 */
 const closed = computed(() => {
+  if (task.value.myResubmitAllowed) return false
   if (!task.value.deadline) return false
   if (task.value.status === 'CLOSED') return true
   return new Date(task.value.deadline).getTime() <= Date.now()
@@ -159,11 +157,6 @@ async function load(): Promise<void> {
   error.value = null
   try {
     task.value = await taskApi.detail(taskId)
-    latestVersion.value = task.value.myLatestVersion ?? 0
-    if (!latestVersion.value) {
-      const mine = await submissionApi.mine(1, 1, taskId)
-      if (mine.records.length > 0) latestVersion.value = mine.records[0].versionNo
-    }
   } catch (e) {
     error.value = apiErrorMessage(e, '网络或服务暂时不可用，请稍后重试')
   } finally {
@@ -171,10 +164,20 @@ async function load(): Promise<void> {
   }
 }
 
+function cancelUpload() {
+  if (committing.value) return
+  cancel()
+  resumeHint.value = ''
+  clearPending(taskId)
+}
+
 async function onSubmit(): Promise<void> {
-  if (!file.value || closed.value) return
+  if (!file.value || closed.value || submitted.value) return
   const vo = await submit(taskId)
-  if (vo) latestVersion.value = vo.versionNo
+  if (vo) {
+    task.value.mySubmissionStatus = 'SUBMITTED'
+    task.value.myResubmitAllowed = false
+  }
 }
 
 /** ConfirmAction 闭环：execute(done) → 真实提交 → done 收口 */
@@ -183,10 +186,19 @@ async function onConfirmSubmit(done: () => void): Promise<void> {
   done()
 }
 
-onMounted(load)
+onMounted(async () => {
+  await load()
+  if (!submitted.value && !closed.value && !error.value) resumeHint.value = await pending(taskId)
+})
 </script>
 
 <style scoped>
+.part-info { margin: 14px 0; display: grid; gap: 8px; font-size: 13px; overflow-wrap: anywhere; }
+.part-list { display: flex; flex-wrap: wrap; gap: 5px; }
+.part-list span { background: #eef2fa; color: #374151; padding: 4px 7px; border-radius: 5px; }
+.part-list [data-state="完成"] { background: #def7ec; color: #13644c; }
+.part-list [data-state="传输"] { background: #dbeafe; color: #1d4ed8; }
+.part-list [data-state="补传"], .part-list [data-state="重试"] { background: #ffedd5; color: #9a3412; }
 .detail-card {
   background: var(--aies-surface);
   border: 1px solid var(--aies-border);

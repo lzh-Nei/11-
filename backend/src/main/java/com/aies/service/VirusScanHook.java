@@ -11,6 +11,11 @@ import org.springframework.web.multipart.MultipartFile;
  */
 public interface VirusScanHook {
 
-    /** true=允许落盘；false=查杀命中，拒绝该文件 */
+    /**
+     * true=允许落盘；false=查杀命中，拒绝该文件
+     *
+     * @param file 待扫描的上传文件
+     * @return 允许保存时为 true，命中病毒时为 false
+     */
     boolean clean(MultipartFile file);
 }

@@ -59,7 +59,11 @@ public class EsSearchService implements SearchService {
             // 多取 1 条判断是否还有下一页，避免游标指向空尾页
             SearchResponse<SearchDocument> response =
                     gateway.search(query, limit + 1, decodeCursor(cursor));
-            return toPage(response, keyword, limit, start);
+            SearchPage page = toPage(response, keyword, limit, start);
+            if (page.getNextCursor() == null && response.pitId() != null) {
+                gateway.close(response.pitId());
+            }
+            return page;
         } catch (Exception ex) {
             log.warn("ES 全文检索失败，降级返回空结果: {}", ex.getMessage(), ex);
             return emptyPage(start);
@@ -71,7 +75,13 @@ public class EsSearchService implements SearchService {
     private Query buildQuery(String keyword, String type) {
         BoolQuery.Builder bool = new BoolQuery.Builder();
         // must：关键词打分，命中结果按相关性排序（title 权重 3 倍）
-        bool.must(m -> m.multiMatch(mm -> mm.query(keyword).fields("title^3", "content")));
+        bool.must(m -> m.bool(b -> b.minimumShouldMatch("1")
+                .should(s -> s.multiMatch(mm -> mm.query(keyword).fields("title^3", "content")
+                        .operator(co.elastic.clients.elasticsearch._types.query_dsl.Operator.And)))
+                .should(s -> s.multiMatch(mm -> mm.query(keyword).fields("title.partial^2", "content.partial")
+                        .minimumShouldMatch("80%").boost(0.45f)))
+                .should(s -> s.matchPhrase(p -> p.field("title").query(keyword).boost(5f)))
+                .should(s -> s.term(t -> t.field("title.exact").value(keyword).boost(10f)))));
         String normalizedType = normalizeType(type);
         if (!TYPE_ALL.equals(normalizedType)) {
             // filter：类型硬过滤，只做"是/否"判断，不参与打分
@@ -147,7 +157,11 @@ public class EsSearchService implements SearchService {
         if (hits.size() > limit && take > 0) {
             List<FieldValue> sortValues = hits.get(take - 1).sort();
             if (sortValues != null && !sortValues.isEmpty()) {
-                nextCursor = encodeCursor(sortValues);
+                List<FieldValue> values = new ArrayList<>(sortValues);
+                if (response.pitId() != null) {
+                    values.add(FieldValue.of(gateway.remember(response.pitId())));
+                }
+                nextCursor = encodeCursor(values);
             }
         }
         return SearchPage.builder()
@@ -230,6 +244,9 @@ public class EsSearchService implements SearchService {
     }
 
     private static FieldValue toFieldValue(JsonNode item) {
+        if (item.isIntegralNumber()) {
+            return FieldValue.of(item.longValue());
+        }
         if (item.isNumber()) {
             return FieldValue.of(item.asDouble());
         }

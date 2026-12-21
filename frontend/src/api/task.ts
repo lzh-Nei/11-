@@ -27,6 +27,7 @@ export interface TaskInfo {
   /** 学生视角：我的提交状态（SUBMITTED/EVALUATED，无提交为 null） */
   mySubmissionStatus?: 'SUBMITTED' | 'EVALUATED' | null
   myLatestVersion?: number | null
+  myResubmitAllowed?: boolean
   myEvaluationId?: number | null
   myTotalScore?: number | null
 }

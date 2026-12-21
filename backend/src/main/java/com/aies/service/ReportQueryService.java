@@ -18,9 +18,6 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.redis.core.Cursor;
-import org.springframework.data.redis.core.ScanOptions;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -59,8 +56,6 @@ public class ReportQueryService {
     static final Duration DEFAULT_CACHE_TTL = Duration.ofMinutes(10);
     /** result 计入均分/分布的状态集（FAILED/PENDING 排除） */
     static final List<String> SCORED_STATUS = List.of("AI_DONE", "REVIEWED");
-    /** 全量失效时的 SCAN 单批条数（避免一次性拉全库键） */
-    private static final int SCAN_BATCH = 500;
 
     private final TaskMapper taskMapper;
     private final SubmissionMapper submissionMapper;
@@ -68,7 +63,7 @@ public class ReportQueryService {
     private final EvaluationHistoryMapper evaluationHistoryMapper;
     private final UserMapper userMapper;
     private final SysConfigService sysConfigService;
-    private final StringRedisTemplate redis;
+    private final QueryCacheService cache;
     private final ObjectMapper objectMapper;
 
     /** 教师四图聚合（任教任务范围）。 */
@@ -80,7 +75,8 @@ public class ReportQueryService {
                 return ReportOverviewDTO.empty();
             }
             List<Submission> subs = submissionMapper.selectList(
-                    new LambdaQueryWrapper<Submission>().in(Submission::getTaskId, taskIds(tasks)));
+                    new LambdaQueryWrapper<Submission>().in(Submission::getTaskId, taskIds(tasks))
+                            .eq(Submission::getCanceled, 0).apply(SubmissionMapper.LATEST_ACTIVE));
             Map<Long, Integer> expectedByClass = expectedByClass(tasks);
             return aggregate(tasks, subs,
                     task -> task.getClassId() == null ? 0
@@ -92,7 +88,8 @@ public class ReportQueryService {
     public ReportOverviewDTO overviewForMe(long studentId) {
         return cached(SCOPE_ME, studentId, () -> {
             List<Submission> subs = submissionMapper.selectList(
-                    new LambdaQueryWrapper<Submission>().eq(Submission::getStudentId, studentId));
+                    new LambdaQueryWrapper<Submission>().eq(Submission::getStudentId, studentId)
+                            .eq(Submission::getCanceled, 0).apply(SubmissionMapper.LATEST_ACTIVE));
             if (subs.isEmpty()) {
                 return ReportOverviewDTO.empty();
             }
@@ -114,7 +111,7 @@ public class ReportQueryService {
     }
 
     private void evict(String scope, long userId) {
-        redis.delete(RedisKeys.reportOverview(scope, userId));
+        cache.invalidate(RedisKeys.reportOverview(scope, userId), false);
         log.info("报表缓存已强制失效: scope={} userId={}", scope, userId);
     }
 
@@ -125,24 +122,7 @@ public class ReportQueryService {
      * 报表缓存键随用户量线性增长时会把整实例卡住。</p>
      */
     public void evictAll() {
-        List<String> batch = new ArrayList<>(SCAN_BATCH);
-        long removed = 0;
-        try (Cursor<String> cursor = redis.scan(ScanOptions.scanOptions()
-                .match(RedisKeys.REPORT_OVERVIEW + "*").count(SCAN_BATCH).build())) {
-            while (cursor.hasNext()) {
-                batch.add(cursor.next());
-                if (batch.size() >= SCAN_BATCH) {
-                    redis.delete(batch);
-                    removed += batch.size();
-                    batch.clear();
-                }
-            }
-        }
-        if (!batch.isEmpty()) {
-            redis.delete(batch);
-            removed += batch.size();
-        }
-        log.info("报表缓存已全量失效: keys={}", removed);
+        cache.invalidate(RedisKeys.REPORT_OVERVIEW, true);
     }
 
     /**
@@ -154,10 +134,10 @@ public class ReportQueryService {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onCacheEvict(ReportCacheEvictEvent event) {
         try {
-            redis.delete(RedisKeys.reportOverview(SCOPE_ME, event.studentId()));
+            cache.evictNow(RedisKeys.reportOverview(SCOPE_ME, event.studentId()), false);
             Task task = taskMapper.selectById(event.taskId());
             if (task != null && task.getTeacherId() != null) {
-                redis.delete(RedisKeys.reportOverview(SCOPE_TEACHER, task.getTeacherId()));
+                cache.evictNow(RedisKeys.reportOverview(SCOPE_TEACHER, task.getTeacherId()), false);
             }
             log.info("报表缓存事件失效完成: taskId={} studentId={}", event.taskId(), event.studentId());
         } catch (Exception e) {
@@ -167,30 +147,20 @@ public class ReportQueryService {
     }
 
     private interface DtoBuilder {
+        /**
+         * 构建报表概览。
+         *
+         * @return 本次构建的报表概览
+         */
         ReportOverviewDTO build();
     }
 
     private ReportOverviewDTO cached(String scope, long userId, DtoBuilder builder) {
         String key = RedisKeys.reportOverview(scope, userId);
-        String cached = redis.opsForValue().get(key);
-        if (cached != null) {
-            try {
-                return objectMapper.readValue(cached, ReportOverviewDTO.class);
-            } catch (Exception e) {
-                log.warn("报表缓存反序列化失败，重建: key={} err={}", key, e.getMessage());
-            }
-        }
-        ReportOverviewDTO dto = builder.build();
-        try {
-            int ttlMinutes = sysConfigService.getInt(
-                    SysConfigService.KEY_REPORT_CACHE_TTL_MINUTES,
-                    (int) DEFAULT_CACHE_TTL.toMinutes());
-            redis.opsForValue().set(key, objectMapper.writeValueAsString(dto),
-                    Duration.ofMinutes(ttlMinutes));
-        } catch (Exception e) {
-            log.warn("报表缓存写入失败（TTL 兜底不受影响）: key={} err={}", key, e.getMessage());
-        }
-        return dto;
+        return cache.read(key, new TypeReference<ReportOverviewDTO>() { }, builder::build,
+                dto -> dto.tasks().isEmpty(), () -> Duration.ofMinutes(sysConfigService.getInt(
+                        SysConfigService.KEY_REPORT_CACHE_TTL_MINUTES,
+                        (int) DEFAULT_CACHE_TTL.toMinutes())).toSeconds()).value();
     }
 
     /** 班级应交学生数（role=STUDENT 且启用；无班级任务不入分母）。 */

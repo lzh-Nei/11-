@@ -38,6 +38,8 @@ import java.util.regex.Pattern;
 @Service
 @RequiredArgsConstructor
 public class BehaviorEventService {
+    private static final Set<String> RANK_EVENTS = Set.of("TASK_VIEW", "SEARCH", "SEARCH_CLICK", "RECOMMEND_CLICK");
+    private static final String KEYWORD_TYPE = "keyword";
 
     private static final int MAX_KEYWORD = 64;
     private static final int MAX_CLIENT_ID = 64;
@@ -70,7 +72,7 @@ public class BehaviorEventService {
             Map.entry("PAGE_VIEW", new Rule(null, NO_OBJECT, false)),
             Map.entry("SEARCH", new Rule(Set.of("search"), Set.of("keyword"), false)),
             Map.entry("SEARCH_CLICK", new Rule(Set.of("search"), SEARCH_HIT_TYPES, true)),
-            Map.entry("TASK_VIEW", new Rule(Set.of("task_detail", "student_home"), TASK_TYPES, true)),
+            Map.entry("TASK_VIEW", new Rule(Set.of("task_detail", "student_home", "student_tasks"), TASK_TYPES, true)),
             Map.entry("SUBMISSION_VIEW", new Rule(Set.of("task_detail"),
                     Set.of("submission"), true)),
             Map.entry("EVALUATION_VIEW", new Rule(Set.of("evaluation"),
@@ -82,6 +84,7 @@ public class BehaviorEventService {
     private final JdbcTemplate jdbc;
     private final StringRedisTemplate redis;
     private final ObjectMapper objectMapper;
+    private final BehaviorFeatureFlow flow;
 
     @Value("${behavior.enabled:true}")
     private boolean enabled;
@@ -133,7 +136,18 @@ public class BehaviorEventService {
             return new BehaviorBatchResult(0, 0, dropped, false, serverTime);
         }
         int accepted = insert(rows);
-        int duplicated = accepted < 0 ? 0 : rows.size() - accepted;
+        if (accepted < 0) {
+            return new BehaviorBatchResult(0, 0, dropped, false, serverTime, true);
+        }
+        if (accepted > 0) {
+            boolean update = rows.stream().anyMatch(row -> RANK_EVENTS.contains(row[2]));
+            try {
+                flow.publish(new com.aies.model.BehaviorSignal(principal.userId(), update));
+            } catch (RuntimeException ex) {
+                log.warn("特征队列繁忙，已保存的行为将在后续重算时读取", ex);
+            }
+        }
+        int duplicated = rows.size() - accepted;
         return new BehaviorBatchResult(Math.max(accepted, 0), duplicated, dropped, false, serverTime);
     }
 
@@ -174,7 +188,7 @@ public class BehaviorEventService {
             objectId = null;
         }
         String keyword = null;
-        if ("keyword".equals(objectType)) {
+        if (KEYWORD_TYPE.equals(objectType)) {
             keyword = trim(event.keyword());
             if (keyword == null) {
                 return null;
@@ -233,7 +247,7 @@ public class BehaviorEventService {
             int[] result = jdbc.batchUpdate(INSERT_SQL, rows);
             int accepted = 0;
             for (int value : result) {
-                if (value > 0) {
+                if (value > 0 || value == java.sql.Statement.SUCCESS_NO_INFO) {
                     accepted++;
                 }
             }

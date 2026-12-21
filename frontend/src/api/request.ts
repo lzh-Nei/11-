@@ -24,7 +24,7 @@ function isRefreshRequest(config?: InternalAxiosRequestConfig): boolean {
   return (config?.url ?? '').includes(REFRESH_URL)
 }
 
-function refreshAccessToken(): Promise<string> {
+export function refreshAccessToken(): Promise<string> {
   const auth = useAuthStore()
   if (!auth.refreshToken) {
     return Promise.reject(new Error('missing refresh token'))

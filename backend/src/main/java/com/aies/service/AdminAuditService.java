@@ -30,19 +30,23 @@ public class AdminAuditService {
 
     public void record(LoginPrincipal principal, String module, String action,
                        String target, Map<String, Object> detail) {
+        append(principal.userId(), module, action, target, detail);
+    }
+
+    void append(long operatorId, String module, String action, String target, Map<String, Object> detail) {
         AuditLog audit = new AuditLog();
-        audit.setOperatorId(principal.userId());
+        audit.setOperatorId(operatorId);
         audit.setModule(module);
         audit.setAction(action);
         audit.setTarget(target);
-        audit.setDetail(buildDetail(action, target, detail));
+        audit.setDetail(buildDetail(action, target, OperationAuditConfig.enrich(detail)));
         audit.setIp(PrincipalUtils.clientIp());
         try {
             auditLogMapper.insert(audit);
         } catch (RuntimeException e) {
             // 审计子系统故障不得反噬业务写操作：降级为 WARN，保留动作信息供人工追溯
             log.warn("审计写入失败（已降级，不影响业务）: action={}, target={}, err={}",
-                    action, target, e.getMessage());
+                    action, target, e.getClass().getSimpleName());
         }
     }
 

@@ -35,6 +35,7 @@ import java.time.Duration;
 @Component
 @RequiredArgsConstructor
 public class EvaluationWorker {
+    private static final String PARSED = "SUCCESS";
 
     /** 单飞锁 TTL：覆盖 LLM 超时×重试的最长链路，异常退出后由超时补偿兜底 */
     private static final Duration LOCK_TTL = Duration.ofMinutes(60);
@@ -77,20 +78,23 @@ public class EvaluationWorker {
             return;
         }
         try {
-            evaluate(submissionId);
+            evaluate(submissionId, message.version());
         } finally {
             processingGuard.unlock(lockKey, token);
         }
     }
 
-    private void evaluate(long submissionId) {
+    private void evaluate(long submissionId, Integer version) {
         Submission submission = submissionMapper.selectById(submissionId);
         if (submission == null) {
             log.warn("评价消息对应提交不存在，跳过: submissionId={}", submissionId);
             return;
         }
+        if (Integer.valueOf(1).equals(submission.getCanceled())) {
+            return;
+        }
         // 解析未SUCCESS（含消息早于解析可见的极小窗口）：跳过，解析链补发可恢复
-        if (!"SUCCESS".equals(submission.getParseStatus())
+        if (!PARSED.equals(submission.getParseStatus())
                 || submission.getParsedTextKey() == null) {
             log.warn("评价消息对应提交解析未SUCCESS，跳过: submissionId={} parseStatus={}",
                     submissionId, submission.getParseStatus());
@@ -100,7 +104,12 @@ public class EvaluationWorker {
         EvaluationResult existing = evaluationResultMapper.selectOne(
                 new LambdaQueryWrapper<EvaluationResult>()
                         .eq(EvaluationResult::getSubmissionId, submissionId));
-        if (existing != null && !"PENDING".equals(existing.getStatus())) {
+        if (version != null && existing != null && existing.getCurrentVersionNo() != null
+                && !version.equals(existing.getCurrentVersionNo())) {
+            log.info("跳过过期评价命令 submissionId={} version={}", submissionId, version);
+            return;
+        }
+        if (existing != null && !EvaluationService.STATUS_PENDING.equals(existing.getStatus())) {
             log.info("重复投递跳过（result已{}）: submissionId={}", existing.getStatus(), submissionId);
             return;
         }

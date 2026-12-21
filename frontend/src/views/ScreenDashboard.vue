@@ -76,29 +76,8 @@
 
       <section class="card wide">
         <h3>{{ isAdmin ? '最近评价分数趋势' : '任务得分趋势' }}</h3>
-        <svg class="trend" viewBox="0 0 620 200" role="img" aria-label="分数趋势">
-          <line x1="36" y1="170" x2="600" y2="170" stroke="rgba(125,211,252,0.25)" />
-          <line x1="36" y1="20" x2="36" y2="170" stroke="rgba(125,211,252,0.25)" />
-          <text x="8" y="26" class="axis">100</text>
-          <text x="14" y="172" class="axis">0</text>
-          <polyline
-            v-if="trendPoints.length >= 2"
-            :points="trendPolyline"
-            fill="none"
-            stroke="#22d3ee"
-            stroke-width="2.5"
-            stroke-linejoin="round"
-          />
-          <polygon v-if="trendPoints.length >= 2" :points="trendArea" fill="rgba(34,211,238,0.12)" />
-          <g v-for="p in trendPoints" :key="p.label + p.x">
-            <circle :cx="p.x" :cy="p.y" r="4" fill="#67e8f9" />
-            <text :x="p.x" y="190" class="axis" text-anchor="middle">{{ p.label }}</text>
-            <text :x="p.x" :y="p.y - 10" class="point-value" text-anchor="middle">
-              {{ p.value.toFixed(0) }}
-            </text>
-          </g>
-        </svg>
-        <p v-if="!trendPoints.length" class="empty">暂无趋势数据</p>
+        <ScoreTrend v-if="rawTrend.length" :rows="rawTrend" />
+        <p v-else class="empty">暂无趋势数据</p>
       </section>
 
       <section class="card">
@@ -149,14 +128,14 @@
     </main>
 
     <footer class="foot">
-      <span>最近刷新：{{ lastUpdated || '—' }}</span>
+      <span :class="{ stale }" role="status">{{ stale ? "数据已过期 · " : "" }}{{ failures ? "连续失败 " + failures + " 次 · " : "" }}最近刷新：{{ lastUpdated || '—' }}</span>
       <span>数据每 15 秒自动刷新 · 实时事件触发即时更新</span>
     </footer>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { adminApi, type AdminEvaluation, type AdminSystemConfig } from '@/api/admin'
@@ -168,6 +147,7 @@ import { roleLabel } from '@/constants/admin'
 import { apiErrorMessage } from '@/utils/error'
 import DimensionRadar from '@/components/ui/DimensionRadar.vue'
 
+const ScoreTrend = defineAsyncComponent(() => import('@/components/ui/ScoreTrend.vue'))
 const REFRESH_MS = 15000
 const SERIES_MAX = 8
 
@@ -276,18 +256,11 @@ const radarScores = computed<Record<string, number>>(() => {
 const radarKeys = computed(() => Object.keys(radarScores.value))
 
 /* ---------- 趋势 ---------- */
-interface TrendPoint {
-  label: string
-  value: number
-  x: number
-  y: number
-}
-
 const rawTrend = computed<{ label: string; value: number }[]>(() => {
   if (isAdmin.value) {
     return [...adminEvaluations.value]
       .filter((row) => row.totalScore != null)
-      .sort((a, b) => a.updateTime.localeCompare(b.updateTime))
+      .sort((a, b) => String(a.updateTime ?? '').localeCompare(String(b.updateTime ?? '')))
       .slice(-SERIES_MAX)
       .map((row) => ({
         label: row.studentName?.slice(0, 3) || `#${row.submissionId}`,
@@ -301,31 +274,6 @@ const rawTrend = computed<{ label: string; value: number }[]>(() => {
       label: item.title.length > 4 ? item.title.slice(0, 4) : item.title || `T${index + 1}`,
       value: Number(item.avgScore)
     }))
-})
-
-const trendPoints = computed<TrendPoint[]>(() => {
-  const list = rawTrend.value
-  if (!list.length) return []
-  const left = 60
-  const right = 590
-  const top = 26
-  const bottom = 162
-  const gap = list.length > 1 ? (right - left) / (list.length - 1) : 0
-  return list.map((item, index) => ({
-    label: item.label,
-    value: item.value,
-    x: list.length === 1 ? (left + right) / 2 : left + gap * index,
-    y: bottom - (Math.min(Math.max(item.value, 0), 100) / 100) * (bottom - top)
-  }))
-})
-
-const trendPolyline = computed(() =>
-  trendPoints.value.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')
-)
-const trendArea = computed(() => {
-  const points = trendPoints.value
-  if (points.length < 2) return ''
-  return `36,170 ${trendPolyline.value} ${points[points.length - 1].x.toFixed(1)},170`
 })
 
 /* ---------- 列表 ---------- */
@@ -370,8 +318,25 @@ let debounce: number | undefined
 let clockTimer: number | undefined
 let unsubscribe: (() => void) | undefined
 
+const failures = ref(0)
+const stale = ref(false)
+let lastSuccess = Date.now()
+let disposed = false
+let running = false
+let queued = false
+
+function resume() {
+  if (!document.hidden) void load()
+}
+watch(realtimeConnected, online => { if (online) resume() })
+
 async function load() {
-  error.value = null
+  if (disposed || document.hidden) return
+  if (running) {
+    queued = true
+    return
+  }
+  running = true
   loading.value = true
   try {
     if (isAdmin.value) {
@@ -389,16 +354,24 @@ async function load() {
       overview.value = report
       tasks.value = taskRows
     }
+    error.value = null
+    lastSuccess = Date.now()
+    stale.value = false
+    failures.value = 0
     lastUpdated.value = new Date().toLocaleString('zh-CN', { hour12: false })
   } catch (e) {
+    failures.value++
     error.value = apiErrorMessage(e, '大屏数据加载失败，请稍后重试')
   } finally {
     loading.value = false
+    running = false
+    if (queued) { queued = false; scheduleRefresh() }
   }
 }
 
 /** 实时事件合并刷新，避免短时间多次请求 */
 function scheduleRefresh() {
+  if (disposed || document.hidden) return
   if (debounce !== undefined) window.clearTimeout(debounce)
   debounce = window.setTimeout(() => {
     debounce = undefined
@@ -407,11 +380,12 @@ function scheduleRefresh() {
 }
 
 function tickClock() {
+  stale.value = Date.now() - lastSuccess >= 2 * REFRESH_MS
   clock.value = new Date().toLocaleString('zh-CN', { hour12: false })
 }
 
 function onRealtime(event: RealtimeEvent) {
-  if (event.type === 'chat.message') return
+  if (['chat.message', 'recommend.updated'].includes(event.type)) return
   scheduleRefresh()
 }
 
@@ -424,6 +398,8 @@ function toggleFullscreen() {
 }
 
 onMounted(() => {
+  document.addEventListener("visibilitychange", resume)
+  window.addEventListener("online", resume)
   tickClock()
   clockTimer = window.setInterval(tickClock, 1000)
   timer = window.setInterval(() => {
@@ -434,6 +410,9 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  disposed = true
+  document.removeEventListener("visibilitychange", resume)
+  window.removeEventListener("online", resume)
   if (timer !== undefined) window.clearInterval(timer)
   if (clockTimer !== undefined) window.clearInterval(clockTimer)
   if (debounce !== undefined) window.clearTimeout(debounce)
@@ -611,7 +590,7 @@ h1 {
   height: 100%;
   border-radius: 999px;
   background: linear-gradient(90deg, #0ea5e9, #22d3ee);
-  transition: width 0.4s ease;
+  transition: none;
 }
 .bar-fill.alt {
   background: linear-gradient(90deg, #14b8a6, #67e8f9);
@@ -625,19 +604,6 @@ h1 {
   flex: 1;
   display: grid;
   place-items: center;
-}
-.trend {
-  width: 100%;
-  height: 100%;
-  min-height: 160px;
-}
-.axis {
-  fill: rgba(186, 230, 253, 0.6);
-  font-size: 11px;
-}
-.point-value {
-  fill: #67e8f9;
-  font-size: 11px;
 }
 .rows {
   list-style: none;
@@ -742,4 +708,34 @@ h1 {
     align-items: flex-start;
   }
 }
+
+@media (min-width: 981px) and (min-height: 680px) {
+  .screen { height: 100dvh; box-sizing: border-box; padding: 1.3vh 1.4vw; gap: 1vh; }
+  .grid {
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    grid-template-rows: minmax(0,1fr) minmax(0,1fr) minmax(0,1.22fr);
+    gap: 1vh;
+  }
+  .card { min-height: 0; min-width: 0; padding: .8vh 1vw; }
+  .card h3 { margin: 0 0 .5vh; font-size: clamp(12px,1.45vh,18px); }
+  .kpi { padding: .8vh 1vw; }
+  .kpi b { font-size: clamp(20px,3vh,36px); }
+  .bars { flex: 1; min-height: 0; justify-content: space-evenly; gap: 0; overflow: auto; }
+  .bar-row { font-size: clamp(11px,1.45vh,16px); }
+  .radar-wrap { min-height: 0; flex: 1; }
+  .radar-wrap :deep(svg) { height: 100%; width: 100%; min-height: 0; }
+  .rows { flex: 1; gap: 0; }
+  .rows li { flex: 1; padding: 0; min-height: 19px; }
+  .rows li > div:first-child { display: flex; gap: 10px; align-items: center; min-width: 0; }
+  .rows b, .rows span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+  .rows .row-right, .rows .rate { flex-shrink: 0; }
+  .rows li > div:first-child span { color: #9bbcd6; }
+  .screen > .error-bar, .screen > .loading-bar { padding: 3px 10px; }
+}
+@media (max-width: 980px), (max-height: 679px) {
+  .score-trend { min-height: 180px; }
+  .head-right, .foot { flex-wrap: wrap; }
+}
+.foot .stale { color: #fbbf24; font-weight: 700; }
+
 </style>

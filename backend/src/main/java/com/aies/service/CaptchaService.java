@@ -26,6 +26,7 @@ import java.util.UUID;
 @Service
 @RequiredArgsConstructor
 public class CaptchaService {
+    private static final int WINDOW_SECONDS = 60;
 
     private static final int LIMIT_PER_MINUTE = 20;
 
@@ -46,7 +47,7 @@ public class CaptchaService {
      * 生成验证码（A-04）：单IP限流 20次/分钟（S-03），答案写入 Redis。
      */
     public CaptchaResponse generate(String clientIp) {
-        if (!rateLimiter.tryAcquire(RedisKeys.captchaLimit(clientIp), LIMIT_PER_MINUTE, 60)) {
+        if (!rateLimiter.tryAcquire(RedisKeys.captchaLimit(clientIp), LIMIT_PER_MINUTE, WINDOW_SECONDS)) {
             throw new BusinessException(ErrorCode.CODE_SEND_TOO_FREQUENT);
         }
 

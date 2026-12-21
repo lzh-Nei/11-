@@ -48,13 +48,14 @@ public class AdminLogService {
         RuntimeLogCollector.LogPage result = logCollector.query(page, size, level, keyword, logger);
         List<RuntimeLogVO> records = result.records().stream()
                 .map(entry -> new RuntimeLogVO(entry.seq(), entry.time(), entry.level(),
-                        entry.logger(), entry.thread(), entry.message(), entry.detail()))
+                        entry.logger(), entry.thread(), entry.message(), entry.detail(), entry.traceId()))
                 .toList();
         return new RuntimeLogPageVO(toStatsVO(logCollector.stats()), records, result.total(),
                 page, size);
     }
 
     /** 清空内存采集缓冲（写入审计留痕） */
+    @OperationLog("CLEAR_RUNTIME_LOG")
     public void clearRuntimeLogs(LoginPrincipal principal) {
         requireAdmin(principal);
         int removed = logCollector.clear();
@@ -96,7 +97,7 @@ public class AdminLogService {
                 .ge("create_time", today.minusDays(TREND_DAYS - 1L).atStartOfDay())
                 .groupBy("DATE(create_time)")
                 .orderByAsc("DATE(create_time)");
-        Map<String, Long> counts = new HashMap<>();
+        Map<String, Long> counts = new HashMap<>(TREND_DAYS);
         for (Map<String, Object> row : auditLogMapper.selectMaps(wrapper)) {
             String day = String.valueOf(pick(row, "day"));
             counts.put(day.length() > 10 ? day.substring(0, 10) : day,

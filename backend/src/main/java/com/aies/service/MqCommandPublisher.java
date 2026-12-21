@@ -25,6 +25,41 @@ import org.springframework.stereotype.Component;
 public class MqCommandPublisher {
 
     private final KafkaTemplate<String, Object> kafkaTemplate;
+    private final EventJournal journal;
+    private final MqProcessingGuard guard;
+
+    @org.springframework.scheduling.annotation.Scheduled(fixedDelay = 30000L, initialDelay = 30000L)
+    public void retryUnconfirmed() throws java.io.IOException {
+        String key = "command-retry";
+        String token = guard.tryLockStrict(key, java.time.Duration.ofMinutes(2));
+        if (token == null) {
+            return;
+        }
+        try {
+            for (String kind : java.util.List.of("parse", "eval")) {
+                for (var path : journal.due(java.time.Instant.now().minusSeconds(150), "." + kind)) {
+                    retryOne(kind, path);
+                }
+            }
+        } finally {
+            guard.unlock(key, token);
+        }
+    }
+
+    private void retryOne(String kind, java.nio.file.Path path) {
+        String id = path.getFileName().toString().split("[.]")[0];
+        try {
+            if ("parse".equals(kind)) {
+                var message = journal.read(path, ParseMessage.class);
+                dispatch(KafkaTopicConfig.PARSE_TOPIC, message.submissionId(), kind, message, id);
+            } else {
+                var message = journal.read(path, EvalMessage.class);
+                dispatch(KafkaTopicConfig.EVAL_TOPIC, message.submissionId(), kind, message, id);
+            }
+        } catch (Exception ex) {
+            log.warn("命令恢复失败，下轮继续 kind={} id={}", kind, id, ex);
+        }
+    }
 
     /** UC-16：投递解析命令 */
     public void sendParse(ParseMessage message) {
@@ -37,12 +72,23 @@ public class MqCommandPublisher {
     }
 
     private void send(String topic, long submissionId, String kind, Object message) {
+        String id = java.util.UUID.randomUUID().toString();
+        try {
+            journal.stage(id, "." + kind, message);
+        } catch (RuntimeException ex) {
+            log.error("命令暂存失败，保留业务状态补偿 submissionId={}", submissionId, ex);
+        }
+        dispatch(topic, submissionId, kind, message, id);
+    }
+
+    private void dispatch(String topic, long submissionId, String kind, Object message, String id) {
         String key = String.valueOf(submissionId);
         kafkaTemplate.send(topic, key, message).whenComplete((result, ex) -> {
             if (ex != null) {
                 log.error("Kafka {} 命令未被 broker 确认: topic={} key={} err={}",
                         kind, topic, key, ex.getMessage());
             } else {
+                journal.confirmed(id, "." + kind);
                 log.debug("Kafka {} 命令已确认: topic={} partition={} offset={}",
                         kind, topic, result.getRecordMetadata().partition(),
                         result.getRecordMetadata().offset());

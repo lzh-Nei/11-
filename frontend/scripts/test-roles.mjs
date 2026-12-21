@@ -33,7 +33,7 @@ try {
     current: page + 1, size, total: 1, records: [{ id: 1 }]
   }), row => row.id), /分页/)
   const { permEntry } = await server.ssrLoadModule('/src/constants/permissions.ts')
-  assert.equal(permEntry('report:view').toByRole.STUDENT, '/modules?group=analysis&child=score-overview')
+  assert.equal(permEntry('report:view').toByRole.STUDENT, '/screen')
   assert.equal(permEntry('report:view').toByRole.TEACHER, '/modules?group=analysis&child=teaching-outcomes')
   assert.equal(permEntry('report:future').denyByRole.ADMIN, '管理员暂不开放全局报表')
   console.log('Pagination: 205 records, page cap, empty page, invalid page; report navigation OK')
@@ -43,11 +43,12 @@ try {
   const business = await server.ssrLoadModule('/src/businessUi.ts')
   const cases = [
     ['TEACHER', 'analysis', 'teaching-outcomes', '教学成果看板', true],
-    ['STUDENT', 'analysis', 'score-overview', '学习成绩看板', true],
-    ['STUDENT', 'analysis', 'score-overview', '学习成绩看板', false],
+    ['STUDENT', 'study', 'tasks', '任务中心', false],
+    ['STUDENT', 'study', 'submissions', '提交档案', false],
     ['ADMIN', 'access', 'users', '新建用户', false],
     ['TEACHER', 'analysis', 'report', '教学成果看板', true],
-    ['STUDENT', 'analysis', 'report', '学习成绩看板', false]
+    ['STUDENT', 'analysis', 'report', '提交档案', false],
+    ['TEACHER', 'teaching', 'returns', '打回申请', false]
   ]
   for (const [role, group, child, label, allowed] of cases) {
     const pinia = createPinia()
@@ -73,6 +74,9 @@ try {
     const html = await renderToString(app)
     assert.ok(html.includes(label), role + ' ' + label)
     assert.equal(html.includes('导出报表'), allowed)
+    if (role === 'STUDENT') {
+      for (const removed of ['学习分析', '待办任务', '评分标准速查', '提交版本记录']) assert.ok(!html.includes(removed))
+    }
     console.log(role, label, 'export', allowed)
   }
 } finally {

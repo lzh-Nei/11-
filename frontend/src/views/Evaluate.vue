@@ -88,7 +88,7 @@
           <div class="origin-head">
             <h3>作业原文</h3>
             <template v-if="submission">
-              <span class="dim">{{ submission.fileName }} · v{{ submission.versionNo }}</span>
+              <span class="dim">{{ submission.fileName }}</span>
               <el-button size="small" plain :loading="downloading" @click="downloadSubmission">
                 下载原件
               </el-button>

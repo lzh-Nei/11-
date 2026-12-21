@@ -8,11 +8,12 @@ function isTaskOverdue(task: TaskInfo): boolean {
 
 /** 是否可继续提交（已发布且未截止） */
 export function canSubmitTask(task: TaskInfo): boolean {
-  return task.status === 'PUBLISHED' && !isTaskOverdue(task)
+  return !task.mySubmissionStatus && (task.myResubmitAllowed === true || (task.status === 'PUBLISHED' && !isTaskOverdue(task)))
 }
 
 /** 不可提交时的说明文案 */
 export function taskStateNote(task: TaskInfo): string {
+  if (task.mySubmissionStatus) return '已提交 · 如需重交请申请打回'
   if (task.status === 'DRAFT') return '教师尚未发布'
   if (isTaskOverdue(task)) return '任务已截止'
   return '暂不可提交'
@@ -22,7 +23,7 @@ export function taskStateNote(task: TaskInfo): string {
 export function taskSubmitLabel(task: TaskInfo): string | null {
   if (task.mySubmissionStatus === 'EVALUATED') return '已评价'
   if (task.mySubmissionStatus === 'SUBMITTED') {
-    return task.myLatestVersion ? `已提交 v${task.myLatestVersion}` : '已提交'
+    return '已提交'
   }
   return null
 }

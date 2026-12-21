@@ -6,6 +6,7 @@ export interface LoginResult {
   refreshToken: string
   role: string
   firstLogin: boolean
+  permissions: string[]
 }
 
 /** 图形验证码（A-04：base64 已带前缀可直接作 img src） */

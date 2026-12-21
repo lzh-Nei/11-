@@ -12,6 +12,10 @@ package com.aies.model;
  * 耗尽后进入评价死信主题 aies.eval.commands.dlt 供人工重放。</p>
  *
  * @param submissionId 提交记录主键
+ * @param version 评价业务版本，旧消息允许为空
  */
-public record EvalMessage(long submissionId) {
+public record EvalMessage(long submissionId, Integer version) {
+    public EvalMessage(long submissionId) {
+        this(submissionId, null);
+    }
 }

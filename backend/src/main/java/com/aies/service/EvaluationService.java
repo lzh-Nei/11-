@@ -41,6 +41,11 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class EvaluationService {
 
+    /** 已出分或已复核的评价只能经显式重评流程更新。 */
+    static boolean alreadyScored(String status) {
+        return STATUS_AI_DONE.equals(status) || STATUS_REVIEWED.equals(status);
+    }
+
     /** 评价状态机字典（V4 §7.1） */
     static final String STATUS_PENDING = "PENDING";
     static final String STATUS_AI_DONE = "AI_DONE";
@@ -144,7 +149,8 @@ public class EvaluationService {
      * <p>FAILED路径只更新result（history.total_score NOT NULL，失败无版本行）；
      * 成功路径 result→AI_DONE + history插入（uk_eval_version防重号）。</p>
      */
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
+    @OperationLog(value = "AI_RESULT", module = "evaluation", target = "submission")
     public com.aies.entity.EvaluationResult persistEvaluation(long submissionId, String traceId,
                                                               EvaluationOutcome outcome, String source) {
         com.aies.entity.EvaluationResult result = evaluationResultMapper.selectOne(

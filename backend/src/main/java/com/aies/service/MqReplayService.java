@@ -35,15 +35,13 @@ public class MqReplayService {
 
     private static final String PENDING = "PENDING";
     private static final String SUCCESS = "SUCCESS";
-    private static final String AI_DONE = "AI_DONE";
-    private static final String REVIEWED = "REVIEWED";
 
     private final SubmissionMapper submissionMapper;
     private final EvaluationResultMapper evaluationResultMapper;
     private final MqCommandPublisher commandPublisher;
     private final AdminAuditService auditService;
 
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public void replayParse(long submissionId, LoginPrincipal principal) {
         Submission submission = submissionMapper.selectById(submissionId);
         if (submission == null) {
@@ -65,7 +63,7 @@ public class MqReplayService {
         log.info("解析重放已触发: submissionId={} operator={}", submissionId, principal.userId());
     }
 
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public void replayEvaluation(long submissionId, LoginPrincipal principal) {
         Submission submission = submissionMapper.selectById(submissionId);
         if (submission == null) {
@@ -80,8 +78,7 @@ public class MqReplayService {
         EvaluationResult existing = evaluationResultMapper.selectOne(
                 new LambdaQueryWrapper<EvaluationResult>()
                         .eq(EvaluationResult::getSubmissionId, submissionId));
-        if (existing != null && (AI_DONE.equals(existing.getStatus())
-                || REVIEWED.equals(existing.getStatus()))) {
+        if (existing != null && EvaluationService.alreadyScored(existing.getStatus())) {
             throw new BusinessException(ErrorCode.PARAM_ERROR,
                     "该提交已完成评价，请使用教师端重新评价");
         }
@@ -117,7 +114,8 @@ public class MqReplayService {
             existing.setUpdateTime(now);
         }
         audit(principal, "REPLAY_EVALUATION", submissionId);
-        sendAfterCommit(() -> commandPublisher.sendEval(new EvalMessage(submissionId)));
+        Integer version = existing.getCurrentVersionNo();
+        sendAfterCommit(() -> commandPublisher.sendEval(new EvalMessage(submissionId, version)));
         log.info("评价重放已触发: submissionId={} operator={}", submissionId, principal.userId());
     }
 

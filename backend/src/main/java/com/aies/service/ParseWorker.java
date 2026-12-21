@@ -16,7 +16,6 @@ import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.time.LocalDateTime;
 import java.util.UUID;
 
 /**
@@ -36,6 +35,8 @@ import java.util.UUID;
 @Component
 @RequiredArgsConstructor
 public class ParseWorker {
+    private static final String PDF_EXTENSION = "pdf";
+    private static final String DOCX_EXTENSION = "docx";
 
     private static final String STATUS_SUCCESS = "SUCCESS";
     private static final String STATUS_QUEUED = "QUEUED";
@@ -102,8 +103,8 @@ public class ParseWorker {
         }
         notificationService.notify(submission.getStudentId(), "SUBMISSION", "本次提交未成功",
                 "文件「" + submission.getFileName() + "」无法解析：" + reason
-                        + "。本次提交已自动取消，请重新上传清晰截图、DOCX 或可复制文本的 PDF。",
-                "/tasks");
+                        + "。请在提交档案申请教师打回后重新提交。",
+                "/submissions");
     }
 
     /** 显式分派：按文件类型分派文档解析或截图文字识别 */
@@ -112,10 +113,10 @@ public class ParseWorker {
             if (ScreenshotOcr.supports(submission.getFileType())) {
                 return parseService.extractScreenshot(in, submission.getFileType());
             }
-            if ("pdf".equals(submission.getFileType())) {
+            if (PDF_EXTENSION.equals(submission.getFileType())) {
                 return parseService.extractPdf(in);
             }
-            if ("docx".equals(submission.getFileType())) {
+            if (DOCX_EXTENSION.equals(submission.getFileType())) {
                 return parseService.extractDocx(in);
             }
             throw new IllegalArgumentException("暂不支持 " + submission.getFileType()
@@ -126,7 +127,7 @@ public class ParseWorker {
     /** UC-20 触发（W7-C2）：SUCCESS→eval.submit；发送失败仅告警（可重评恢复，不反噬解析状态） */
     private void dispatchEvalMessage(long submissionId) {
         try {
-            commandPublisher.sendEval(new EvalMessage(submissionId));
+            commandPublisher.sendEval(new EvalMessage(submissionId, 1));
             log.info("评价消息已投递: submissionId={}", submissionId);
         } catch (Exception e) {
             log.error("评价消息发送失败(留SUCCESS可重评): submissionId={} err={}",
@@ -146,8 +147,8 @@ public class ParseWorker {
             return;
         }
         if (STATUS_FAILED.equals(submission.getParseStatus())
-                && Integer.valueOf(1).equals(submission.getCanceled())) {
-            log.info("重复投递跳过（已失败并取消）: submissionId={}", id);
+                || Integer.valueOf(1).equals(submission.getCanceled())) {
+            log.info("重复投递跳过（已失败或取消）: submissionId={}", id);
             return;
         }
 
@@ -163,20 +164,20 @@ public class ParseWorker {
 
             submission.setParsedTextKey(textKey);
             submission.setParseStatus(STATUS_SUCCESS);
-            submissionMapper.updateById(submission);
+            if (submissionMapper.updateById(submission) == 0) {
+                fileStorage.deleteHot(textKey);
+                return;
+            }
             log.info("解析SUCCESS: submissionId={} textKey={} chars={}", id, textKey, text.length());
             // UC-20（W7-C2）：解析完成→评价链触发（MQ内部链路）；失败留SUCCESS可恢复
             dispatchEvalMessage(id);
         } catch (Exception e) {
             submission.setParsedTextKey(null);
             submission.setParseStatus(STATUS_FAILED);
-            // 文件无法解析视为本次提交无效：软取消并退出所有列表，保留原件用于审计
-            submission.setCanceled(1);
-            submission.setCancelTime(LocalDateTime.now());
             submissionMapper.updateById(submission);
             notifyStudent(submission, e);
             // 前端 UC-16 E4 口径：30002 提示转标准 PDF 重传（评价队列不进入）
-            log.warn("解析FAILED并已取消提交(UC-16 E4→30002): submissionId={} type={} err={}",
+            log.warn("解析FAILED，等待打回申请(UC-16 E4→30002): submissionId={} type={} err={}",
                     id, submission.getFileType(), e.getMessage());
         }
     }

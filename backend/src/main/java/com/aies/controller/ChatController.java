@@ -68,8 +68,9 @@ public class ChatController {
 
     @PreAuthorize("hasAuthority('" + PermissionConstants.CHAT_USE + "')")
     @PostMapping("/conversations/{peerId}/read")
-    public Result<ReadResult> markRead(@PathVariable("peerId") @Positive long peerId) {
-        return Result.success(new ReadResult(chatService.markRead(PrincipalUtils.current(), peerId)));
+    public Result<ReadResult> markRead(@PathVariable("peerId") @Positive long peerId,
+            @RequestParam(value = "through", required = false) @Positive Long through) {
+        return Result.success(new ReadResult(chatService.markRead(PrincipalUtils.current(), peerId, through)));
     }
 
     @PreAuthorize("hasAuthority('" + PermissionConstants.CHAT_USE + "')")
@@ -105,8 +106,9 @@ public class ChatController {
 
     @PreAuthorize("hasAuthority('" + PermissionConstants.CHAT_USE + "')")
     @PostMapping("/groups/{classId}/read")
-    public Result<ReadResult> markGroupRead(@PathVariable("classId") @Positive long classId) {
+    public Result<ReadResult> markGroupRead(@PathVariable("classId") @Positive long classId,
+            @RequestParam(value = "through", required = false) @Positive Long through) {
         return Result.success(new ReadResult(
-                chatService.markGroupRead(PrincipalUtils.current(), classId)));
+                chatService.markGroupRead(PrincipalUtils.current(), classId, through)));
     }
 }

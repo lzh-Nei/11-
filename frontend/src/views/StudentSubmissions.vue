@@ -4,7 +4,10 @@
       <el-button size="small" :loading="loading" @click="load">刷新</el-button>
     </PageHeader>
 
-    <DataTableShell
+    <el-tabs v-model="activeTab" @tab-change="load">
+      <el-tab-pane label="提交记录" name="records">
+        <div class="return-actions"><el-button size="small" :loading="loading" @click="load">刷新</el-button></div>
+        <DataTableShell
       :loading="loading"
       :error="error"
       :rows="rows"
@@ -25,11 +28,6 @@
               :size="row.fileSize"
               @download="downloadSubmission(row.id, row.fileName)"
             />
-          </template>
-        </el-table-column>
-        <el-table-column label="版本" width="80">
-          <template #default="{ row }">
-            <span class="mono">v{{ row.versionNo }}</span>
           </template>
         </el-table-column>
         <el-table-column label="文件处理" width="110">
@@ -59,19 +57,45 @@
             >
               查看评价
             </el-button>
-            <el-button
-              v-if="canCancel(row)"
-              size="small"
-              text
-              type="danger"
-              @click="cancelSubmission(row, load)"
-            >
-              取消提交
+            <el-button v-if="pendingReturns.has(row.id)" size="small" text disabled>
+              打回处理中
+            </el-button>
+            <el-button v-else size="small" text type="warning" @click="requestReturn(row)">
+              申请打回
             </el-button>
           </template>
         </el-table-column>
       </el-table>
-    </DataTableShell>
+        </DataTableShell>
+      </el-tab-pane>
+      <el-tab-pane label="申诉进度" name="appeals">
+        <AppealProgressPanel v-if="activeTab === 'appeals'" />
+      </el-tab-pane>
+      <el-tab-pane label="打回进度" name="returns">
+        <ErrorState v-if="error" :message="error" @retry="load" />
+        <el-table v-else :data="returns" stripe empty-text="暂无打回申请">
+          <el-table-column prop="taskTitle" label="任务" min-width="180" />
+          <el-table-column prop="reason" label="申请原因" min-width="220" />
+          <el-table-column label="状态" width="150">
+            <template #default="{ row }">
+              <el-tag :type="row.status === 'APPROVED' ? 'success' : row.status === 'REJECTED' ? 'danger' : 'warning'">
+                {{ row.status === 'PENDING' ? '待教师处理' : row.status === 'REJECTED' ? '已拒绝' : row.consumedAt ? '已补交' : '已打回可补交' }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="decisionReason" label="处理意见" min-width="180" />
+          <el-table-column label="申请时间" width="170">
+            <template #default="{ row }">{{ formatDateTime(row.createTime) }}</template>
+          </el-table-column>
+          <el-table-column label="操作" width="120">
+            <template #default="{ row }">
+              <el-button v-if="row.status === 'APPROVED' && !row.consumedAt" type="primary" text
+                @click="router.push('/tasks/' + row.taskId + '/submit')">补交作业</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+      </el-tab-pane>
+    </el-tabs>
 
     <SubmissionDetailDrawer v-model="drawer" :submission-id="detailId" />
     <EvaluationPreviewDialog
@@ -85,9 +109,11 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { ElMessageBox } from 'element-plus'
+import { toast } from '@/utils/toast'
 import { useRouter } from 'vue-router'
-import { submissionApi, type SubmissionMine } from '@/api/submission'
+import { submissionApi, type SubmissionMine, type SubmissionReturnInfo } from '@/api/submission'
 import { useAuthStore } from '@/stores/auth'
 import { useSubmissionActions } from '@/composables/useSubmissionActions'
 import { onRealtimeEvent } from '@/utils/realtime'
@@ -100,13 +126,18 @@ import StatusTag from '@/components/ui/StatusTag.vue'
 import FileLink from '@/components/ui/FileLink.vue'
 import SubmissionDetailDrawer from '@/components/business/SubmissionDetailDrawer.vue'
 import EvaluationPreviewDialog from '@/components/business/EvaluationPreviewDialog.vue'
+import AppealProgressPanel from '@/components/student/AppealProgressPanel.vue'
+import ErrorState from '@/components/ui/ErrorState.vue'
 
 withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 
 const router = useRouter()
 const auth = useAuthStore()
-const { cancelSubmission, downloadSubmission } = useSubmissionActions()
+const { downloadSubmission } = useSubmissionActions()
 
+const activeTab = ref('records')
+const returns = ref<SubmissionReturnInfo[]>([])
+const pendingReturns = computed(() => new Set(returns.value.filter(row => row.status === 'PENDING').map(row => row.submissionId)))
 const loading = ref(false)
 const error = ref<string | null>(null)
 const rows = ref<SubmissionMine[]>([])
@@ -121,12 +152,26 @@ const evalTitle = ref('')
 const evalId = ref<number | null>(null)
 const evalRefresh = ref(0)
 
-function canCancel(row: SubmissionMine): boolean {
-  return (
-    !row.evaluationId ||
-    row.evaluationStatus === 'PENDING' ||
-    row.evaluationStatus === 'FAILED'
-  )
+async function requestReturn(row: SubmissionMine) {
+  let reason: string
+  try {
+    const result = await ElMessageBox.prompt(
+      '教师同意后旧提交、原件及关联评价会删除，并获得一次补交机会。',
+      '申请教师打回',
+      { inputType: 'textarea', inputValidator: v => Boolean(v?.trim() && v.trim().length <= 500) || '填写1至500字原因' }
+    )
+    reason = result.value.trim()
+  } catch {
+    return
+  }
+  try {
+    await submissionApi.requestReturn(row.id, reason)
+    toast.success('已提交打回申请，等待教师处理')
+    await load()
+    activeTab.value = 'returns'
+  } catch {
+    // 拦截器统一提示
+  }
 }
 
 function openDetail(id: number): void {
@@ -149,7 +194,8 @@ async function load(): Promise<void> {
   loading.value = true
   error.value = null
   try {
-    const result = await submissionApi.mine(page.value, size)
+    const [result, history] = await Promise.all([submissionApi.mine(page.value, size), submissionApi.returns()])
+    returns.value = history
     rows.value = result.records
     total.value = result.total
   } catch (e) {
@@ -176,6 +222,10 @@ async function refreshRow(
 }
 
 const unsubscribeRealtime = onRealtimeEvent((event) => {
+  if (event.type === 'notification.created') {
+    void load()
+    return
+  }
   if (event.type !== 'evaluation.updated') return
   const data = (event.data ?? {}) as {
     studentId?: number
@@ -203,6 +253,7 @@ onBeforeUnmount(unsubscribeRealtime)
 </script>
 
 <style scoped>
+.return-actions { display: flex; justify-content: flex-end; margin: 0 0 8px; }
 .score {
   font-family: var(--aies-mono, monospace);
   font-weight: 600;

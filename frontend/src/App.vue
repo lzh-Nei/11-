@@ -8,6 +8,7 @@ import { ElConfigProvider, ElNotification } from 'element-plus'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import { useAuthStore } from '@/stores/auth'
 import { useChatStore } from '@/stores/chat'
+import { chatApi } from '@/api/chat'
 import { useNotificationStore } from '@/stores/notification'
 import { statusMeta } from '@/constants/status'
 import { onRealtimeEvent, startRealtime, stopRealtime } from '@/utils/realtime'
@@ -40,6 +41,15 @@ const chatStore = useChatStore()
 const notificationStore = useNotificationStore()
 
 const unsubscribe = onRealtimeEvent((event) => {
+  if (event.type === 'chat.read') {
+    const id = auth.me?.id
+    void Promise.all([chatApi.contacts(), chatApi.groups()]).then(([contacts, groups]) => {
+      if (!id || auth.me?.id !== id) return
+      chatStore.syncContacts(contacts)
+      chatStore.syncGroups(groups)
+    }).catch(() => {})
+    return
+  }
   if (event.type === 'evaluation.updated') {
     const data = (event.data ?? {}) as EvaluationUpdate
     const label = data.status ? statusMeta(data.status).label : '状态更新'

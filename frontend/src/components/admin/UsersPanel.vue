@@ -197,7 +197,7 @@
         <el-form-item label="角色" required>
           <el-checkbox-group v-model="form.roleCodes">
             <el-checkbox v-for="r in assignableRoles" :key="r.roleCode" :value="r.roleCode">
-              {{ roleLabel(r.roleCode) }}
+              {{ r.builtIn ? roleLabel(r.roleCode) : r.roleName }}
             </el-checkbox>
           </el-checkbox-group>
           <span class="field-hint">管理员角色不可通过此处分配；当前登录账号与管理员账号受保护</span>
@@ -315,7 +315,6 @@ function protectedReason(row: AdminUser): string {
 }
 
 async function loadRoles() {
-  if (roles.value.length) return
   try {
     roles.value = await adminApi.roles()
   } catch (e) {
@@ -389,7 +388,7 @@ async function openCreate() {
 }
 
 async function openEdit(row: AdminUser) {
-  await loadClasses()
+  await Promise.all([loadRoles(), loadClasses()])
   editorMode.value = 'edit'
   editingUser.value = row
   form.username = row.username
@@ -433,8 +432,8 @@ function validateEditor(): boolean {
     toast.warning('手机号格式不正确')
     return false
   }
-  if (form.roleCodes.length === 0) {
-    toast.warning('至少选择一个角色')
+  if (!form.roleCodes.some(code => code === 'STUDENT' || code === 'TEACHER')) {
+    toast.warning('请保留学生或教师基础角色')
     return false
   }
   return true
@@ -592,9 +591,8 @@ async function openRoles(row: AdminUser) {
 
 async function saveRoles() {
   if (!editing.value) return
-  if (!draftRoles.value.length) {
-    toast.warning('至少保留一个角色')
-    return
+  if (!draftRoles.value.some(code => code === 'STUDENT' || code === 'TEACHER')) {
+    return toast.warning('请保留学生或教师基础角色')
   }
   saving.value = true
   try {

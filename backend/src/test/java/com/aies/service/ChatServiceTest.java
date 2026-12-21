@@ -386,6 +386,19 @@ class ChatServiceTest {
         verify(chatGroupReadMapper).upsert(3L, 10L, 55L);
     }
 
+    @Test
+    void foreignClassCannotAdvanceReadCursor() {
+        SysClass other = new SysClass();
+        other.setId(11L);
+        other.setTeacherId(2L);
+        when(userMapper.selectById(3L)).thenReturn(student);
+        when(classMapper.selectById(11L)).thenReturn(other);
+        assertThatThrownBy(() -> chatService.markGroupRead(studentPrincipal, 11L))
+                .isInstanceOf(BusinessException.class).extracting("code").isEqualTo(40301);
+        verify(chatGroupMessageMapper, never()).selectMaxId(anyLong());
+        verify(chatGroupReadMapper, never()).upsert(anyLong(), anyLong(), anyLong());
+    }
+
     /** V22：空群打开不写游标（避免无意义写入） */
     @Test
     void markGroupReadOnEmptyGroupShouldSkipUpsert() {

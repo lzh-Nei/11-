@@ -150,7 +150,7 @@ export const PERM_ROUTE: Record<string, PermEntry> = {
     kind: 'route',
     to: '/modules',
     toByRole: {
-      STUDENT: '/modules?group=analysis&child=score-overview',
+      STUDENT: '/screen',
       TEACHER: '/modules?group=analysis&child=teaching-outcomes'
     },
     denyByRole: { ADMIN: '管理员暂不开放全局报表' },
@@ -158,19 +158,19 @@ export const PERM_ROUTE: Record<string, PermEntry> = {
   },
   'report:view:student': {
     kind: 'route',
-    to: '/modules?group=analysis&child=score-overview',
+    to: '/screen',
     toByRole: {
-      STUDENT: '/modules?group=analysis&child=score-overview',
+      STUDENT: '/screen',
       TEACHER: '/modules?group=analysis&child=teaching-outcomes'
     },
     denyByRole: { ADMIN: '管理员暂不开放全局报表' },
-    hint: '进入功能模块 → 学习分析 → 学习成绩看板'
+    hint: '进入数据大屏查看学习统计'
   },
   'report:view:teacher': {
     kind: 'route',
     to: '/modules?group=analysis&child=teaching-outcomes',
     toByRole: {
-      STUDENT: '/modules?group=analysis&child=score-overview',
+      STUDENT: '/screen',
       TEACHER: '/modules?group=analysis&child=teaching-outcomes'
     },
     denyByRole: { ADMIN: '管理员暂不开放全局报表' },
@@ -180,7 +180,7 @@ export const PERM_ROUTE: Record<string, PermEntry> = {
     kind: 'route',
     to: '/modules',
     toByRole: {
-      STUDENT: '/modules?group=analysis&child=score-overview',
+      STUDENT: '/screen',
       TEACHER: '/modules?group=analysis&child=teaching-outcomes'
     },
     denyByRole: { ADMIN: '管理员暂不开放全局报表' },
@@ -190,11 +190,11 @@ export const PERM_ROUTE: Record<string, PermEntry> = {
     kind: 'route',
     to: '/modules?group=analysis&child=teaching-outcomes',
     toByRole: {
-      STUDENT: '/modules?group=analysis&child=score-overview',
+      STUDENT: '/screen',
       TEACHER: '/modules?group=analysis&child=teaching-outcomes'
     },
-    denyByRole: { ADMIN: '管理员暂不开放全局报表' },
-    hint: '成绩看板 → 导出 Excel、PDF 或 CSV'
+    denyByRole: { ADMIN: '管理员暂不开放全局报表', STUDENT: '学生评价请在提交档案查看' },
+    hint: '教学成果看板 → 导出 Excel、PDF 或 CSV'
   },
   'chat:use': {
     kind: 'route',

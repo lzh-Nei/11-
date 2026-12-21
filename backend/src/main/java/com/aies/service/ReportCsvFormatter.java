@@ -10,6 +10,7 @@ import java.math.BigDecimal;
  */
 @Service
 public class ReportCsvFormatter {
+    private static final java.util.regex.Pattern NEEDS_QUOTES = java.util.regex.Pattern.compile("[,\"\n\r]");
 
     /** 四图数据摊平成多段 CSV（段间空行分隔，首行带列名） */
     public String toCsv(ReportOverviewDTO dto) {
@@ -45,7 +46,7 @@ public class ReportCsvFormatter {
         if (value == null) {
             return "";
         }
-        if (value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r")) {
+        if (NEEDS_QUOTES.matcher(value).find()) {
             return "\"" + value.replace("\"", "\"\"") + "\"";
         }
         return value;

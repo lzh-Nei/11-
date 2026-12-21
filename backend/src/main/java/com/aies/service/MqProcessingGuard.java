@@ -16,7 +16,7 @@ import java.util.UUID;
  *
  * <p>用于抑制“至少一次投递 + 超时补偿重投”叠加时的重复解析与重复 LLM 计费。
  * 锁随 TTL 自动释放；解锁前比对 token，避免误删其它实例重新获取的锁。
- * Redis 不可用时降级为无锁执行，优先保证消息不积压。</p>
+ * Redis 不可用时抛出异常，交由消费重试和补偿流程恢复。</p>
  */
 @Slf4j
 @Component
@@ -37,10 +37,16 @@ public class MqProcessingGuard {
                     .setIfAbsent(RedisKeys.mqLock(key), token, ttl);
             return Boolean.TRUE.equals(acquired) ? token : null;
         } catch (RuntimeException e) {
-            // Redis 故障不阻断消费：降级无锁执行，保证可用性优先
-            log.warn("MQ处理锁获取失败，降级无锁执行: key={} err={}", key, e.getMessage());
-            return token;
+            log.warn("MQ处理锁不可用，暂停本条处理: key={}", key);
+            throw e;
         }
+    }
+
+    /** 打回会移除原件，必须在 Redis 可用且没有解析/评价工作时取得锁。 */
+    public String tryLockStrict(String key, Duration ttl) {
+        String token = UUID.randomUUID().toString();
+        Boolean acquired = redisTemplate.opsForValue().setIfAbsent(RedisKeys.mqLock(key), token, ttl);
+        return Boolean.TRUE.equals(acquired) ? token : null;
     }
 
     /** 释放锁（仅当 token 匹配） */

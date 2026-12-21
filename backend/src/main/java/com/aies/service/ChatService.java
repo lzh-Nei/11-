@@ -70,11 +70,11 @@ public class ChatService {
         if (peers.isEmpty()) {
             return List.of();
         }
-        Map<Long, ChatMessage> latest = new HashMap<>();
+        Map<Long, ChatMessage> latest = new HashMap<>(peers.size());
         for (ChatMessage message : chatMessageMapper.selectLatestPerPeer(me.getId())) {
             latest.put(peerOf(message, me.getId()), message);
         }
-        Map<Long, Long> unread = new HashMap<>();
+        Map<Long, Long> unread = new HashMap<>(peers.size());
         for (UnreadRow row : chatMessageMapper.selectUnreadBySender(me.getId())) {
             if (row.getSenderId() != null) {
                 unread.put(row.getSenderId(), row.getUnread() == null ? 0L : row.getUnread());
@@ -116,14 +116,20 @@ public class ChatService {
         return rows.stream().map(this::toVO).toList();
     }
 
-    /** 发送消息：校验可达性 → 落库 → WebSocket 推送给双方 */
-    public MessageVO send(LoginPrincipal principal, long receiverId, String content) {
-        User me = requireUser(principal.userId());
-        requirePeer(me, principal.role(), receiverId);
+    private static String validatedText(String content) {
         String text = content == null ? "" : content.trim();
         if (text.isEmpty() || text.length() > MAX_CONTENT_LENGTH) {
             throw new BusinessException(ErrorCode.PARAM_ERROR, "消息内容需为1-1000字");
         }
+        return text;
+    }
+
+    /** 发送消息：校验可达性 → 落库 → WebSocket 推送给双方 */
+    @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class)
+    public MessageVO send(LoginPrincipal principal, long receiverId, String content) {
+        User me = requireUser(principal.userId());
+        requirePeer(me, principal.role(), receiverId);
+        String text = validatedText(content);
         ChatMessage message = new ChatMessage();
         message.setSenderId(me.getId());
         message.setReceiverId(receiverId);
@@ -145,9 +151,19 @@ public class ChatService {
 
     /** 打开会话时把对端发来的未读消息置为已读，返回更新条数 */
     public int markRead(LoginPrincipal principal, long peerId) {
+        return markRead(principal, peerId, null);
+    }
+
+    @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class)
+    public int markRead(LoginPrincipal principal, long peerId, Long through) {
         User me = requireUser(principal.userId());
         requirePeer(me, principal.role(), peerId);
-        return chatMessageMapper.markRead(me.getId(), peerId);
+        int count = through == null ? chatMessageMapper.markRead(me.getId(), peerId)
+                : chatMessageMapper.readThrough(me.getId(), peerId, through);
+        if (count > 0) {
+            webSocketHandler.sendToUser(me.getId(), "chat.read", Map.of("kind", "peer", "id", peerId));
+        }
+        return count;
     }
 
     /** 班级群会话列表：可参与的班级 + 最后消息 + 未读数 + 成员数 */
@@ -158,16 +174,16 @@ public class ChatService {
             return List.of();
         }
         List<Long> classIds = classes.stream().map(SysClass::getId).toList();
-        Map<Long, ChatGroupMessage> latest = new HashMap<>();
+        Map<Long, ChatGroupMessage> latest = new HashMap<>(classes.size());
         chatGroupMessageMapper.selectLatestPerClass(classIds)
                 .forEach(message -> latest.put(message.getClassId(), message));
-        Map<Long, Long> unread = new HashMap<>();
+        Map<Long, Long> unread = new HashMap<>(classes.size());
         chatGroupMessageMapper.selectUnreadByClass(me.getId(), classIds).forEach(row -> {
             if (row.getClassId() != null) {
                 unread.put(row.getClassId(), row.getUnread() == null ? 0L : row.getUnread());
             }
         });
-        Map<Long, Integer> studentCounts = new HashMap<>();
+        Map<Long, Integer> studentCounts = new HashMap<>(classes.size());
         userMapper.countStudentsByClassIds(classIds)
                 .forEach(row -> studentCounts.put(row.getClassId(), row.getStudentCount()));
         Map<Long, String> senderNames = userNames(latest.values().stream()
@@ -215,13 +231,11 @@ public class ChatService {
     }
 
     /** 发送群消息：校验成员身份 → 落库 → 推送给全体成员（含发送人其他标签页） */
+    @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class)
     public GroupMessageVO sendGroup(LoginPrincipal principal, long classId, String content) {
         User me = requireUser(principal.userId());
         SysClass clazz = requireGroupMember(me, principal.role(), classId);
-        String text = content == null ? "" : content.trim();
-        if (text.isEmpty() || text.length() > MAX_CONTENT_LENGTH) {
-            throw new BusinessException(ErrorCode.PARAM_ERROR, "消息内容需为1-1000字");
-        }
+        String text = validatedText(content);
         ChatGroupMessage message = new ChatGroupMessage();
         message.setClassId(classId);
         message.setSenderId(me.getId());
@@ -239,14 +253,25 @@ public class ChatService {
 
     /** 打开班级群时推进已读游标，返回本次清空的他人未读条数 */
     public int markGroupRead(LoginPrincipal principal, long classId) {
+        return markGroupRead(principal, classId, null);
+    }
+
+    @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class)
+    public int markGroupRead(LoginPrincipal principal, long classId, Long through) {
         User me = requireUser(principal.userId());
         requireGroupMember(me, principal.role(), classId);
         Long maxId = chatGroupMessageMapper.selectMaxId(classId);
         if (maxId == null) {
             return 0;
         }
+        if (through != null) {
+            maxId = Math.min(through, maxId);
+        }
         int unread = chatGroupMessageMapper.countUnreadBefore(me.getId(), classId, maxId);
         chatGroupReadMapper.upsert(me.getId(), classId, maxId);
+        if (unread > 0) {
+            webSocketHandler.sendToUser(me.getId(), "chat.read", Map.of("kind", "group", "id", classId));
+        }
         return unread;
     }
 
@@ -304,7 +329,7 @@ public class ChatService {
         if (ids.isEmpty()) {
             return Map.of();
         }
-        Map<Long, String> names = new HashMap<>();
+        Map<Long, String> names = new HashMap<>(ids.size());
         userMapper.selectBatchIds(ids).forEach(user -> names.put(user.getId(), user.getRealName()));
         return names;
     }

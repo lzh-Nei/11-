@@ -14,7 +14,11 @@ import org.apache.ibatis.annotations.Select;
 @Mapper
 public interface AuditLogMapper extends BaseMapper<AuditLog> {
 
-    /** 审计概览聚合：总量/今日/近24h 一条SQL取全，避免三次全表 COUNT */
+    /**
+     * 审计概览聚合：总量/今日/近24h 一条SQL取全，避免三次全表 COUNT
+     *
+     * @return 审计记录总数及近期统计
+     */
     @Select("""
             SELECT COUNT(*) AS total,
                    COUNT(CASE WHEN create_time >= CURDATE() THEN 1 END) AS today,

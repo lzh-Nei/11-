@@ -27,6 +27,8 @@ services:
 
   redis:
     image: redis:7-alpine
+    # 与认证共享实例，保留令牌及限流键，内存不足时拒绝新写入。
+    command: ["redis-server", "--maxmemory", "${AIES_REDIS_DEV_MAXMEMORY:-256mb}", "--maxmemory-policy", "noeviction"]
     ports:
       - "6380:6379"          # dev对外改道6380：宿主原生Redis已占6379
     healthcheck:
@@ -152,40 +154,47 @@ services:
       /bin/sh -c "echo 'pulling '$$OLLAMA_MODEL' ...' && ollama pull $$OLLAMA_MODEL && echo 'model-ready'"
 
   # OCR 随应用镜像安装，避免外传学生截图或开放额外服务端口。
-  app:
+  app: &primary
     build: ./docker/app
     working_dir: /app
     # dev形态：挂载宿主 mvn package 产物；生产镜像构建（06-部署框架）W11落地
-    command: java -jar /app/aies-server-1.0.0.jar
-    environment:
+    command: ["sh", "/run/aies/launch.sh"]
+    environment: &app_env
+      AIES_REQUIRE_ENCRYPTED_CONFIG: "true"
+      AIES_REQUIRE_ENCRYPTED_PROFILE: "true"
+      DEEPSEEK_API_KEY: ""
+      CLAUDE_API_KEY: ""
       MYSQL_HOST: mysql
       MYSQL_USER: root
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?请在.env设置MYSQL_PASSWORD}
+      MYSQL_PASSWORD: "ENC(v1:DV/qjF7aAUUx0345qwVhn7K2UByJaj9S+AJVDA5+wyUGKB0H)"
       REDIS_HOST: redis
       TZ: Asia/Shanghai           # 业务时间统一东八区：LocalDateTime.now() 与 MySQL DEFAULT CURRENT_TIMESTAMP 对齐
       JAVA_OPTS: "-XX:+UseZGC"
       FILESTORE_BASEDIR: /data/storage   # filestore.base-dir：/app为ro挂载，存储走独立卷
       LOG_DIR: /data/storage/logs       # 运行日志滚动文件目录（/app只读，复用可写卷）
-      JWT_SECRET: ${JWT_SECRET:?请在.env设置JWT_SECRET}   # HS512≥64字节（S-14零明文）
+      JWT_SECRET: "ENC(v1:/aVBtmKds0HAqikfdpDn1uLqZoEdea7xag7DOWplBwSS9HqsxvPscKco5VIqGB56JTkV1bVmWkkWjr1aASKUxWbryqIN4lzJzHAv8mSoHHCnGR4XuTUb5VABF12v6e+4CK7Nu2Ac1uNS)"
       SMTP_HOST: ${SMTP_HOST:-}            # UC-42邮箱码（R-06账号申请中；空=模拟发送降级）
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER:-}
-      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_PASSWORD: "ENC(v1:bhplBO2aV+sYrzaNO68hCE4qTCmKciQXqysBSL3g15pUr/I7/JMvl8vdWBw=)"
       SMTP_SSL_ENABLE: ${SMTP_SSL_ENABLE:-false}
       SMTP_STARTTLS_ENABLE: ${SMTP_STARTTLS_ENABLE:-true}
       FILESTORE_MODE: minio                # D-23兑现（W7-C1）：swe-hot真实落桶
       MINIO_ENDPOINT: http://minio:9000    # 容器内网络直连
       MINIO_PUBLIC_ENDPOINT: http://localhost:9000  # 浏览器签名URL用宿主映射端口
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-minioadmin}
-      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?请在.env设置MINIO_ROOT_PASSWORD}
+      MINIO_SECRET_KEY: "ENC(v1:uDSnwDQB8IasJvM2E+SS/sX/hkPHWJWkVn7/BZBp13qBukcTPqoK2fLN)"
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092  # 全部异步链路（解析/评价命令 + 领域事件）
       SEARCH_ES_URIS: http://elasticsearch:9200   # 全文检索ES（容器内网络直连）
       OLLAMA_BASE_URL: http://ollama:11434 # UC-20 AI评分链（W7-C2），LlmClient唯一出口
-      AI_CONFIG_SECRET: ${AI_CONFIG_SECRET:-aies-dev-config-secret-change-me} # API Key 加密密钥（生产必须覆盖）
+      AI_CONFIG_SECRET: "ENC(v1:CoiljayLrCGs0W7U2tB5EJMiLiGTtYf5Laf2FcgiPGhQfRUQiW1AtNA6L+VbArSYe8N5eAXNc5n6Agoh)"
     ports:
       - "8080:8080"          # dev直连调试；标准链路经nginx
     volumes:
       - ./backend/target:/app:ro
+      - "${LOCALAPPDATA}/AIES/protected/master:/run/aies/master:ro"
+      - "${LOCALAPPDATA}/AIES/protected/contact:/run/aies/contact:ro"
+      - ./deploy/launch-secure.sh:/run/aies/launch.sh:ro
       - app_storage:/data/storage
     depends_on:
       mysql:
@@ -208,6 +217,18 @@ services:
       retries: 30
       start_period: 30s
 
+  app2:
+    <<: *primary
+    image: aies-dev-app:latest
+    ports: []
+    environment:
+      <<: *app_env
+      LOG_DIR: /data/storage/logs-app2
+      JAVA_TOOL_OPTIONS: "-Xms128m -Xmx384m -XX:ActiveProcessorCount=2"
+    depends_on:
+      app:
+        condition: service_healthy
+
   nginx:
     image: nginx:alpine
     ports:
@@ -219,6 +240,7 @@ services:
       - ./frontend/dist:/usr/share/nginx/html:ro   # 前端SPA托管（npm run build产物；W12运行形态：8082单入口=静态+API）
     depends_on:
       - app
+      - app2
     healthcheck:
       # alpine镜像用busybox wget替代curl；用127.0.0.1避免localhost解析IPv6(::1)探针误报
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:80/api/health || exit 1"]

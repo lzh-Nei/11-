@@ -50,7 +50,7 @@ const router = createRouter({
         {
           path: 'my-evaluations',
           name: 'my-evaluations',
-          redirect: '/modules?group=study&child=my-evaluations',
+          redirect: '/modules?group=study&child=submissions',
           meta: { roles: ['STUDENT'] }
         },
         {

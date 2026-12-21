@@ -28,6 +28,8 @@ public class KafkaEventProducer {
 
     private final KafkaTemplate<String, Object> kafkaTemplate;
     private final KafkaEventStore eventStore;
+    private final EventJournal journal;
+    private final MqProcessingGuard guard;
 
     @Value("${aies.kafka.topic}")
     private String topic;
@@ -41,6 +43,38 @@ public class KafkaEventProducer {
         String eventId = UUID.randomUUID().toString().replace("-", "");
         SubmissionEvent event = new SubmissionEvent(eventId, submissionId, eventType,
                 studentId, taskId, LocalDateTime.now(), MDC.get("traceId"));
+        try {
+            journal.stage(event);
+        } catch (RuntimeException ex) {
+            log.error("事件暂存失败，尝试直接投递 eventId={}", eventId, ex);
+        }
+        dispatch(event);
+        return eventId;
+    }
+
+    @org.springframework.scheduling.annotation.Scheduled(fixedDelay = 30000L, initialDelay = 30000L)
+    public void retryPending() throws java.io.IOException {
+        String key = "event-retry";
+        String token = guard.tryLockStrict(key, java.time.Duration.ofMinutes(2));
+        if (token == null) {
+            return;
+        }
+        try {
+            for (var file : journal.due(java.time.Instant.now().minusSeconds(150))) {
+                try {
+                    dispatch(journal.read(file));
+                } catch (Exception ex) {
+                    log.warn("事件恢复失败，下轮重试", ex);
+                }
+            }
+        } finally {
+            guard.unlock(key, token);
+        }
+    }
+
+    private void dispatch(SubmissionEvent event) {
+        String eventId = event.eventId();
+        long submissionId = event.submissionId();
         String key = String.valueOf(submissionId);
         try {
             kafkaTemplate.send(topic, key, event).whenComplete((result, ex) -> {
@@ -49,6 +83,7 @@ public class KafkaEventProducer {
                             eventId, submissionId, ex.getMessage());
                     return;
                 }
+                journal.confirmed(eventId);
                 eventStore.recordPublished();
                 log.info("Kafka事件已发布: eventId={} submissionId={} partition={} offset={}",
                         eventId, submissionId,
@@ -60,6 +95,5 @@ public class KafkaEventProducer {
             log.error("Kafka事件发送异常（主流程不受影响）: eventId={} err={}",
                     eventId, e.getMessage());
         }
-        return eventId;
     }
 }

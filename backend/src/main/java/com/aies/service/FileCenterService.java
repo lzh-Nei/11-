@@ -46,8 +46,8 @@ public class FileCenterService {
         requireAdmin(principal);
         Map<String, FileMeta> entries = new LinkedHashMap<>();
         store.listFiles().forEach(file -> entries.put(file.id(), file));
-        Map<String, Long> submissionIds = new HashMap<>();
-        Map<String, Long> submissionUploaders = new HashMap<>();
+        Map<String, Long> submissionIds = new HashMap<>(entries.size());
+        Map<String, Long> submissionUploaders = new HashMap<>(entries.size());
         List<Submission> submissions = submissionMapper.selectList(new LambdaQueryWrapper<Submission>()
                 .isNotNull(Submission::getFileKey));
         if (submissions != null) {

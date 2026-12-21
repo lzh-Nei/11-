@@ -5,6 +5,9 @@
       <header class="contacts-head">
         <div class="head-row">
           <h2>消息</h2>
+          <small role="status" :style="{ color: realtimeConnected ? '#147656' : '#a25212' }">
+            {{ catchingUp ? '正在补收消息' : realtimeState }}
+          </small>
           <button type="button" class="refresh" :disabled="loadingContacts" @click="refreshConversations">
             {{ loadingContacts ? '刷新中…' : '刷新' }}
           </button>
@@ -138,7 +141,7 @@ import {
   type ChatGroupMessage,
   type ChatMessage
 } from '@/api/chat'
-import { onRealtimeEvent, realtimeConnected, type RealtimeEvent } from '@/utils/realtime'
+import { onRealtimeEvent, realtimeConnected, realtimeState, type RealtimeEvent } from '@/utils/realtime'
 import { roleLabel } from '@/constants/admin'
 import { useAuthStore } from '@/stores/auth'
 import { useChatStore } from '@/stores/chat'
@@ -266,6 +269,7 @@ let contactsTimer: number | undefined
 let disposed = false
 /** 会话切换序号：异步响应回来时校验，防止旧会话数据覆盖新会话 */
 let loadSeq = 0
+let historyThrough = 0
 
 function compareConversations(a: Conversation, b: Conversation): number {
   if (a.kind !== b.kind) return a.kind === 'group' ? -1 : 1
@@ -329,6 +333,7 @@ watch(draft, (value) => {
 
 async function open(conversation: Conversation): Promise<void> {
   if (activeKey.value === conversation.key) return
+  historyThrough = 0
   activeKey.value = conversation.key
   chatStore.setActive(conversation.key)
   messages.value = []
@@ -339,7 +344,7 @@ async function open(conversation: Conversation): Promise<void> {
   showScrollButton.value = false
   loadSeq += 1
   await loadMessages()
-  await markRead(conversation.kind, conversation.id)
+  // 仅在历史加载成功后推进已读。
 }
 
 async function loadMessages(): Promise<void> {
@@ -356,9 +361,14 @@ async function loadMessages(): Promise<void> {
         : (await chatApi.messages(conversation.id, undefined, PAGE_SIZE)).map(toDisplayPeer)
     // 响应前校验会话未切换，避免旧响应覆盖新会话
     if (disposed || seq !== loadSeq || activeKey.value !== key) return
-    messages.value = rows
+    mergeRows(rows)
+    historyThrough = rows[rows.length - 1]?.id ?? 0
     hasMore.value = rows.length === PAGE_SIZE
     await scrollToBottom()
+    if (!document.hidden && seq === loadSeq && activeKey.value === key) {
+      loadingMessages.value = false
+      await markRead(conversation.kind, conversation.id)
+    }
   } catch (e) {
     if (seq !== loadSeq || activeKey.value !== key) return
     messagesError.value = (e as { message?: string })?.message || '消息加载失败，请稍后重试'
@@ -384,7 +394,7 @@ async function loadMore(): Promise<void> {
             toDisplayPeer
           )
     if (disposed || activeKey.value !== key) return
-    messages.value = [...rows, ...messages.value]
+    mergeRows(rows)
     hasMore.value = rows.length === PAGE_SIZE
     await nextTick()
     if (container) {
@@ -398,11 +408,13 @@ async function loadMore(): Promise<void> {
 }
 
 async function markRead(kind: ConversationKind, id: number): Promise<void> {
+  const through = messages.value[messages.value.length - 1]?.id
+  if (!through || document.hidden || catchingUp.value || loadingMessages.value) return
   try {
     if (kind === 'group') {
-      await chatApi.markGroupRead(id)
+      await chatApi.markGroupRead(id, through)
     } else {
-      await chatApi.markRead(id)
+      await chatApi.markRead(id, through)
     }
   } catch {
     // 已读失败不阻断会话打开：全局提示后由下次刷新纠正
@@ -441,6 +453,7 @@ async function send(): Promise<void> {
 function append(message: DisplayMessage): void {
   if (messages.value.some((item) => item.id === message.id)) return
   messages.value.push(message)
+  messages.value.sort((a, b) => a.id - b.id)
 }
 
 /** 左侧会话预览回写（最后消息 + 时间 + 群发言人） */
@@ -551,18 +564,58 @@ function shortTime(value: string | null): string {
 }
 
 /** 在线状态无服务端推送：定时 + 窗口聚焦 + WS 重连三路刷新 */
+const catchingUp = ref(false)
+function mergeRows(rows: DisplayMessage[]) {
+  const map = new Map(messages.value.map(row => [row.id, row]))
+  for (const row of rows) map.set(row.id, row)
+  messages.value = Array.from(map.values()).sort((a, b) => a.id - b.id)
+}
+
+async function catchUp() {
+  if (disposed || document.hidden || catchingUp.value) return
+  const conversation = activeConversation.value
+  const seq = loadSeq
+  const previous = historyThrough
+  catchingUp.value = true
+  try {
+    await loadConversations(true)
+    if (!conversation || loadingMessages.value || messagesError.value) return
+    const collected: DisplayMessage[] = []
+    let before: number | undefined
+    do {
+      if (disposed || seq !== loadSeq || activeKey.value !== conversation.key) return
+      const rows: DisplayMessage[] = conversation.kind === 'group'
+        ? (await chatApi.groupMessages(conversation.id, before, PAGE_SIZE)).map(toDisplayGroup)
+        : (await chatApi.messages(conversation.id, before, PAGE_SIZE)).map(toDisplayPeer)
+      if (disposed || seq !== loadSeq || activeKey.value !== conversation.key) return
+      collected.push(...rows)
+      if (rows.length < PAGE_SIZE || rows[0].id <= previous || (before && rows[0].id >= before)) break
+      before = rows[0].id
+    } while (true)
+    mergeRows(collected)
+    historyThrough = Math.max(previous, ...collected.slice(0, PAGE_SIZE).map(row => row.id))
+    if (collected.some(row => row.id > previous) && !showScrollButton.value) await scrollToBottom()
+    catchingUp.value = false
+    if (seq === loadSeq && activeKey.value === conversation.key) await markRead(conversation.kind, conversation.id)
+  } catch {
+    // 保留当前窗口，下一次聚焦、重连或定时刷新继续补收。
+  } finally {
+    catchingUp.value = false
+  }
+}
+
 function onWindowFocus(): void {
-  void loadConversations(true)
+  void catchUp()
 }
 
 watch(realtimeConnected, (connected) => {
-  if (connected) void loadConversations(true)
+  if (connected) void catchUp()
 })
 
 onMounted(async () => {
   unsubscribe = onRealtimeEvent(onRealtime)
   window.addEventListener('focus', onWindowFocus)
-  contactsTimer = window.setInterval(() => void loadConversations(true), CONTACTS_REFRESH_MS)
+  contactsTimer = window.setInterval(onWindowFocus, CONTACTS_REFRESH_MS)
   await loadConversations()
   const first = conversations.value[0]
   if (first) await open(first)

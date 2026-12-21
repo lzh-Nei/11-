@@ -71,7 +71,6 @@
         <el-table-column label="提交文件" min-width="170">
           <template #default="{ row }">
             <span class="file-name">{{ row.fileName }}</span>
-            <small class="version">v{{ row.versionNo }}</small>
           </template>
         </el-table-column>
         <el-table-column label="评价状态" width="110">

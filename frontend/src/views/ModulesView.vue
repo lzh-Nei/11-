@@ -29,7 +29,7 @@
         <aside v-if="hasChildren" class="l3-nav" aria-label="三级目录">
           <p class="l3-title">{{ selectedGroup?.label }}</p>
           <button
-            v-for="c in primaryChildren"
+            v-for="c in selectedGroup?.children ?? []"
             :key="c.key"
             type="button"
             class="l3-item"
@@ -39,15 +39,6 @@
             <NavIcon :name="c.icon" />
             <span>{{ c.label }}</span>
           </button>
-          <label v-if="additionalChildren.length" class="additional-views">
-            <span>更多视图</span>
-            <select :value="activeChildKey" aria-label="更多视图" @change="selectAdditional">
-              <option value="" disabled>选择视图</option>
-              <option v-for="child in additionalChildren" :key="child.key" :value="child.key">
-                {{ child.label }}
-              </option>
-            </select>
-          </label>
         </aside>
 
         <section class="content">
@@ -91,19 +82,12 @@ const AnalysisOverviewPanel = lazyPanel(() => import('@/components/analysis/Anal
 const ScoreDistributionPanel = lazyPanel(() => import('@/components/analysis/ScoreDistributionPanel.vue'))
 const MetricProfilePanel = lazyPanel(() => import('@/components/analysis/MetricProfilePanel.vue'))
 const ScoreConsistencyPanel = lazyPanel(() => import('@/components/analysis/ScoreConsistencyPanel.vue'))
-const StudentTaskProgressPanel = lazyPanel(() => import('@/components/analysis/StudentTaskProgressPanel.vue'))
-const StudentSubmissionPanel = lazyPanel(() => import('@/components/analysis/StudentSubmissionPanel.vue'))
-const StudentScoreTrendPanel = lazyPanel(() => import('@/components/analysis/StudentScoreTrendPanel.vue'))
 const TeacherTaskCompletionPanel = lazyPanel(() => import('@/components/analysis/TeacherTaskCompletionPanel.vue'))
 const TeacherReviewWorkloadPanel = lazyPanel(() => import('@/components/analysis/TeacherReviewWorkloadPanel.vue'))
 const TeacherStudentRankingPanel = lazyPanel(() => import('@/components/analysis/TeacherStudentRankingPanel.vue'))
-const TodoTasksPanel = lazyPanel(() => import('@/components/student/TodoTasksPanel.vue'))
-const RubricPanel = lazyPanel(() => import('@/components/student/RubricPanel.vue'))
-const MyEvaluationsPanel = lazyPanel(() => import('@/components/student/MyEvaluationsPanel.vue'))
-const AppealProgressPanel = lazyPanel(() => import('@/components/student/AppealProgressPanel.vue'))
-const SubmissionVersionsPanel = lazyPanel(() => import('@/components/student/SubmissionVersionsPanel.vue'))
 const TeacherTodoPanel = lazyPanel(() => import('@/components/teaching/TeacherTodoPanel.vue'))
 const AssignedAppealsPanel = lazyPanel(() => import('@/components/teaching/AssignedAppealsPanel.vue'))
+const SubmissionReturnPanel = lazyPanel(() => import('@/components/teaching/SubmissionReturnPanel.vue'))
 const TaskDeadlinePanel = lazyPanel(() => import('@/components/teaching/TaskDeadlinePanel.vue'))
 const RubricQualityPanel = lazyPanel(() => import('@/components/teaching/RubricQualityPanel.vue'))
 const EvaluationSearchPanel = lazyPanel(() => import('@/components/teaching/EvaluationSearchPanel.vue'))
@@ -155,89 +139,7 @@ const studentGroups: ModuleGroup[] = [
     icon: 'tasks',
     children: [
       { key: 'tasks', label: '任务中心', icon: 'tasks', component: StudentTasks, props: { embedded: true } },
-      {
-        key: 'todo-tasks',
-        label: '待办任务',
-        icon: 'tasks',
-        component: TodoTasksPanel
-      },
-      {
-        key: 'rubric',
-        label: '评分标准速查',
-        icon: 'evaluation',
-        component: RubricPanel
-      },
-      {
-        key: 'submissions',
-        label: '提交档案',
-        icon: 'archive',
-        component: StudentSubmissions,
-        props: { embedded: true }
-      },
-      {
-        key: 'submission-versions',
-        label: '提交版本记录',
-        icon: 'archive',
-        component: SubmissionVersionsPanel
-      },
-      {
-        key: 'my-evaluations',
-        label: '我的评价结果',
-        icon: 'review',
-        component: MyEvaluationsPanel
-      },
-      {
-        key: 'appeal-progress',
-        label: '申诉进度',
-        icon: 'chat',
-        component: AppealProgressPanel
-      }
-    ]
-  },
-  {
-    key: 'analysis',
-    label: '学习分析',
-    icon: 'chart',
-    children: [
-      {
-        key: 'score-overview',
-        label: '学习成绩看板',
-        icon: 'dashboard',
-        component: AnalysisOverviewPanel,
-        props: { role: 'STUDENT' }
-      },
-      {
-        key: 'task-progress',
-        label: '任务完成情况',
-        icon: 'tasks',
-        component: StudentTaskProgressPanel
-      },
-      {
-        key: 'score-distribution',
-        label: '成绩区间分布',
-        icon: 'chart',
-        component: ScoreDistributionPanel,
-        props: { role: 'STUDENT' }
-      },
-      {
-        key: 'metric-profile',
-        label: '能力指标画像',
-        icon: 'evaluation',
-        component: MetricProfilePanel,
-        props: { role: 'STUDENT' }
-      },
-      {
-        key: 'submission-records',
-        label: '提交与评价记录',
-        icon: 'archive',
-        component: StudentSubmissionPanel
-      },
-      {
-        key: 'score-trend',
-        label: '成绩变化趋势',
-        icon: 'chart',
-        component: StudentScoreTrendPanel
-      }
+      { key: 'submissions', label: '提交档案', icon: 'archive', component: StudentSubmissions, props: { embedded: true } }
     ]
   },
   { key: 'access', label: '账号与权限', icon: 'lock', children: [permCatalog] }
@@ -270,6 +172,7 @@ const teacherGroups: ModuleGroup[] = [
         component: TeacherWorkflowPanel,
         props: { embedded: true }
       },
+      { key: 'returns', label: '打回申请', icon: 'review', component: SubmissionReturnPanel },
       {
         key: 'appeal-assigned',
         label: '被指派申诉',
@@ -449,27 +352,6 @@ const roleTitle = computed(() => roleLabel(auth.role))
 
 const activeGroupKey = ref('')
 const activeChildKey = ref('')
-const primaryChildren = computed(() => {
-  const group = selectedGroup.value
-  const children = group?.children ?? []
-  if (auth.role !== 'STUDENT') return children
-  if (group?.key === 'study') {
-    return children.filter(child => ['tasks', 'submissions', 'my-evaluations', 'appeal-progress'].includes(child.key))
-  }
-  if (group?.key === 'analysis') {
-    return children.filter(child => ['score-overview', 'task-progress', 'score-trend'].includes(child.key))
-  }
-  return children
-})
-const additionalChildren = computed(() =>
-  (selectedGroup.value?.children ?? []).filter(child => !primaryChildren.value.includes(child))
-)
-function selectAdditional(event: Event) {
-  const key = (event.target as HTMLSelectElement).value
-  const child = additionalChildren.value.find(item => item.key === key)
-  if (child) selectChild(child)
-}
-
 function resolveGroup(key: string): ModuleGroup | undefined {
   const list = groups.value
   return list.find((g) => g.key === key) ?? list[0]
@@ -481,17 +363,24 @@ function resolveChild(group: ModuleGroup, key: string): ModuleChild | null {
 
 /* 支持权限清单/外部链接带 query 直达：/modules?group=study&child=tasks */
 function syncFromQuery() {
-  const group = resolveGroup(String(route.query.group ?? ''))
+  const requestedGroup = String(route.query.group ?? '')
+  const group = resolveGroup(requestedGroup)
   if (!group) {
     activeGroupKey.value = ''
     activeChildKey.value = ''
     return
   }
-  const key = String(route.query.child ?? '')
-  // 兼容历史报表链接，各角色跳转到自己的看板。
-  const child = resolveChild(group, group.key === 'analysis' && key === 'report'
-    ? (auth.role === 'TEACHER' ? 'teaching-outcomes' : 'score-overview')
-    : key)
+  let key = String(route.query.child ?? '')
+  // /review 共用入口在管理员端对应只读的评价与复核面板。
+  if (auth.role === 'ADMIN' && group.key === 'teaching' && key === 'review') {
+    key = 'evaluations'
+  }
+  if (auth.role === 'STUDENT' && (requestedGroup === 'analysis' ||
+      ['submission-versions', 'my-evaluations', 'appeal-progress'].includes(key))) {
+    key = 'submissions'
+  }
+  if (group.key === 'analysis' && key === 'report') key = 'teaching-outcomes'
+  const child = resolveChild(group, key)
   activeGroupKey.value = group.key
   activeChildKey.value = child?.key ?? ''
 }
@@ -608,15 +497,6 @@ function selectChild(child: ModuleChild) {
   .browser-body {
     grid-template-columns: 150px 1fr;
   }
-}
-.additional-views { display: grid; gap: 6px; padding: 12px 8px; font-size: 12px; }
-.additional-views select {
-  width: 100%;
-  padding: 5px;
-  border: 1px solid var(--el-border-color);
-  border-radius: 6px;
-  color: var(--el-text-color-primary);
-  background: var(--el-bg-color);
 }
 .l3-nav {
   margin: 0;

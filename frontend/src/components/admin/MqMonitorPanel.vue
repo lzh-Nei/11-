@@ -5,7 +5,7 @@
       <div>
         <h3>消息队列</h3>
         <p class="hint">
-          观察文件解析与 AI 评价两条异步链路的队列水位、消费者与最近处理结果；监控为只读，失败记录可在表格中重新投递。
+          监控文件解析、AI 评价、提交事件和行为特征。仅解析与评价支持按提交重放，历史死信保留供排查。
         </p>
       </div>
       <div class="tools">
@@ -65,7 +65,7 @@
           <div class="queue-nums">
             <div>
               <b>{{ q.readyMessages ?? '—' }}</b>
-              <span>{{ isDlq(q) ? '死信积压' : '待消费' }}</span>
+              <span>{{ isDlq(q) ? '保留死信（估算）' : '待消费' }}</span>
             </div>
             <div>
               <b>{{ q.consumers ?? '—' }}</b>
@@ -80,7 +80,9 @@
           </p>
           <p v-if="!q.available" class="queue-error">{{ q.error || '队列不可用' }}</p>
           <p v-else-if="isDlq(q) && (q.readyMessages ?? 0) > 0" class="queue-error">
-            存在死信，请在下方“最近异步处理”中按提交重放或排查
+            {{ q.key === 'parseDlq' || q.key === 'evalDlq'
+              ? '请核对提交状态后按需重放，历史死信保留供排查'
+              : '请按主题检查消费日志与失败原因，勿重放作业' }}
           </p>
         </article>
       </div>
@@ -237,7 +239,7 @@ const stats = computed(() => data.value?.stats ?? {
   evaluationFailed: 0
 })
 const mainQueues = computed(() =>
-  (data.value?.queues ?? []).filter((q) => q.key === 'parse' || q.key === 'eval')
+  (data.value?.queues ?? []).filter((q) => !q.key.endsWith('Dlq'))
 )
 const deadLetterQueues = computed(() =>
   (data.value?.queues ?? []).filter((q) => q.key.endsWith('Dlq'))

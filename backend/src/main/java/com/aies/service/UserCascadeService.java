@@ -64,7 +64,7 @@ public class UserCascadeService {
     }
 
     /** 强制清理并删除用户（AdminUserService 负责权限/自删校验与审计） */
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public void forceDelete(long userId) {
         Snapshot snapshot = snapshot(userId);
 
